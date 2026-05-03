@@ -1,0 +1,13 @@
+node_modules/
+.npm-cache/
+.pnpm-store/
+.env
+.env.local
+.env.*.local
+dist/
+**/dist/
+.next/
+**/.next/
+.test-dist/
+coverage/
+*.tsbuildinfo

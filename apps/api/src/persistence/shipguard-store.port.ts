@@ -1,0 +1,121 @@
+import { AnalysisJobStatus, ScmProvider } from "@shipguard/shared";
+
+export const SHIPGUARD_STORE = Symbol("SHIPGUARD_STORE");
+
+export interface OrganizationRecord {
+  id: string;
+  name: string;
+  slug: string;
+  plan?: string;
+}
+
+export interface GitHubInstallationRecord {
+  id: string;
+  organizationId: string;
+  providerInstallationId: number;
+  accountLogin: string;
+  accountType: string;
+  permissions: Record<string, unknown>;
+  repositorySelection?: string | null;
+  suspendedAt?: Date | null;
+}
+
+export interface RepositoryRecord {
+  id: string;
+  organizationId: string;
+  githubInstallationId?: string | null;
+  provider: ScmProvider;
+  providerRepoId: number;
+  owner: string;
+  name: string;
+  fullName: string;
+  defaultBranch: string;
+  primaryLanguage?: string | null;
+  isActive: boolean;
+}
+
+export interface PullRequestRecord {
+  id: string;
+  organizationId: string;
+  repositoryId: string;
+  provider: ScmProvider;
+  providerPrId: number;
+  number: number;
+  title: string;
+  description?: string | null;
+  authorLogin?: string | null;
+  state: string;
+  baseBranch: string;
+  headBranch: string;
+  baseSha?: string | null;
+  headSha?: string | null;
+  changedFilesCount?: number | null;
+  additions?: number | null;
+  deletions?: number | null;
+  openedAt?: Date | null;
+  closedAt?: Date | null;
+  mergedAt?: Date | null;
+}
+
+export interface AnalysisJobRecord {
+  id: string;
+  organizationId: string;
+  repositoryId: string;
+  pullRequestId: string;
+  triggerType: string;
+  triggerRef?: string | null;
+  mode: string;
+  status: AnalysisJobStatus;
+  priority: number;
+  headSha?: string | null;
+  retryCount: number;
+}
+
+export interface WebhookEventRecord {
+  id: string;
+  organizationId?: string | null;
+  provider: ScmProvider;
+  deliveryId: string;
+  eventType: string;
+  action?: string | null;
+  payload: unknown;
+  processedAt?: Date | null;
+  error?: string | null;
+}
+
+export interface AuditLogRecord {
+  organizationId?: string | null;
+  actorType: string;
+  action: string;
+  resourceType: string;
+  resourceId?: string | null;
+  metadata?: Record<string, unknown>;
+}
+
+export interface InstallationSyncInput {
+  organization: OrganizationRecord;
+  installation: GitHubInstallationRecord;
+  repositories: RepositoryRecord[];
+}
+
+export interface PullRequestSyncInput {
+  organization: OrganizationRecord;
+  installationId?: string | null;
+  repository: RepositoryRecord;
+  pullRequest: PullRequestRecord;
+  analysisJob: AnalysisJobRecord;
+}
+
+export interface ShipGuardStore {
+  createWebhookEventIfNew(
+    event: WebhookEventRecord
+  ): Promise<{ created: boolean; event: WebhookEventRecord }>;
+  markWebhookProcessed(deliveryId: string): Promise<void>;
+  syncInstallation(input: InstallationSyncInput): Promise<void>;
+  disableInstallation(providerInstallationId: number): Promise<void>;
+  syncPullRequest(input: PullRequestSyncInput): Promise<void>;
+  appendAuditLog(record: AuditLogRecord): Promise<void>;
+  listOrganizations(): Promise<OrganizationRecord[]>;
+  listRepositoriesByOrganization(organizationId: string): Promise<RepositoryRecord[]>;
+}
+
