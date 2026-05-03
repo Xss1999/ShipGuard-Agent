@@ -1,0 +1,32 @@
+{
+  "name": "@shipguard/api",
+  "version": "0.1.0",
+  "private": true,
+  "type": "commonjs",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "dev": "tsc -p tsconfig.build.json --watch",
+    "start": "node dist/main.js",
+    "test": "pnpm -w test"
+  },
+  "dependencies": {
+    "@nestjs/common": "11.1.19",
+    "@nestjs/core": "11.1.19",
+    "@nestjs/platform-express": "11.1.19",
+    "@octokit/app": "16.1.2",
+    "@prisma/adapter-pg": "7.8.0",
+    "@shipguard/shared": "workspace:*",
+    "@types/body-parser": "1.19.6",
+    "body-parser": "2.2.1",
+    "express": "5.2.1",
+    "pg": "8.20.0",
+    "reflect-metadata": "0.2.2",
+    "rxjs": "7.8.2",
+    "zod": "4.4.2"
+  },
+  "devDependencies": {
+    "@types/express": "5.0.6",
+    "@types/pg": "8.20.0",
+    "@nestjs/testing": "11.1.19"
+  }
+}

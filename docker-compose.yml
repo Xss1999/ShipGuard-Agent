@@ -1,0 +1,46 @@
+services:
+  shipguard_postgres:
+    image: postgres:16
+    container_name: shipguard_postgres
+    environment:
+      POSTGRES_DB: shipguard_agent
+      POSTGRES_USER: shipguard_app
+      POSTGRES_PASSWORD: CHANGE_ME_DB_PASSWORD
+    ports:
+      - "55432:5432"
+    volumes:
+      - shipguard_postgres_data:/var/lib/postgresql/data
+    networks:
+      - shipguard_net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U shipguard_app -d shipguard_agent"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  shipguard_redis:
+    image: redis:7
+    container_name: shipguard_redis
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "56379:6379"
+    volumes:
+      - shipguard_redis_data:/data
+    networks:
+      - shipguard_net
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+volumes:
+  shipguard_postgres_data:
+    name: shipguard_postgres_data
+  shipguard_redis_data:
+    name: shipguard_redis_data
+
+networks:
+  shipguard_net:
+    name: shipguard_net
+

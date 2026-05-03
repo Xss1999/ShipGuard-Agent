@@ -1,0 +1,187 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model Organization {
+  id        String    @id
+  name      String
+  slug      String    @unique
+  plan      String    @default("free")
+  createdAt DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
+
+  installations GithubInstallation[]
+  repositories  Repository[]
+  pullRequests  PullRequest[]
+  analysisJobs  AnalysisJob[]
+  auditLogs     AuditLog[]
+
+  @@map("organizations")
+}
+
+model User {
+  id             String   @id
+  organizationId String?  @map("organization_id")
+  email          String
+  name           String?
+  avatarUrl      String?  @map("avatar_url")
+  role           String   @default("member")
+  provider       String?
+  providerUserId String?  @map("provider_user_id")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  @@map("users")
+}
+
+model GithubInstallation {
+  id                     String    @id
+  organizationId         String    @map("organization_id")
+  providerInstallationId BigInt    @unique @map("provider_installation_id")
+  accountLogin           String    @map("account_login")
+  accountType            String    @map("account_type")
+  permissions            Json      @default("{}")
+  repositorySelection    String?   @map("repository_selection")
+  suspendedAt            DateTime? @map("suspended_at") @db.Timestamptz(6)
+  createdAt              DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  repositories Repository[]
+
+  @@map("github_installations")
+}
+
+model Repository {
+  id                   String    @id
+  organizationId       String    @map("organization_id")
+  githubInstallationId String?   @map("github_installation_id")
+  provider             String    @default("github")
+  providerRepoId       BigInt    @map("provider_repo_id")
+  owner                String
+  name                 String
+  fullName             String    @map("full_name")
+  defaultBranch        String    @default("main") @map("default_branch")
+  primaryLanguage      String?   @map("primary_language")
+  isActive             Boolean   @default(true) @map("is_active")
+  settings             Json      @default("{}")
+  lastIndexedAt        DateTime? @map("last_indexed_at") @db.Timestamptz(6)
+  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization       Organization        @relation(fields: [organizationId], references: [id])
+  githubInstallation GithubInstallation? @relation(fields: [githubInstallationId], references: [id])
+  pullRequests       PullRequest[]
+  analysisJobs       AnalysisJob[]
+
+  @@unique([provider, providerRepoId])
+  @@index([organizationId])
+  @@map("repositories")
+}
+
+model PullRequest {
+  id                String    @id
+  organizationId    String    @map("organization_id")
+  repositoryId      String    @map("repository_id")
+  provider          String    @default("github")
+  providerPrId      BigInt    @map("provider_pr_id")
+  number            Int
+  title             String
+  description       String?
+  authorLogin       String?   @map("author_login")
+  state             String
+  baseBranch        String    @map("base_branch")
+  headBranch        String    @map("head_branch")
+  baseSha           String?   @map("base_sha")
+  headSha           String?   @map("head_sha")
+  changedFilesCount Int?      @map("changed_files_count")
+  additions         Int?
+  deletions         Int?
+  latestReportId    String?   @map("latest_report_id")
+  openedAt          DateTime? @map("opened_at") @db.Timestamptz(6)
+  closedAt          DateTime? @map("closed_at") @db.Timestamptz(6)
+  mergedAt          DateTime? @map("merged_at") @db.Timestamptz(6)
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization  @relation(fields: [organizationId], references: [id])
+  repository   Repository    @relation(fields: [repositoryId], references: [id])
+  analysisJobs AnalysisJob[]
+
+  @@unique([repositoryId, number])
+  @@index([repositoryId])
+  @@index([headSha])
+  @@map("pull_requests")
+}
+
+model WebhookEvent {
+  id             String    @id
+  organizationId String?   @map("organization_id")
+  provider       String
+  deliveryId     String    @unique @map("delivery_id")
+  eventType      String    @map("event_type")
+  action         String?
+  payload        Json
+  processedAt    DateTime? @map("processed_at") @db.Timestamptz(6)
+  error          String?
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([deliveryId])
+  @@map("webhook_events")
+}
+
+model AnalysisJob {
+  id                  String    @id
+  organizationId      String    @map("organization_id")
+  repositoryId        String    @map("repository_id")
+  pullRequestId       String    @map("pull_request_id")
+  triggerType         String    @map("trigger_type")
+  triggerRef          String?   @map("trigger_ref")
+  mode                String    @default("full")
+  status              String    @default("queued")
+  priority            Int       @default(100)
+  headSha             String?   @map("head_sha")
+  contextVersion      String?   @map("context_version")
+  orchestratorVersion String?   @map("orchestrator_version")
+  promptVersions      Json      @default("{}") @map("prompt_versions")
+  modelInfo           Json      @default("{}") @map("model_info")
+  retryCount          Int       @default(0) @map("retry_count")
+  supersededByJobId   String?   @map("superseded_by_job_id")
+  errorCode           String?   @map("error_code")
+  errorMessage        String?   @map("error_message")
+  startedAt           DateTime? @map("started_at") @db.Timestamptz(6)
+  finishedAt          DateTime? @map("finished_at") @db.Timestamptz(6)
+  createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  repository   Repository   @relation(fields: [repositoryId], references: [id])
+  pullRequest  PullRequest  @relation(fields: [pullRequestId], references: [id])
+
+  @@index([pullRequestId, status])
+  @@index([pullRequestId, headSha])
+  @@map("analysis_jobs")
+}
+
+model AuditLog {
+  id             String   @id
+  organizationId String?  @map("organization_id")
+  actorUserId    String?  @map("actor_user_id")
+  actorType      String   @map("actor_type")
+  action         String
+  resourceType   String   @map("resource_type")
+  resourceId     String?  @map("resource_id")
+  metadata       Json     @default("{}")
+  ipAddress      String?  @map("ip_address")
+  userAgent      String?  @map("user_agent")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization? @relation(fields: [organizationId], references: [id])
+
+  @@map("audit_logs")
+}
