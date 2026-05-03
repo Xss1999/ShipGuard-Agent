@@ -7,14 +7,23 @@ export default tseslint.config(
   ...tseslint.configs.recommended,
   {
     ignores: [
+      ".claude/**",
+      "**/.claude/**",
+      ".idea/**",
+      "**/.idea/**",
       ".next/**",
       "**/.next/**",
       ".test-dist/**",
+      "**/.test-dist/**",
       "**/*.d.ts",
       "apps/*/dist/**",
+      "**/apps/*/dist/**",
       "coverage/**",
+      "**/coverage/**",
       "node_modules/**",
+      "**/node_modules/**",
       "packages/*/dist/**",
+      "**/packages/*/dist/**",
       "scripts/*.cjs"
     ]
   },
