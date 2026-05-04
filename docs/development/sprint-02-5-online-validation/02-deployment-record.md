@@ -80,12 +80,16 @@ Real values must be stored outside Git:
 ## Current Configuration Gap
 
 - `GITHUB_PRIVATE_KEY` is set on the server.
-- `GITHUB_APP_ID` still needs to be replaced with the real numeric GitHub App
-  ID.
-- `GITHUB_WEBHOOK_SECRET` must be confirmed to match the value configured in the
-  GitHub App webhook settings.
-- Real GitHub App E2E validation is blocked until those two values are provided
-  and the GitHub App webhook URL is updated.
+- `GITHUB_APP_ID` was updated on the server to the real numeric GitHub App ID:
+  `3592721`.
+- `GITHUB_WEBHOOK_SECRET` was updated on the server with the provided value. The
+  value is not recorded.
+- `shipguard_api` and `shipguard_worker` were force-recreated with
+  `--no-deps` so the updated environment was loaded without touching PostgreSQL,
+  Redis, cloudflared, or non-ShipGuard services.
+- Signed webhook smoke now succeeds through the public tunnel.
+- Real GitHub App PR E2E validation still requires updating the GitHub App
+  webhook URL in GitHub settings and triggering a test repository PR event.
 
 ## Rollback
 
