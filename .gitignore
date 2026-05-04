@@ -15,3 +15,4 @@ packages/*/src/**/*.js
 .test-dist/
 coverage/
 *.tsbuildinfo
+*.private-key.pem

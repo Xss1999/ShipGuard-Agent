@@ -1,0 +1,12 @@
+ARG SHIPGUARD_NODE_IMAGE=node:24-alpine
+FROM ${SHIPGUARD_NODE_IMAGE}
+
+ARG SHIPGUARD_CLOUDFLARED_VERSION=2025.11.1
+
+RUN apk add --no-cache ca-certificates curl && \
+    curl -fsSL \
+      "https://github.com/cloudflare/cloudflared/releases/download/${SHIPGUARD_CLOUDFLARED_VERSION}/cloudflared-linux-amd64" \
+      -o /usr/local/bin/cloudflared && \
+    chmod +x /usr/local/bin/cloudflared
+
+ENTRYPOINT ["cloudflared"]
