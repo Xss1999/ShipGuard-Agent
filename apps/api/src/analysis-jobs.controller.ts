@@ -62,6 +62,19 @@ export class AnalysisJobsController {
       });
     }
 
+    await this.store.appendAuditLog({
+      organizationId: result.analysisJob.organizationId,
+      actorType: "internal",
+      action: "manual_rerun_requested",
+      resourceType: "pull_request",
+      resourceId: result.analysisJob.pullRequestId,
+      metadata: {
+        analysis_job_id: result.analysisJob.id,
+        analysis_job_created: result.analysisJobCreated,
+        trigger_ref: body.reason ?? "manual_rerun"
+      }
+    });
+
     return apiOk(toAnalysisJobDetailDto(result.analysisJob), request);
   }
 

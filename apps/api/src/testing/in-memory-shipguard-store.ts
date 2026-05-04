@@ -12,7 +12,8 @@ import {
   WebhookEventRecord,
   AnalysisJobRecord,
   GithubCheckRunRecord,
-  ManualAnalysisJobInput
+  ManualAnalysisJobInput,
+  ReportAccessContext
 } from "../persistence/shipguard-store.port";
 import { joinStableId } from "../ids";
 import { randomUUID } from "node:crypto";
@@ -164,6 +165,34 @@ export class InMemoryShipGuardStore implements ShipGuardStore {
         (checkRun) => checkRun.analysisReportId === reportId
       ) ?? null
     );
+  }
+
+  async getReportAccessContext(
+    reportId: string
+  ): Promise<ReportAccessContext | null> {
+    const report = await this.getAnalysisReport(reportId);
+    if (!report) {
+      return null;
+    }
+    const repository =
+      this.repositories.find((candidate) => candidate.id === report.repositoryId) ??
+      null;
+    if (!repository?.githubInstallationId) {
+      return null;
+    }
+    const installation =
+      this.installations.find(
+        (candidate) => candidate.id === repository.githubInstallationId
+      ) ?? null;
+    if (!installation) {
+      return null;
+    }
+
+    return {
+      report,
+      repository,
+      installation
+    };
   }
 
   async createManualAnalysisJob(

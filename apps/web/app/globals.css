@@ -87,6 +87,26 @@ h2 {
   background: var(--accent-strong);
 }
 
+.secondaryAction {
+  border: 1px solid var(--line);
+  display: inline-flex;
+  min-height: 42px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  background: #ffffff;
+  color: var(--ink);
+  cursor: pointer;
+  font: inherit;
+  padding: 0 14px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.secondaryAction:hover {
+  background: #eef2f7;
+}
+
 .statusGrid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));

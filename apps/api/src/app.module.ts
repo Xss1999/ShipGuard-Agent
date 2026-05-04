@@ -1,16 +1,26 @@
 import { Module } from "@nestjs/common";
 import { ApiExceptionFilter } from "./common/api-exception.filter";
 import { AnalysisJobsController } from "./analysis-jobs.controller";
+import { ReportAccessController } from "./authz/report-access.controller";
 import { OrganizationsController } from "./organizations.controller";
 import { PullRequestsController } from "./pull-requests.controller";
 import { RepositoriesController } from "./repositories.controller";
+import {
+  GITHUB_REPO_PERMISSION_CHECKER,
+  GitHubAppRepoPermissionChecker
+} from "./authz/github-repo-permission-checker";
+import {
+  getConfiguredInternalApiToken,
+  InternalApiGuard,
+  SHIPGUARD_INTERNAL_API_TOKEN
+} from "./common/internal-api.guard";
 import { PrismaShipGuardStore } from "./persistence/prisma/prisma-shipguard-store";
 import { PrismaService } from "./persistence/prisma/prisma.service";
 import { SHIPGUARD_STORE } from "./persistence/shipguard-store.port";
 import { ANALYSIS_QUEUE } from "./queues/analysis-queue.port";
 import { BullMqAnalysisQueue } from "./queues/bullmq-analysis-queue";
 import { GitHubWebhookController } from "./webhooks/github-webhook.controller";
-import { APP_FILTER } from "@nestjs/core";
+import { APP_FILTER, APP_GUARD } from "@nestjs/core";
 
 @Module({
   controllers: [
@@ -18,7 +28,8 @@ import { APP_FILTER } from "@nestjs/core";
     OrganizationsController,
     RepositoriesController,
     PullRequestsController,
-    AnalysisJobsController
+    AnalysisJobsController,
+    ReportAccessController
   ],
   providers: [
     PrismaService,
@@ -33,8 +44,23 @@ import { APP_FILTER } from "@nestjs/core";
       useExisting: BullMqAnalysisQueue
     },
     {
+      provide: GITHUB_REPO_PERMISSION_CHECKER,
+      useClass: GitHubAppRepoPermissionChecker
+    },
+    {
       provide: "GITHUB_WEBHOOK_SECRET",
       useValue: process.env.GITHUB_WEBHOOK_SECRET ?? "test_webhook_secret"
+    },
+    {
+      provide: SHIPGUARD_INTERNAL_API_TOKEN,
+      useValue: getConfiguredInternalApiToken(
+        process.env.NODE_ENV,
+        process.env.SHIPGUARD_INTERNAL_API_TOKEN
+      )
+    },
+    {
+      provide: APP_GUARD,
+      useClass: InternalApiGuard
     },
     {
       provide: APP_FILTER,

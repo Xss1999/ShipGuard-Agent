@@ -13,3 +13,5 @@ plan, API notes, test evidence, and online validation notes together.
   OpenAI-compatible LLM analysis, persisted reports, and report read APIs.
 - `sprint-04-github-check-report-ui/`: GitHub Check publishing, report detail
   web page, and manual rerun refresh loop.
+- `sprint-04-5-report-auth-access-control/`: GitHub OAuth, report access
+  control, internal API token protection, and repo membership checks.

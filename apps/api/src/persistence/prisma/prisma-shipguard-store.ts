@@ -7,6 +7,7 @@ import {
   GithubCheckRunRecord,
   InstallationSyncInput,
   ManualAnalysisJobInput,
+  ReportAccessContext,
   PullRequestSyncResult,
   PullRequestSyncInput,
   RepositoryRecord,
@@ -244,6 +245,56 @@ export class PrismaShipGuardStore implements ShipGuardStore {
       where: { analysisReportId: reportId }
     });
     return checkRun ? this.toGithubCheckRunRecord(checkRun) : null;
+  }
+
+  async getReportAccessContext(
+    reportId: string
+  ): Promise<ReportAccessContext | null> {
+    const report = await this.getAnalysisReport(reportId);
+    if (!report) {
+      return null;
+    }
+
+    const repository = await (this.prisma as any).repository.findUnique({
+      where: { id: report.repositoryId }
+    });
+    if (!repository?.githubInstallationId) {
+      return null;
+    }
+
+    const installation = await (this.prisma as any).githubInstallation.findUnique({
+      where: { id: repository.githubInstallationId }
+    });
+    if (!installation) {
+      return null;
+    }
+
+    return {
+      report,
+      repository: {
+        id: repository.id,
+        organizationId: repository.organizationId,
+        githubInstallationId: repository.githubInstallationId,
+        provider: repository.provider,
+        providerRepoId: Number(repository.providerRepoId),
+        owner: repository.owner,
+        name: repository.name,
+        fullName: repository.fullName,
+        defaultBranch: repository.defaultBranch,
+        primaryLanguage: repository.primaryLanguage,
+        isActive: repository.isActive
+      },
+      installation: {
+        id: installation.id,
+        organizationId: installation.organizationId,
+        providerInstallationId: Number(installation.providerInstallationId),
+        accountLogin: installation.accountLogin,
+        accountType: installation.accountType,
+        permissions: installation.permissions,
+        repositorySelection: installation.repositorySelection,
+        suspendedAt: installation.suspendedAt
+      }
+    };
   }
 
   async createManualAnalysisJob(

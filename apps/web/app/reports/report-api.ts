@@ -17,13 +17,39 @@ export class ReportApiError extends Error {
   }
 }
 
+export interface ReportAccessDecisionDto {
+  allowed: boolean;
+  permission: string;
+  role_name: string;
+}
+
 export async function fetchReport(
   reportId: string
 ): Promise<AnalysisReportDto> {
-  const response = await fetch(`${apiBaseUrl()}/api/v1/reports/${reportId}`, {
-    cache: "no-store"
-  });
+  const response = await fetch(
+    `${apiBaseUrl()}/api/v1/reports/${reportId}`,
+    internalRequestInit()
+  );
   return readApiResponse<AnalysisReportDto>(response);
+}
+
+export async function authorizeReportAccess(
+  reportId: string,
+  githubLogin: string
+): Promise<ReportAccessDecisionDto> {
+  const response = await fetch(`${apiBaseUrl()}/api/v1/authz/report-access`, {
+    ...internalRequestInit(),
+    method: "POST",
+    headers: {
+      ...internalHeaders(),
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({
+      report_id: reportId,
+      github_login: githubLogin
+    })
+  });
+  return readApiResponse<ReportAccessDecisionDto>(response);
 }
 
 export async function requestManualRerun(
@@ -34,6 +60,7 @@ export async function requestManualRerun(
     {
       method: "POST",
       headers: {
+        ...internalHeaders(),
         "Content-Type": "application/json"
       },
       body: JSON.stringify({
@@ -74,4 +101,25 @@ function apiBaseUrl(): string {
     process.env.NEXT_PUBLIC_API_BASE_URL ??
     "http://localhost:3001";
   return configured.replace(/\/+$/, "");
+}
+
+function internalRequestInit(): RequestInit {
+  return {
+    headers: internalHeaders(),
+    cache: "no-store"
+  };
+}
+
+function internalHeaders(): Record<string, string> {
+  return {
+    "X-ShipGuard-Internal-Token": internalApiToken()
+  };
+}
+
+function internalApiToken(): string {
+  const configured = process.env.SHIPGUARD_INTERNAL_API_TOKEN;
+  if (configured && configured.trim() !== "") {
+    return configured;
+  }
+  return process.env.NODE_ENV === "production" ? "" : "test_internal_token";
 }
