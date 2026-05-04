@@ -1,6 +1,6 @@
 services:
   shipguard_postgres:
-    image: postgres:16
+    image: ${SHIPGUARD_POSTGRES_IMAGE:-postgres:16}
     container_name: shipguard_postgres
     environment:
       POSTGRES_DB: shipguard_agent
@@ -19,7 +19,7 @@ services:
       retries: 10
 
   shipguard_redis:
-    image: redis:7
+    image: ${SHIPGUARD_REDIS_IMAGE:-redis:7}
     container_name: shipguard_redis
     command: ["redis-server", "--appendonly", "yes"]
     ports:
@@ -38,6 +38,9 @@ services:
     build:
       context: ../..
       dockerfile: deploy/online/Dockerfile
+      args:
+        SHIPGUARD_NODE_IMAGE: ${SHIPGUARD_NODE_IMAGE:-node:24-alpine}
+        SHIPGUARD_NPM_REGISTRY: ${SHIPGUARD_NPM_REGISTRY:-https://registry.npmmirror.com}
     image: shipguard_app:online
     container_name: shipguard_migrate
     env_file:
@@ -53,6 +56,9 @@ services:
     build:
       context: ../..
       dockerfile: deploy/online/Dockerfile
+      args:
+        SHIPGUARD_NODE_IMAGE: ${SHIPGUARD_NODE_IMAGE:-node:24-alpine}
+        SHIPGUARD_NPM_REGISTRY: ${SHIPGUARD_NPM_REGISTRY:-https://registry.npmmirror.com}
     image: shipguard_app:online
     container_name: shipguard_api
     env_file:
@@ -87,7 +93,13 @@ services:
     restart: unless-stopped
 
   shipguard_cloudflared:
-    image: cloudflare/cloudflared:2025.11.1
+    build:
+      context: ../..
+      dockerfile: deploy/online/Dockerfile.cloudflared
+      args:
+        SHIPGUARD_NODE_IMAGE: ${SHIPGUARD_NODE_IMAGE:-node:24-alpine}
+        SHIPGUARD_CLOUDFLARED_VERSION: ${SHIPGUARD_CLOUDFLARED_VERSION:-2025.11.1}
+    image: ${SHIPGUARD_CLOUDFLARED_IMAGE:-shipguard_cloudflared:online}
     container_name: shipguard_cloudflared
     command: ["tunnel", "--no-autoupdate", "--url", "http://shipguard_api:3001"]
     depends_on:
@@ -105,4 +117,3 @@ volumes:
 networks:
   shipguard_net:
     name: shipguard_net
-

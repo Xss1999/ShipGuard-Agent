@@ -34,11 +34,10 @@ redelivered webhook does not duplicate work.
 ## Current Local Baseline
 
 - Branch: `dev`
-- Latest pushed baseline before Sprint 2.5: `b0c5cdb`
+- Latest pushed baseline before online deployment execution: `4f225fa`
 - Local regression before authoring deployment assets:
   - `npx pnpm@10.33.2 prisma:generate`: passed
   - `npx pnpm@10.33.2 test`: passed, 16 tests
   - `npx pnpm@10.33.2 typecheck`: passed
   - `npx pnpm@10.33.2 lint`: passed
   - `npx pnpm@10.33.2 build`: passed
-

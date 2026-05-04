@@ -4,8 +4,17 @@
 
 - Compose file: `deploy/online/docker-compose.online.yml`
 - Image build file: `deploy/online/Dockerfile`
+- cloudflared image build file: `deploy/online/Dockerfile.cloudflared`
 - Secret template: `deploy/online/env.online.example`
 - Validation SQL: `deploy/online/validation-queries.sql`
+- PostgreSQL, Redis, Node base image, npm registry, and cloudflared image can be
+  overridden with `SHIPGUARD_POSTGRES_IMAGE`, `SHIPGUARD_REDIS_IMAGE`,
+  `SHIPGUARD_NODE_IMAGE`, `SHIPGUARD_NPM_REGISTRY`, and
+  `SHIPGUARD_CLOUDFLARED_IMAGE` in `/opt/shipguard/.env.online`.
+- Default online Node base image: `node:24-alpine`.
+- Default online npm registry: `https://registry.npmmirror.com`.
+- Default cloudflared image: locally built `shipguard_cloudflared:online` from
+  the official Cloudflare release binary.
 
 ## Intended Commands
 
@@ -13,10 +22,12 @@ Run from repository root after copying code to the server and creating
 `/opt/shipguard/.env.online` with real secrets:
 
 ```bash
-docker compose -f deploy/online/docker-compose.online.yml build shipguard_api
-docker compose -f deploy/online/docker-compose.online.yml up -d shipguard_postgres shipguard_redis
-docker compose -f deploy/online/docker-compose.online.yml run --rm shipguard_migrate
-docker compose -f deploy/online/docker-compose.online.yml up -d shipguard_api shipguard_worker shipguard_cloudflared
+docker compose --env-file /opt/shipguard/.env.online -f deploy/online/docker-compose.online.yml build shipguard_api
+docker compose --env-file /opt/shipguard/.env.online -f deploy/online/docker-compose.online.yml build shipguard_cloudflared
+docker compose --env-file /opt/shipguard/.env.online -f deploy/online/docker-compose.online.yml up -d shipguard_postgres shipguard_redis
+docker compose --env-file /opt/shipguard/.env.online -f deploy/online/docker-compose.online.yml run --rm shipguard_migrate
+docker compose --env-file /opt/shipguard/.env.online -f deploy/online/docker-compose.online.yml up -d shipguard_api shipguard_worker
+docker compose --env-file /opt/shipguard/.env.online -f deploy/online/docker-compose.online.yml up -d --no-deps shipguard_cloudflared
 ```
 
 ## Secrets
@@ -30,20 +41,58 @@ Real values must be stored outside Git:
 
 ## Actual Deployment Evidence
 
-- Deployment not executed from this environment.
-- Blocker: SSH port is reachable, but non-interactive SSH authentication is not
-  available. The local environment has `ssh.exe`/`scp.exe` only and cannot safely
-  provide the root password to an interactive prompt.
-- No server files, containers, volumes, networks, or databases were created.
-- The deployment assets in this sprint are ready to copy to the server once a
-  non-interactive SSH key/session is available.
+- Deployment executed on 2026-05-04.
+- Source files were copied to `/opt/shipguard/app`.
+- Server secret file was created at `/opt/shipguard/.env.online` with mode
+  `600`; values are not recorded in Git.
+- GitHub App private key was supplied from local
+  `shipguard-agent.2026-05-03.private-key.pem` and written to
+  `/opt/shipguard/.env.online` with escaped newlines. The key content is not
+  recorded.
+- PostgreSQL and Redis started successfully:
+  - `shipguard_postgres`: image `pgvector/pgvector:pg16`, port `55432`.
+  - `shipguard_redis`: image `redis:7-alpine`, port `56379`.
+- First API image build attempt with `node:24-bookworm-slim` timed out while
+  pulling a Docker Hub layer.
+- `node:24-alpine` pulled successfully in approximately 23 seconds and became
+  the online default base image.
+- Second API image build attempt stalled in `pnpm install` with no active
+  network connection. It was terminated.
+- Online build was updated to use `SHIPGUARD_NPM_REGISTRY`, defaulting to
+  `https://registry.npmmirror.com`; subsequent `pnpm install` completed in
+  approximately 11 seconds.
+- API image build completed successfully:
+  - Image: `shipguard_app:online`
+  - Image ID prefix: `c2a2098a286d`
+- Prisma migration ran successfully against `shipguard_agent`:
+  - `20260504000000_sprint1_schema`
+  - `20260504010000_sprint2_pr_context`
+- API and worker started successfully:
+  - `shipguard_api`
+  - `shipguard_worker`
+- Pulling the upstream `cloudflare/cloudflared:2025.11.1` Docker image stalled.
+  The stuck ShipGuard compose process was terminated.
+- A local `shipguard_cloudflared:online` image was built from `node:24-alpine`
+  by downloading the official Cloudflare `2025.11.1` release binary from GitHub.
+- `shipguard_cloudflared` started successfully and created a quick tunnel:
+  - `https://engine-provide-remove-cons.trycloudflare.com`
+
+## Current Configuration Gap
+
+- `GITHUB_PRIVATE_KEY` is set on the server.
+- `GITHUB_APP_ID` still needs to be replaced with the real numeric GitHub App
+  ID.
+- `GITHUB_WEBHOOK_SECRET` must be confirmed to match the value configured in the
+  GitHub App webhook settings.
+- Real GitHub App E2E validation is blocked until those two values are provided
+  and the GitHub App webhook URL is updated.
 
 ## Rollback
 
 Only ShipGuard resources may be stopped:
 
 ```bash
-docker compose -f deploy/online/docker-compose.online.yml stop shipguard_api shipguard_worker shipguard_cloudflared
+docker compose --env-file /opt/shipguard/.env.online -f deploy/online/docker-compose.online.yml stop shipguard_api shipguard_worker shipguard_cloudflared
 ```
 
 Do not stop or change any non-ShipGuard container or host service.
