@@ -75,6 +75,15 @@ Results:
 
 - Duplicate delivery verification for `smoke-signed-20260504-0454`:
   `db_delivery_count_processed=1|true`.
+- After updating the GitHub App webhook URL and secret in GitHub settings,
+  ShipGuard received and processed a real GitHub `ping` delivery:
+  `ec95ab9e-4776-11f1-9db2-78fd8784bafb`.
+- Recent `webhook_events` showed:
+
+```text
+ec95ab9e-4776-11f1-9db2-78fd8784bafb|ping||2026-05-04 05:05:53.975+00
+smoke-signed-20260504-0454|ping||2026-05-04 04:55:54.464+00
+```
 
 ## GitHub App Auth Probe
 
@@ -96,6 +105,9 @@ Results:
 - Current subscribed webhook events returned by GitHub: none.
 - `GET /app/hook/config` returned `404`, so the server-side App credentials
   cannot update the App webhook URL/configuration directly.
+- Re-probe after updating webhook URL/secret still returned the same permissions
+  and no subscribed events, so PR E2E remains blocked on GitHub App permissions
+  and event subscriptions.
 
 ## Blockers
 
