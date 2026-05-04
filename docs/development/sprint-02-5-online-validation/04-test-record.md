@@ -119,6 +119,71 @@ smoke-signed-20260504-0454|ping||2026-05-04 04:55:54.464+00
   - `GET /repos/Xss1999/ShipGuard-Agent/pulls` with the installation token
     returned `403 Resource not accessible by integration`; accepted permissions
     header: `pull_requests=read`.
+- After approving the updated installation permissions, the installation token
+  could read PRs:
+  - Installation permissions:
+    `{"checks":"read","contents":"write","metadata":"read","statuses":"read","pull_requests":"read"}`
+  - Installation events: `pull_request`
+  - `GET /repos/Xss1999/ShipGuard-Agent/pulls`: succeeded.
+
+## PR E2E
+
+- PR: `#1`
+- Branch: `shipguard-e2e-pr-opened-20260504`
+- Initial `pull_request.opened` delivery:
+  - Delivery ID: `1a746390-477f-11f1-838b-1389fe728e96`
+  - GitHub delivery status: `500`
+  - Database row existed but `processed_at` was `null`.
+  - Root cause: the webhook arrived before an installation row existed, and the
+    repository upsert referenced a missing `github_installations` row.
+- Code fix:
+  - Added a failing unit test for PR webhooks that arrive before
+    `installation.created`.
+  - Added minimal installation sync from PR payloads before PR sync.
+  - Local verification after fix:
+    - `npx pnpm@10.33.2 test`: passed, 17 tests.
+    - `npx pnpm@10.33.2 typecheck`: passed.
+    - `npx pnpm@10.33.2 lint`: passed.
+    - `npx pnpm@10.33.2 build`: passed.
+  - Rebuilt and restarted `shipguard_api` and `shipguard_worker` with the fixed
+    `shipguard_app:online` image.
+- `pull_request.synchronize` delivery after fix:
+  - Delivery ID: `d74fc030-4780-11f1-8177-f75020ea4bce`
+  - Head SHA: `826694bd947401b92b9e939c94f0cebf3387d4d1`
+  - Processed at: `2026-05-04 06:16:54.002+00`
+  - PR row:
+    `pr_repo_1227855897_1|1|826694bd947401b92b9e939c94f0cebf3387d4d1|open`
+  - Analysis job:
+    `job_pr_repo_1227855897_1_826694bd947401b92b9e939c94f0cebf3387d4d1`
+  - Job status: `succeeded`
+  - Context row:
+    `ctx_30129b5cad2b387ec92be88a`
+  - Context version: `pr_context_v1`
+  - Context complete: `true`
+  - Context summary:
+    - changed files: `1`
+    - diff chunks: `1`
+    - check runs: `0`
+    - commit statuses: `0`
+    - unverified areas: `0`
+    - fetch errors: `0`
+- API checks:
+  - `GET /api/v1/organizations`: returned `org_xss1999`.
+  - `GET /api/v1/orgs/org_xss1999/repositories`: returned
+    `repo_1227855897`.
+  - `GET /api/v1/repositories/repo_1227855897/pull-requests`: returned PR `#1`.
+  - `GET /api/v1/pull-requests/pr_repo_1227855897_1`: returned PR detail with
+    head SHA `826694bd947401b92b9e939c94f0cebf3387d4d1`.
+  - `GET /api/v1/analysis-jobs/job_pr_repo_1227855897_1_826694bd947401b92b9e939c94f0cebf3387d4d1`:
+    returned `status=succeeded`, `context_version=pr_context_v1`, and no error.
+- Redelivery:
+  - GitHub redelivery API for the successful `synchronize` delivery returned
+    `202`.
+  - Counts after redelivery:
+    - delivery events for
+      `d74fc030-4780-11f1-8177-f75020ea4bce`: `1`
+    - analysis jobs for PR `pr_repo_1227855897_1`: `1`
+    - PR contexts for PR `pr_repo_1227855897_1`: `1`
 
 ## Blockers
 
@@ -127,9 +192,10 @@ smoke-signed-20260504-0454|ping||2026-05-04 04:55:54.464+00
 - Local `curl.exe` failed to access the tunnel because Schannel could not acquire
   credentials in this environment; server-side `curl` against the same public
   URL succeeded.
-- Real GitHub App PR E2E remains blocked until the GitHub App webhook URL,
-  webhook events, and repository permissions are approved for the existing
-  installation, then a test repository PR event is triggered.
+- The initial `pull_request.opened` delivery failed before the installation
+  fallback fix and remains recorded with `processed_at = null`.
+- The post-fix `pull_request.synchronize` delivery completed the Sprint 2 PR
+  context path successfully.
 
 ## Build/Deploy Issues Resolved
 

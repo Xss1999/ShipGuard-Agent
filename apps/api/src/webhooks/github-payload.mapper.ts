@@ -36,7 +36,7 @@ interface InstallationCreatedPayload {
 
 interface PullRequestPayload {
   action: string;
-  installation?: { id: number };
+  installation?: GitHubInstallationPayload;
   repository: GitHubRepositoryPayload;
   pull_request: {
     id: number;
@@ -155,6 +155,37 @@ export function mapPullRequestPayload(
         : null
     },
     analysisJob
+  };
+}
+
+export function mapPullRequestInstallationPayload(
+  payload: PullRequestPayload
+): InstallationSyncInput | null {
+  if (!payload.installation) {
+    return null;
+  }
+
+  const accountLogin = payload.repository.owner.login;
+  const accountType = payload.repository.owner.type ?? "Organization";
+  const organizationId = stableId("org", accountLogin);
+  const installationId = stableId("inst", payload.installation.id);
+
+  return {
+    organization: {
+      id: organizationId,
+      name: accountLogin,
+      slug: accountLogin.toLowerCase()
+    },
+    installation: {
+      id: installationId,
+      organizationId,
+      providerInstallationId: payload.installation.id,
+      accountLogin,
+      accountType,
+      permissions: payload.installation.permissions ?? {},
+      repositorySelection: payload.installation.repository_selection ?? null
+    },
+    repositories: [mapRepository(payload.repository, organizationId, installationId)]
   };
 }
 

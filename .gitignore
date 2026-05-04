@@ -13,6 +13,7 @@ packages/*/src/**/*.js
 .next/
 **/.next/
 .test-dist/
+.playwright-mcp/
 coverage/
 *.tsbuildinfo
 *.private-key.pem
