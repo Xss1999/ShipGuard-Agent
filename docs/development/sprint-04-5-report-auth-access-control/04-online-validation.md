@@ -126,6 +126,43 @@ Validated on 2026-05-04 after GitHub OAuth values were provided.
   - recommendation: `safe_to_merge`
   - risk level: `low`
 
+## OAuth Callback Redirect Fix
+
+Validated on 2026-05-04 after interactive browser login redirected to
+`https://localhost:3000/reports/report_e51da3ba4267f9f76f40287a`.
+
+- Root cause:
+  - OAuth start used `SHIPGUARD_PUBLIC_WEB_BASE_URL` for GitHub callback URL.
+  - OAuth callback success/error redirects used `request.url` as the base.
+  - Behind the tunnel/container runtime, `request.url` could resolve to
+    `localhost:3000`, producing a browser redirect to a local address.
+- Fix:
+  - OAuth callback now builds redirects from `SHIPGUARD_PUBLIC_WEB_BASE_URL`
+    when configured.
+  - Added regression coverage for public web URL redirect construction.
+- Local verification:
+  - `npx pnpm@10.33.2 test`: 44 tests passed.
+  - `npx pnpm@10.33.2 typecheck`: passed.
+  - `npx pnpm@10.33.2 lint`: passed.
+  - `npx pnpm@10.33.2 build`: passed.
+- Online deployment:
+  - Full `shipguard_app:online` rebuild was stopped after Docker build hung in
+    the ShipGuard-only `pnpm prisma:generate` layer.
+  - Deployed a Web-only hotfix image based on the existing
+    `shipguard_app:online`, replacing only `apps/web/.next` and
+    `apps/web/app/auth`.
+  - Retagged the hotfix image as `shipguard_app:online`.
+  - Recreated only `shipguard_web`.
+  - No non-ShipGuard resources were modified.
+- Online verification:
+  - OAuth start still redirects to GitHub authorize URL with callback
+    `https://harbour-pill-combinations-packing.trycloudflare.com/auth/github/callback`.
+  - Callback invalid state redirects to
+    `https://harbour-pill-combinations-packing.trycloudflare.com/?auth_error=invalid_state`.
+  - Callback GitHub error path redirects to
+    `https://harbour-pill-combinations-packing.trycloudflare.com/?auth_error=github`.
+  - Running `shipguard_web` build artifacts contain the public web URL helper.
+
 ## Remaining Interactive Validation
 
 The previous OAuth configuration blocker is resolved.

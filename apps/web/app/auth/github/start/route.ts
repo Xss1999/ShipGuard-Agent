@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
   buildGitHubAuthorizeUrl,
+  buildPublicWebUrl,
   OAUTH_RETURN_TO_COOKIE,
   OAUTH_STATE_COOKIE,
   OAUTH_VERIFIER_COOKIE,
@@ -20,7 +21,11 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   const returnTo = safeReturnTo(request.nextUrl.searchParams.get("return_to"));
   const state = randomOauthValue();
   const codeVerifier = randomOauthValue();
-  const redirectUri = `${webBaseUrl(request)}/auth/github/callback`;
+  const redirectUri = buildPublicWebUrl(
+    "/auth/github/callback",
+    process.env.SHIPGUARD_PUBLIC_WEB_BASE_URL,
+    request.nextUrl.origin
+  ).href;
   const authorizeUrl = await buildGitHubAuthorizeUrl({
     clientId,
     redirectUri,
@@ -40,10 +45,4 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
   response.cookies.set(OAUTH_VERIFIER_COOKIE, codeVerifier, cookieOptions);
   response.cookies.set(OAUTH_RETURN_TO_COOKIE, returnTo, cookieOptions);
   return response;
-}
-
-function webBaseUrl(request: NextRequest): string {
-  return (
-    process.env.SHIPGUARD_PUBLIC_WEB_BASE_URL ?? request.nextUrl.origin
-  ).replace(/\/+$/, "");
 }
