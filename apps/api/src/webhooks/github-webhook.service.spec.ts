@@ -93,6 +93,59 @@ describe("GitHubWebhookService", () => {
     assert.equal(queue.jobs[0]?.jobId, store.analysisJobs[0]?.id);
   });
 
+  it("syncs a minimal installation from a pull_request webhook when installation.created was not received", async () => {
+    const store = new InMemoryShipGuardStore();
+    const queue = new InMemoryAnalysisQueue();
+    const service = new GitHubWebhookService(store, queue);
+
+    await service.handle({
+      eventType: "pull_request",
+      deliveryId: "delivery-pr-installation-fallback",
+      action: "opened",
+      payload: {
+        action: "opened",
+        installation: { id: 129304242 },
+        repository: {
+          id: 823,
+          full_name: "Xss1999/ShipGuard-Agent",
+          name: "ShipGuard-Agent",
+          owner: { login: "Xss1999", type: "User" },
+          default_branch: "dev",
+          language: "TypeScript"
+        },
+        pull_request: {
+          id: 9001,
+          number: 1,
+          title: "ShipGuard Sprint 2.5 E2E PR trigger",
+          body: "",
+          user: { login: "Xss1999" },
+          state: "open",
+          base: { ref: "dev", sha: "base123" },
+          head: {
+            ref: "shipguard-e2e-pr-opened-20260504",
+            sha: "head456"
+          },
+          changed_files: 1,
+          additions: 3,
+          deletions: 0,
+          created_at: "2026-05-04T06:04:00Z",
+          updated_at: "2026-05-04T06:04:00Z"
+        }
+      }
+    });
+
+    assert.equal(store.installations.length, 1);
+    assert.equal(store.installations[0]?.providerInstallationId, 129304242);
+    assert.equal(store.installations[0]?.accountLogin, "Xss1999");
+    assert.equal(store.installations[0]?.accountType, "User");
+    assert.equal(
+      store.repositories[0]?.githubInstallationId,
+      store.installations[0]?.id
+    );
+    assert.equal(store.pullRequests.length, 1);
+    assert.equal(store.analysisJobs.length, 1);
+  });
+
   it("does not enqueue a duplicate delivery", async () => {
     const store = new InMemoryShipGuardStore();
     const queue = new InMemoryAnalysisQueue();

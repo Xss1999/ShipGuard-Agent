@@ -5,6 +5,7 @@ import { ANALYSIS_QUEUE, AnalysisQueue } from "../queues/analysis-queue.port";
 import { ShipGuardStore } from "../persistence/shipguard-store.port";
 import {
   mapInstallationCreatedPayload,
+  mapPullRequestInstallationPayload,
   mapPullRequestPayload
 } from "./github-payload.mapper";
 
@@ -78,6 +79,13 @@ export class GitHubWebhookService {
       envelope.action &&
       ANALYZABLE_PULL_REQUEST_ACTIONS.has(envelope.action)
     ) {
+      const installation = mapPullRequestInstallationPayload(
+        envelope.payload as Parameters<typeof mapPullRequestInstallationPayload>[0]
+      );
+      if (installation) {
+        await this.store.syncInstallation(installation);
+      }
+
       const mapped = mapPullRequestPayload(
         envelope.payload as Parameters<typeof mapPullRequestPayload>[0]
       );

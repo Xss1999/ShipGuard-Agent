@@ -95,8 +95,19 @@ Real values must be stored outside Git:
 - GitHub App registration now reports `pull_request` subscription and PR-related
   read permissions, but the existing installation still needs to approve the new
   permissions before PR context E2E can run.
-- Real GitHub App PR E2E validation still requires updating the GitHub App
-  installation grant, then triggering a test repository PR event.
+- The existing installation was later approved and reported the expected
+  PR-related permissions/events.
+- The first real `pull_request.opened` delivery reached ShipGuard but returned
+  `500` before the PR-sync fallback fix because the database had no
+  `github_installations` row yet.
+- A code fix was deployed so PR webhooks also upsert a minimal installation from
+  the PR payload before syncing the repository and PR.
+- A follow-up commit to the same PR branch triggered
+  `pull_request.synchronize`; ShipGuard processed it successfully, queued the
+  analysis job, and stored PR context.
+- Redelivery of the successful `synchronize` delivery returned `202` from
+  GitHub, and ShipGuard retained one webhook event, one analysis job, and one PR
+  context for the PR/head.
 
 ## Rollback
 
