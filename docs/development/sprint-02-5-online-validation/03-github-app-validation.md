@@ -33,6 +33,13 @@ Current App permissions reported by GitHub:
 
 Current App subscribed webhook events reported by GitHub: none.
 
+After updating the webhook URL and secret in GitHub settings, GitHub sent a real
+`ping` delivery and ShipGuard stored it successfully:
+
+- Delivery ID: `ec95ab9e-4776-11f1-9db2-78fd8784bafb`
+- Event: `ping`
+- `processed_at`: `2026-05-04 05:05:53.975+00`
+
 Sprint 2.5 PR E2E requires the GitHub App settings to be updated before a real
 PR webhook can arrive:
 
@@ -69,6 +76,7 @@ Record sanitized values only:
 | `pull_request.opened` | pending | pending | pending | job succeeded, context stored | pending |
 | `pull_request.synchronize` | pending | pending | pending | new job, old non-terminal job cancelled | pending |
 | redelivery | pending | pending | pending | no duplicate event/job | pending |
+| GitHub settings `ping` | `ec95ab9e-4776-11f1-9db2-78fd8784bafb` | n/a | n/a | real GitHub delivery accepted and processed | stored in `webhook_events`, processed `true` |
 | signed smoke `ping` | `smoke-signed-20260504-0454` | n/a | n/a | signature accepted, duplicate delivery not duplicated | `201` on repeated requests; DB count `1`, processed `true` |
 
 ## Notes
@@ -77,6 +85,7 @@ Record sanitized values only:
   URLs if they reveal credentials.
 - Cloudflare tunnel is reachable and returns API JSON through the public URL.
 - Signed webhook smoke confirms the current server webhook secret is active.
+- Real GitHub `ping` confirms GitHub settings URL and webhook secret are active.
 - GitHub App webhook config API returned `404`, so webhook URL and permissions
   could not be updated through the App credentials from the server.
 - GitHub App PR E2E validation has not been executed yet because the GitHub App

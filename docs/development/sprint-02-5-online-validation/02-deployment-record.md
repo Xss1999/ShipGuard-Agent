@@ -90,6 +90,8 @@ Real values must be stored outside Git:
 - Signed webhook smoke now succeeds through the public tunnel.
 - GitHub App credentials are valid and can list the installed repository
   `Xss1999/ShipGuard-Agent`.
+- GitHub sent a real `ping` delivery after the webhook URL and secret were
+  updated in GitHub settings; ShipGuard verified and stored it.
 - Real GitHub App PR E2E validation still requires updating the GitHub App
   webhook URL, subscribed events, and repository permissions in GitHub settings,
   then triggering a test repository PR event.
