@@ -1,6 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import { joinStableId, stableId } from "../../ids";
 import {
+  AnalysisReportRecord,
   AuditLogRecord,
   InstallationSyncInput,
   ManualAnalysisJobInput,
@@ -173,22 +174,58 @@ export class PrismaShipGuardStore implements ShipGuardStore {
   }
 
   async listPullRequestsByRepository(repositoryId: string): Promise<any[]> {
-    return (this.prisma as any).pullRequest.findMany({
+    const pullRequests = await (this.prisma as any).pullRequest.findMany({
       where: { repositoryId },
       orderBy: { number: "desc" }
     });
+    return this.attachLatestReportRisk(pullRequests);
   }
 
   async getPullRequest(pullRequestId: string): Promise<any | null> {
-    return (this.prisma as any).pullRequest.findUnique({
+    const pullRequest = await (this.prisma as any).pullRequest.findUnique({
       where: { id: pullRequestId }
     });
+    if (!pullRequest) {
+      return null;
+    }
+    return (await this.attachLatestReportRisk([pullRequest]))[0] ?? null;
   }
 
   async getAnalysisJob(analysisJobId: string): Promise<any | null> {
     return (this.prisma as any).analysisJob.findUnique({
       where: { id: analysisJobId }
     });
+  }
+
+  async getAnalysisReportByAnalysisJob(
+    analysisJobId: string
+  ): Promise<AnalysisReportRecord | null> {
+    const report = await (this.prisma as any).analysisReport.findUnique({
+      where: { analysisJobId }
+    });
+    return report ? this.toAnalysisReportRecord(report) : null;
+  }
+
+  async getLatestAnalysisReportByPullRequest(
+    pullRequestId: string
+  ): Promise<AnalysisReportRecord | null> {
+    const pullRequest = await (this.prisma as any).pullRequest.findUnique({
+      where: { id: pullRequestId }
+    });
+    if (!pullRequest) {
+      return null;
+    }
+
+    const report = pullRequest.latestReportId
+      ? await (this.prisma as any).analysisReport.findUnique({
+          where: { id: pullRequest.latestReportId }
+        })
+      : await (this.prisma as any).analysisReport.findFirst({
+          where: { pullRequestId },
+          orderBy: { generatedAt: "desc" }
+        });
+
+    return report ? this.toAnalysisReportRecord(report) : null;
   }
 
   async createManualAnalysisJob(
@@ -352,6 +389,54 @@ export class PrismaShipGuardStore implements ShipGuardStore {
       openedAt: pullRequest.openedAt,
       closedAt: pullRequest.closedAt,
       mergedAt: pullRequest.mergedAt
+    };
+  }
+
+  private async attachLatestReportRisk(pullRequests: any[]): Promise<any[]> {
+    const latestReportIds = pullRequests
+      .map((pullRequest) => pullRequest.latestReportId)
+      .filter((id): id is string => typeof id === "string");
+    const reports =
+      latestReportIds.length > 0
+        ? await (this.prisma as any).analysisReport.findMany({
+            where: { id: { in: latestReportIds } }
+          })
+        : [];
+    const reportsById = new Map<string, any>(
+      reports.map((report: any) => [report.id, report])
+    );
+
+    return pullRequests.map((pullRequest) => {
+      const latestReport = pullRequest.latestReportId
+        ? reportsById.get(pullRequest.latestReportId)
+        : null;
+      return {
+        ...pullRequest,
+        latestRiskLevel: latestReport?.riskLevel ?? null
+      };
+    });
+  }
+
+  private toAnalysisReportRecord(report: any): AnalysisReportRecord {
+    return {
+      id: report.id,
+      organizationId: report.organizationId,
+      repositoryId: report.repositoryId,
+      pullRequestId: report.pullRequestId,
+      analysisJobId: report.analysisJobId,
+      headSha: report.headSha,
+      evidencePackVersion: report.evidencePackVersion,
+      summary: report.summary,
+      riskLevel: report.riskLevel,
+      recommendation: report.recommendation,
+      findings: report.findings,
+      missingTests: report.missingTests,
+      evidencePack: report.evidencePack,
+      promptVersions: report.promptVersions,
+      modelInfo: report.modelInfo,
+      rawOutputs: report.rawOutputs,
+      validationErrors: report.validationErrors,
+      generatedAt: report.generatedAt
     };
   }
 }

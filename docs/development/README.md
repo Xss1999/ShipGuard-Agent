@@ -9,3 +9,5 @@ plan, API notes, test evidence, and online validation notes together.
   and analysis job state transitions.
 - `sprint-02-5-online-validation/`: online validation using `shipguard_*`
   server resources and a real GitHub App test repository.
+- `sprint-03-evidence-pack-llm-analysis/`: Evidence Pack v1, DeepSeek
+  OpenAI-compatible LLM analysis, persisted reports, and report read APIs.

@@ -5,9 +5,11 @@ import assert from "node:assert/strict";
 import bodyParser from "body-parser";
 import { createHmac } from "node:crypto";
 import request from "supertest";
+import { EVIDENCE_PACK_VERSION } from "@shipguard/shared";
 import { AppModule } from "./app.module";
 import { ANALYSIS_QUEUE } from "./queues/analysis-queue.port";
 import { SHIPGUARD_STORE } from "./persistence/shipguard-store.port";
+import { PrismaService } from "./persistence/prisma/prisma.service";
 import { InMemoryAnalysisQueue } from "./testing/in-memory-analysis-queue";
 import { InMemoryShipGuardStore } from "./testing/in-memory-shipguard-store";
 
@@ -32,6 +34,8 @@ describe("ShipGuard Sprint 1 API", () => {
       .useValue(store)
       .overrideProvider(ANALYSIS_QUEUE)
       .useValue(queue)
+      .overrideProvider(PrismaService)
+      .useValue({})
       .compile();
 
     app = moduleRef.createNestApplication();
@@ -201,6 +205,96 @@ describe("ShipGuard Sprint 1 API", () => {
         assert.equal(body.data.id, store.analysisJobs[0]?.id);
         assert.equal(body.data.status, "queued");
         assert.equal(body.data.error_code, null);
+      });
+  });
+
+  it("exposes job reports and the latest PR report", async () => {
+    store.organizations.push({
+      id: "org_acme",
+      name: "acme",
+      slug: "acme"
+    });
+    store.repositories.push({
+      id: "repo_1001",
+      organizationId: "org_acme",
+      provider: "github",
+      providerRepoId: 1001,
+      owner: "acme",
+      name: "billing-service",
+      fullName: "acme/billing-service",
+      defaultBranch: "main",
+      isActive: true
+    });
+    store.pullRequests.push({
+      id: "pr_7",
+      organizationId: "org_acme",
+      repositoryId: "repo_1001",
+      provider: "github",
+      providerPrId: 2002,
+      number: 7,
+      title: "Add monthly billing cycle",
+      state: "open",
+      baseBranch: "main",
+      headBranch: "feature/billing-cycle",
+      headSha: "head456",
+      latestReportId: "report_job_7_head456"
+    });
+    store.analysisJobs.push({
+      id: "job_7_head456",
+      organizationId: "org_acme",
+      repositoryId: "repo_1001",
+      pullRequestId: "pr_7",
+      triggerType: "webhook",
+      mode: "full",
+      status: "succeeded",
+      priority: 100,
+      headSha: "head456",
+      retryCount: 0
+    });
+    store.reports.push({
+      id: "report_job_7_head456",
+      organizationId: "org_acme",
+      repositoryId: "repo_1001",
+      pullRequestId: "pr_7",
+      analysisJobId: "job_7_head456",
+      headSha: "head456",
+      evidencePackVersion: EVIDENCE_PACK_VERSION,
+      summary: "Adds a billing cycle.",
+      riskLevel: "low",
+      recommendation: "safe_to_merge",
+      findings: [],
+      missingTests: [],
+      evidencePack: { version: EVIDENCE_PACK_VERSION },
+      promptVersions: { summary: "summary_v1" },
+      modelInfo: { provider: "mock", model: "deterministic" },
+      rawOutputs: {},
+      validationErrors: [],
+      generatedAt: new Date("2026-05-04T02:00:00Z")
+    });
+
+    await request(app.getHttpServer())
+      .get("/api/v1/analysis-jobs/job_7_head456/report")
+      .expect(200)
+      .expect(({ body }) => {
+        assert.equal(body.data.id, "report_job_7_head456");
+        assert.equal(body.data.analysis_job_id, "job_7_head456");
+        assert.equal(body.data.evidence_pack_version, EVIDENCE_PACK_VERSION);
+        assert.equal(body.data.risk_level, "low");
+      });
+
+    await request(app.getHttpServer())
+      .get("/api/v1/pull-requests/pr_7/latest-report")
+      .expect(200)
+      .expect(({ body }) => {
+        assert.equal(body.data.id, "report_job_7_head456");
+        assert.equal(body.data.recommendation, "safe_to_merge");
+      });
+
+    await request(app.getHttpServer())
+      .get("/api/v1/analysis-jobs/missing/report")
+      .expect(404)
+      .expect(({ body }) => {
+        assert.equal(body.error.code, "not_found");
       });
   });
 });

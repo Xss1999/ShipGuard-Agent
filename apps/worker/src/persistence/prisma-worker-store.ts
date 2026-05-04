@@ -1,6 +1,7 @@
 import { PrismaPg } from "@prisma/adapter-pg";
 import { PrismaClient } from "@prisma/client";
 import {
+  AnalysisReportRecord,
   AnalysisJobExecutionBundle,
   PullRequestContextRecord,
   WorkerStore
@@ -65,6 +66,8 @@ export class PrismaWorkerStore implements WorkerStore {
         headSha: analysisJob.headSha,
         retryCount: analysisJob.retryCount,
         contextVersion: analysisJob.contextVersion,
+        promptVersions: analysisJob.promptVersions,
+        modelInfo: analysisJob.modelInfo,
         errorCode: analysisJob.errorCode,
         errorMessage: analysisJob.errorMessage,
         startedAt: analysisJob.startedAt,
@@ -77,7 +80,8 @@ export class PrismaWorkerStore implements WorkerStore {
         providerRepoId: Number(repository.providerRepoId),
         owner: repository.owner,
         name: repository.name,
-        fullName: repository.fullName
+        fullName: repository.fullName,
+        defaultBranch: repository.defaultBranch
       },
       pullRequest: {
         id: pullRequest.id,
@@ -90,7 +94,8 @@ export class PrismaWorkerStore implements WorkerStore {
         baseBranch: pullRequest.baseBranch,
         headBranch: pullRequest.headBranch,
         baseSha: pullRequest.baseSha,
-        headSha: pullRequest.headSha
+        headSha: pullRequest.headSha,
+        latestReportId: pullRequest.latestReportId
       },
       installation: installation
         ? {
@@ -147,13 +152,17 @@ export class PrismaWorkerStore implements WorkerStore {
 
   async markAnalysisJobSucceeded(
     analysisJobId: string,
-    contextVersion: string
+    contextVersion: string,
+    promptVersions: Record<string, unknown>,
+    modelInfo: Record<string, unknown>
   ): Promise<void> {
     await (this.prisma as any).analysisJob.update({
       where: { id: analysisJobId },
       data: {
         status: "succeeded",
         contextVersion,
+        promptVersions,
+        modelInfo,
         finishedAt: new Date()
       }
     });
@@ -164,6 +173,26 @@ export class PrismaWorkerStore implements WorkerStore {
       where: { analysisJobId: context.analysisJobId },
       create: this.toContextData(context),
       update: this.toContextData(context)
+    });
+  }
+
+  async saveAnalysisReport(report: AnalysisReportRecord): Promise<void> {
+    await (this.prisma as any).$transaction(async (tx: any) => {
+      await tx.analysisReport.upsert({
+        where: { analysisJobId: report.analysisJobId },
+        create: this.toReportData(report),
+        update: this.toReportData(report)
+      });
+
+      await tx.pullRequest.updateMany({
+        where: {
+          id: report.pullRequestId,
+          headSha: report.headSha
+        },
+        data: {
+          latestReportId: report.id
+        }
+      });
     });
   }
 
@@ -188,5 +217,27 @@ export class PrismaWorkerStore implements WorkerStore {
       fetchedAt: context.fetchedAt
     };
   }
-}
 
+  private toReportData(report: AnalysisReportRecord): Record<string, unknown> {
+    return {
+      id: report.id,
+      organizationId: report.organizationId,
+      repositoryId: report.repositoryId,
+      pullRequestId: report.pullRequestId,
+      analysisJobId: report.analysisJobId,
+      headSha: report.headSha,
+      evidencePackVersion: report.evidencePackVersion,
+      summary: report.summary,
+      riskLevel: report.riskLevel,
+      recommendation: report.recommendation,
+      findings: report.findings,
+      missingTests: report.missingTests,
+      evidencePack: report.evidencePack,
+      promptVersions: report.promptVersions,
+      modelInfo: report.modelInfo,
+      rawOutputs: report.rawOutputs,
+      validationErrors: report.validationErrors,
+      generatedAt: report.generatedAt
+    };
+  }
+}

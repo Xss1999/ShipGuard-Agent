@@ -8,6 +8,11 @@ import {
   GitHubPrContextError,
   toGitHubPrContextError
 } from "../github/github-pr-context-client";
+import {
+  LlmAnalysisEngine,
+  LlmAnalysisError,
+  toLlmAnalysisError
+} from "./llm-analysis-engine";
 import { WorkerStore } from "../persistence/worker-store.port";
 
 export const MAX_ANALYSIS_JOB_ATTEMPTS = 3;
@@ -15,7 +20,8 @@ export const MAX_ANALYSIS_JOB_ATTEMPTS = 3;
 export class AnalysisJobProcessor {
   constructor(
     private readonly store: WorkerStore,
-    private readonly github: GitHubPrContextClient
+    private readonly github: GitHubPrContextClient,
+    private readonly analysisEngine: LlmAnalysisEngine
   ) {}
 
   async process(payload: AnalysisJobQueuePayload): Promise<void> {
@@ -49,7 +55,7 @@ export class AnalysisJobProcessor {
         headSha: bundle.analysisJob.headSha
       });
 
-      await this.store.savePullRequestContext({
+      const contextRecord = {
         id: contextId(bundle.analysisJob.id),
         organizationId: bundle.analysisJob.organizationId,
         repositoryId: bundle.analysisJob.repositoryId,
@@ -67,13 +73,22 @@ export class AnalysisJobProcessor {
         fetchErrors: context.fetchErrors,
         isComplete: true,
         fetchedAt: new Date()
-      });
+      };
+      await this.store.savePullRequestContext(contextRecord);
+
+      const analysisReport = await this.analysisEngine.analyze(
+        bundle,
+        contextRecord
+      );
+      await this.store.saveAnalysisReport(analysisReport);
       await this.store.markAnalysisJobSucceeded(
         bundle.analysisJob.id,
-        PULL_REQUEST_CONTEXT_VERSION
+        PULL_REQUEST_CONTEXT_VERSION,
+        analysisReport.promptVersions,
+        analysisReport.modelInfo
       );
     } catch (error) {
-      const contextError = toGitHubPrContextError(error);
+      const contextError = toAnalysisProcessingError(error);
       const nextRetryCount = bundle.analysisJob.retryCount + 1;
       if (
         contextError.retryable &&
@@ -101,6 +116,28 @@ export class AnalysisJobProcessor {
       );
     }
   }
+}
+
+function toAnalysisProcessingError(
+  error: unknown
+): GitHubPrContextError | LlmAnalysisError {
+  if (error instanceof LlmAnalysisError) {
+    return error;
+  }
+  if (error instanceof GitHubPrContextError) {
+    return error;
+  }
+
+  const maybeStatus =
+    typeof error === "object" &&
+    error !== null &&
+    "status" in error &&
+    typeof (error as { status?: unknown }).status === "number";
+  if (maybeStatus) {
+    return toGitHubPrContextError(error);
+  }
+
+  return toLlmAnalysisError(error);
 }
 
 function contextId(analysisJobId: string): string {
