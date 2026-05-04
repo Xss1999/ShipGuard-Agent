@@ -1,6 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
+  buildPublicWebUrl,
   buildGitHubAuthorizeUrl,
   codeChallenge,
   isSafeReturnTo,
@@ -39,5 +40,15 @@ describe("GitHub OAuth state and PKCE helpers", () => {
     assert.equal(url.searchParams.get("state"), "state_123");
     assert.equal(url.searchParams.get("code_challenge_method"), "S256");
     assert.ok(url.searchParams.get("code_challenge"));
+  });
+
+  it("builds app redirects from the configured public web URL", () => {
+    const url = buildPublicWebUrl(
+      "/reports/report_123",
+      "https://shipguard.example/",
+      "https://localhost:3000"
+    );
+
+    assert.equal(url.href, "https://shipguard.example/reports/report_123");
   });
 });

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { exchangeGitHubCode, fetchGitHubUser } from "../../github-client";
 import {
+  buildPublicWebUrl,
   OAUTH_RETURN_TO_COOKIE,
   OAUTH_STATE_COOKIE,
   OAUTH_VERIFIER_COOKIE,
@@ -25,7 +26,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
 
   if (!code || !state || !storedState || state !== storedState || !codeVerifier) {
     return clearOauthCookies(
-      NextResponse.redirect(new URL("/?auth_error=invalid_state", request.url))
+      NextResponse.redirect(publicRedirectUrl("/?auth_error=invalid_state", request))
     );
   }
 
@@ -34,12 +35,12 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       clientId: requireEnv("GITHUB_CLIENT_ID"),
       clientSecret: requireEnv("GITHUB_CLIENT_SECRET"),
       code,
-      redirectUri: `${webBaseUrl(request)}/auth/github/callback`,
+      redirectUri: publicRedirectUrl("/auth/github/callback", request).href,
       codeVerifier
     });
     const user = await fetchGitHubUser(accessToken);
     const response = clearOauthCookies(
-      NextResponse.redirect(new URL(returnTo, request.url))
+      NextResponse.redirect(publicRedirectUrl(returnTo, request))
     );
     response.cookies.set(
       SHIPGUARD_SESSION_COOKIE,
@@ -63,7 +64,7 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
     return response;
   } catch {
     return clearOauthCookies(
-      NextResponse.redirect(new URL("/?auth_error=github", request.url))
+      NextResponse.redirect(publicRedirectUrl("/?auth_error=github", request))
     );
   }
 }
@@ -93,8 +94,10 @@ function requireEnv(name: string): string {
   return value;
 }
 
-function webBaseUrl(request: NextRequest): string {
-  return (
-    process.env.SHIPGUARD_PUBLIC_WEB_BASE_URL ?? request.nextUrl.origin
-  ).replace(/\/+$/, "");
+function publicRedirectUrl(path: string, request: NextRequest): URL {
+  return buildPublicWebUrl(
+    path,
+    process.env.SHIPGUARD_PUBLIC_WEB_BASE_URL,
+    request.nextUrl.origin
+  );
 }

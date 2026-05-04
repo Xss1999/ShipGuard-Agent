@@ -40,3 +40,18 @@ export function isSafeReturnTo(value: string | null): value is string {
 export function safeReturnTo(value: string | null): string {
   return isSafeReturnTo(value) ? value : "/";
 }
+
+export function publicWebBaseUrl(
+  configuredBaseUrl: string | undefined,
+  requestOrigin: string
+): string {
+  return (configuredBaseUrl ?? requestOrigin).replace(/\/+$/, "");
+}
+
+export function buildPublicWebUrl(
+  path: string,
+  configuredBaseUrl: string | undefined,
+  requestOrigin: string
+): URL {
+  return new URL(path, publicWebBaseUrl(configuredBaseUrl, requestOrigin));
+}
