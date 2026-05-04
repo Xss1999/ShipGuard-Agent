@@ -8,12 +8,13 @@ import {
   Post,
   Req
 } from "@nestjs/common";
-import { AnalysisJobDetailDto } from "@shipguard/shared";
+import { AnalysisJobDetailDto, AnalysisReportDto } from "@shipguard/shared";
 import { Request } from "express";
 import { apiOk } from "./common/api-response";
 import { ANALYSIS_QUEUE, AnalysisQueue } from "./queues/analysis-queue.port";
 import {
   AnalysisJobRecord,
+  AnalysisReportRecord,
   SHIPGUARD_STORE,
   ShipGuardStore
 } from "./persistence/shipguard-store.port";
@@ -69,6 +70,21 @@ export class AnalysisJobsController {
 
     return apiOk(toAnalysisJobDetailDto(analysisJob), request);
   }
+
+  @Get("/api/v1/analysis-jobs/:jobId/report")
+  async getReport(
+    @Param("jobId") analysisJobId: string,
+    @Req() request: Request
+  ): Promise<unknown> {
+    const report = await this.store.getAnalysisReportByAnalysisJob(
+      analysisJobId
+    );
+    if (!report) {
+      throw new NotFoundException("Analysis report not found");
+    }
+
+    return apiOk(toAnalysisReportDto(report), request);
+  }
 }
 
 export function toAnalysisJobDetailDto(
@@ -87,3 +103,26 @@ export function toAnalysisJobDetailDto(
   };
 }
 
+export function toAnalysisReportDto(
+  report: AnalysisReportRecord
+): AnalysisReportDto {
+  return {
+    id: report.id,
+    organization_id: report.organizationId,
+    repository_id: report.repositoryId,
+    pull_request_id: report.pullRequestId,
+    analysis_job_id: report.analysisJobId,
+    head_sha: report.headSha ?? null,
+    evidence_pack_version: report.evidencePackVersion,
+    summary: report.summary,
+    risk_level: report.riskLevel,
+    recommendation: report.recommendation,
+    findings: report.findings,
+    missing_tests: report.missingTests,
+    evidence_pack: report.evidencePack,
+    prompt_versions: report.promptVersions,
+    model_info: report.modelInfo,
+    validation_errors: report.validationErrors,
+    generated_at: report.generatedAt.toISOString()
+  };
+}

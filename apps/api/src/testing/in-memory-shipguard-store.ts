@@ -1,4 +1,5 @@
 import {
+  AnalysisReportRecord,
   AuditLogRecord,
   GitHubInstallationRecord,
   InstallationSyncInput,
@@ -26,6 +27,7 @@ export class InMemoryShipGuardStore implements ShipGuardStore {
   readonly repositories: RepositoryRecord[] = [];
   readonly pullRequests: PullRequestRecord[] = [];
   readonly analysisJobs: AnalysisJobRecord[] = [];
+  readonly reports: AnalysisReportRecord[] = [];
   readonly webhookEvents: WebhookEventRecord[] = [];
   readonly auditLogs: AuditLogRecord[] = [];
 
@@ -96,19 +98,53 @@ export class InMemoryShipGuardStore implements ShipGuardStore {
   ): Promise<PullRequestRecord[]> {
     return this.pullRequests
       .filter((pullRequest) => pullRequest.repositoryId === repositoryId)
+      .map((pullRequest) => this.withLatestReportFields(pullRequest))
       .sort((a, b) => b.number - a.number);
   }
 
   async getPullRequest(pullRequestId: string): Promise<PullRequestRecord | null> {
-    return (
-      this.pullRequests.find((pullRequest) => pullRequest.id === pullRequestId) ??
-      null
-    );
+    const pullRequest =
+      this.pullRequests.find((candidate) => candidate.id === pullRequestId) ??
+      null;
+    return pullRequest ? this.withLatestReportFields(pullRequest) : null;
   }
 
   async getAnalysisJob(analysisJobId: string): Promise<AnalysisJobRecord | null> {
     return (
       this.analysisJobs.find((analysisJob) => analysisJob.id === analysisJobId) ??
+      null
+    );
+  }
+
+  async getAnalysisReportByAnalysisJob(
+    analysisJobId: string
+  ): Promise<AnalysisReportRecord | null> {
+    return (
+      this.reports.find((report) => report.analysisJobId === analysisJobId) ?? null
+    );
+  }
+
+  async getLatestAnalysisReportByPullRequest(
+    pullRequestId: string
+  ): Promise<AnalysisReportRecord | null> {
+    const pullRequest =
+      this.pullRequests.find((candidate) => candidate.id === pullRequestId) ??
+      null;
+    if (!pullRequest) {
+      return null;
+    }
+
+    const byLatestId = pullRequest.latestReportId
+      ? this.reports.find((report) => report.id === pullRequest.latestReportId)
+      : null;
+    if (byLatestId) {
+      return byLatestId;
+    }
+
+    return (
+      this.reports
+        .filter((report) => report.pullRequestId === pullRequestId)
+        .sort((a, b) => b.generatedAt.getTime() - a.generatedAt.getTime())[0] ??
       null
     );
   }
@@ -189,6 +225,18 @@ export class InMemoryShipGuardStore implements ShipGuardStore {
       analysisJob,
       analysisJobCreated: true,
       supersededJobIds
+    };
+  }
+
+  private withLatestReportFields(
+    pullRequest: PullRequestRecord
+  ): PullRequestRecord {
+    const latestReport = pullRequest.latestReportId
+      ? this.reports.find((report) => report.id === pullRequest.latestReportId)
+      : null;
+    return {
+      ...pullRequest,
+      latestRiskLevel: latestReport?.riskLevel ?? null
     };
   }
 }

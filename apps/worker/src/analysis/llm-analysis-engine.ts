@@ -1,0 +1,135 @@
+import {
+  buildEvidencePackV1,
+  composeAnalysisReport,
+  EvidencePackValidationError,
+  MissingTestsOutput,
+  RiskOutput,
+  SummaryOutput
+} from "./evidence-pack";
+import {
+  AnalysisJobExecutionBundle,
+  AnalysisReportRecord,
+  PullRequestContextRecord
+} from "../persistence/worker-store.port";
+import { LlmGateway, LlmGatewayError } from "../llm/llm-gateway";
+
+export const PROMPT_VERSIONS = {
+  summary: "summary_v1",
+  risk_findings: "risk_finding_v1",
+  missing_tests: "missing_test_v1"
+} as const;
+
+export class LlmAnalysisError extends Error {
+  constructor(
+    readonly code: string,
+    message: string,
+    readonly retryable: boolean
+  ) {
+    super(message);
+    this.name = "LlmAnalysisError";
+  }
+}
+
+export class LlmAnalysisEngine {
+  constructor(private readonly gateway: LlmGateway) {}
+
+  async analyze(
+    bundle: AnalysisJobExecutionBundle,
+    context: PullRequestContextRecord
+  ): Promise<AnalysisReportRecord> {
+    const evidencePack = buildEvidencePackV1(bundle, context);
+    const promptPayload = JSON.stringify(evidencePack);
+
+    try {
+      const [summaryOutput, riskOutput, missingTestsOutput] = await Promise.all([
+        this.gateway.completeJson({
+          name: "summary",
+          system: summarySystemPrompt(),
+          user: promptPayload
+        }),
+        this.gateway.completeJson({
+          name: "risk_findings",
+          system: riskSystemPrompt(),
+          user: promptPayload
+        }),
+        this.gateway.completeJson({
+          name: "missing_tests",
+          system: missingTestsSystemPrompt(),
+          user: promptPayload
+        })
+      ]);
+
+      return composeAnalysisReport({
+        analysisJob: bundle.analysisJob,
+        evidencePack,
+        summaryOutput: expectRecord(
+          summaryOutput,
+          "summary output"
+        ) as unknown as SummaryOutput,
+        riskOutput: expectRecord(
+          riskOutput,
+          "risk output"
+        ) as unknown as RiskOutput,
+        missingTestsOutput: expectRecord(
+          missingTestsOutput,
+          "missing tests output"
+        ) as unknown as MissingTestsOutput,
+        promptVersions: PROMPT_VERSIONS,
+        modelInfo: this.gateway.modelInfo?.() ?? { provider: "unknown" },
+        rawOutputs: {
+          summary: summaryOutput,
+          risk_findings: riskOutput,
+          missing_tests: missingTestsOutput
+        }
+      });
+    } catch (error) {
+      throw toLlmAnalysisError(error);
+    }
+  }
+}
+
+export function toLlmAnalysisError(error: unknown): LlmAnalysisError {
+  if (error instanceof LlmAnalysisError) {
+    return error;
+  }
+  if (error instanceof LlmGatewayError) {
+    return new LlmAnalysisError(error.code, error.message, error.retryable);
+  }
+  if (error instanceof EvidencePackValidationError) {
+    return new LlmAnalysisError("llm_invalid_schema", error.message, true);
+  }
+  const message = error instanceof Error ? error.message : "LLM analysis failed";
+  return new LlmAnalysisError("llm_analysis_error", message, true);
+}
+
+function expectRecord(value: unknown, label: string): Record<string, unknown> {
+  if (typeof value !== "object" || value === null || Array.isArray(value)) {
+    throw new EvidencePackValidationError(`${label} must be a JSON object`);
+  }
+  return value as Record<string, unknown>;
+}
+
+function summarySystemPrompt(): string {
+  return [
+    "You are ShipGuard PR Summary agent.",
+    "Return JSON only with summary, risk_level, and recommendation.",
+    "risk_level must be one of low, medium, high, critical.",
+    "recommendation must be one of safe_to_merge, merge_with_caution, needs_fix, blocker."
+  ].join(" ");
+}
+
+function riskSystemPrompt(): string {
+  return [
+    "You are ShipGuard Risk Finding agent.",
+    "Return JSON only with findings array.",
+    "Each finding must include severity, title, description, file_path, evidence, and recommendation."
+  ].join(" ");
+}
+
+function missingTestsSystemPrompt(): string {
+  return [
+    "You are ShipGuard Missing Test agent.",
+    "Return JSON only with missing_tests array.",
+    "Each item must include area, reason, and suggested_test."
+  ].join(" ");
+}

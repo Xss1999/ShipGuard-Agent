@@ -5,11 +5,13 @@ import {
   AnalysisJobProcessor,
   MAX_ANALYSIS_JOB_ATTEMPTS
 } from "./analysis-job-processor";
+import { LlmAnalysisEngine } from "./llm-analysis-engine";
 import { GitHubPrContextError } from "../github/github-pr-context-client";
+import { DeterministicLlmGateway } from "../llm/deterministic-llm-gateway";
 import { InMemoryWorkerStore } from "../testing/in-memory-worker-store";
 
 describe("AnalysisJobProcessor", () => {
-  it("stores PR context and marks a queued job as succeeded", async () => {
+  it("stores PR context, persists a report, and marks a queued job as succeeded", async () => {
     const store = InMemoryWorkerStore.withQueuedJob();
     const processor = new AnalysisJobProcessor(store, {
       async fetchPullRequestContext() {
@@ -23,7 +25,7 @@ describe("AnalysisJobProcessor", () => {
           fetchErrors: []
         };
       }
-    });
+    }, new LlmAnalysisEngine(new DeterministicLlmGateway()));
 
     await processor.process(store.queuePayload());
 
@@ -33,19 +35,29 @@ describe("AnalysisJobProcessor", () => {
     assert.equal(store.contexts[0]?.analysisJobId, store.analysisJobs[0]?.id);
     assert.equal(store.contexts[0]?.organizationId, store.analysisJobs[0]?.organizationId);
     assert.equal(store.contexts[0]?.isComplete, true);
+    assert.equal(store.reports.length, 1);
+    assert.equal(store.reports[0]?.analysisJobId, store.analysisJobs[0]?.id);
+    assert.equal(store.reports[0]?.organizationId, store.analysisJobs[0]?.organizationId);
+    assert.equal(store.pullRequests[0]?.latestReportId, store.reports[0]?.id);
+    assert.equal(store.analysisJobs[0]?.promptVersions?.summary, "summary_v1");
+    assert.equal(store.analysisJobs[0]?.modelInfo?.model, "deterministic");
   });
 
   it("records retrying for retryable GitHub failures", async () => {
     const store = InMemoryWorkerStore.withQueuedJob();
-    const processor = new AnalysisJobProcessor(store, {
-      async fetchPullRequestContext() {
-        throw new GitHubPrContextError(
-          "github_rate_limited",
-          "GitHub rate limit exceeded",
-          true
-        );
-      }
-    });
+    const processor = new AnalysisJobProcessor(
+      store,
+      {
+        async fetchPullRequestContext() {
+          throw new GitHubPrContextError(
+            "github_rate_limited",
+            "GitHub rate limit exceeded",
+            true
+          );
+        }
+      },
+      new LlmAnalysisEngine(new DeterministicLlmGateway())
+    );
 
     await assert.rejects(
       () => processor.process(store.queuePayload()),
@@ -61,15 +73,19 @@ describe("AnalysisJobProcessor", () => {
     const store = InMemoryWorkerStore.withQueuedJob({
       retryCount: MAX_ANALYSIS_JOB_ATTEMPTS - 1
     });
-    const processor = new AnalysisJobProcessor(store, {
-      async fetchPullRequestContext() {
-        throw new GitHubPrContextError(
-          "github_unavailable",
-          "GitHub is unavailable",
-          true
-        );
-      }
-    });
+    const processor = new AnalysisJobProcessor(
+      store,
+      {
+        async fetchPullRequestContext() {
+          throw new GitHubPrContextError(
+            "github_unavailable",
+            "GitHub is unavailable",
+            true
+          );
+        }
+      },
+      new LlmAnalysisEngine(new DeterministicLlmGateway())
+    );
 
     await processor.process(store.queuePayload());
 
@@ -80,15 +96,19 @@ describe("AnalysisJobProcessor", () => {
 
   it("marks non-retryable GitHub failures as failed without throwing", async () => {
     const store = InMemoryWorkerStore.withQueuedJob();
-    const processor = new AnalysisJobProcessor(store, {
-      async fetchPullRequestContext() {
-        throw new GitHubPrContextError(
-          "github_forbidden",
-          "GitHub installation lacks permission",
-          false
-        );
-      }
-    });
+    const processor = new AnalysisJobProcessor(
+      store,
+      {
+        async fetchPullRequestContext() {
+          throw new GitHubPrContextError(
+            "github_forbidden",
+            "GitHub installation lacks permission",
+            false
+          );
+        }
+      },
+      new LlmAnalysisEngine(new DeterministicLlmGateway())
+    );
 
     await processor.process(store.queuePayload());
 
@@ -96,5 +116,64 @@ describe("AnalysisJobProcessor", () => {
     assert.equal(store.analysisJobs[0]?.retryCount, 0);
     assert.equal(store.analysisJobs[0]?.errorCode, "github_forbidden");
   });
-});
 
+  it("retries LLM schema failures and records the final failed state", async () => {
+    const store = InMemoryWorkerStore.withQueuedJob({
+      retryCount: MAX_ANALYSIS_JOB_ATTEMPTS - 1
+    });
+    const processor = new AnalysisJobProcessor(
+      store,
+      {
+        async fetchPullRequestContext() {
+          return {
+            prMetadata: { number: 7, title: "Add monthly billing cycle" },
+            changedFiles: [{ path: "src/billing.ts", status: "modified" }],
+            diffChunks: [{ file_path: "src/billing.ts", patch: "@@ patch" }],
+            checkRuns: [],
+            commitStatuses: [],
+            unverifiedAreas: [],
+            fetchErrors: []
+          };
+        }
+      },
+      new LlmAnalysisEngine({
+        async completeJson() {
+          return {
+            summary: "Billing change",
+            risk_level: "severe",
+            recommendation: "needs_fix"
+          };
+        }
+      })
+    );
+
+    await processor.process(store.queuePayload());
+
+    assert.equal(store.analysisJobs[0]?.status, "failed");
+    assert.equal(store.analysisJobs[0]?.retryCount, MAX_ANALYSIS_JOB_ATTEMPTS);
+    assert.equal(store.analysisJobs[0]?.errorCode, "llm_invalid_schema");
+    assert.equal(store.reports.length, 0);
+  });
+
+  it("does not generate a report for cancelled jobs", async () => {
+    const store = InMemoryWorkerStore.withQueuedJob();
+    store.analysisJobs[0]!.status = "cancelled";
+    let githubCalled = false;
+    const processor = new AnalysisJobProcessor(
+      store,
+      {
+        async fetchPullRequestContext() {
+          githubCalled = true;
+          throw new Error("should not be called");
+        }
+      },
+      new LlmAnalysisEngine(new DeterministicLlmGateway())
+    );
+
+    await processor.process(store.queuePayload());
+
+    assert.equal(githubCalled, false);
+    assert.equal(store.reports.length, 0);
+    assert.equal(store.analysisJobs[0]?.status, "cancelled");
+  });
+});

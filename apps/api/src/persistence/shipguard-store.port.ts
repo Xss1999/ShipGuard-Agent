@@ -1,4 +1,13 @@
-import { AnalysisJobStatus, ScmProvider } from "@shipguard/shared";
+import {
+  AnalysisFindingDto,
+  AnalysisJobStatus,
+  EvidencePackDto,
+  EvidencePackVersion,
+  MergeRecommendation,
+  MissingTestDto,
+  RiskLevel,
+  ScmProvider
+} from "@shipguard/shared";
 
 export const SHIPGUARD_STORE = Symbol("SHIPGUARD_STORE");
 
@@ -52,6 +61,9 @@ export interface PullRequestRecord {
   changedFilesCount?: number | null;
   additions?: number | null;
   deletions?: number | null;
+  latestReportId?: string | null;
+  latestRiskLevel?: RiskLevel | null;
+  updatedAt?: Date | null;
   openedAt?: Date | null;
   closedAt?: Date | null;
   mergedAt?: Date | null;
@@ -114,6 +126,27 @@ export interface PullRequestSyncInput {
   analysisJob: AnalysisJobRecord;
 }
 
+export interface AnalysisReportRecord {
+  id: string;
+  organizationId: string;
+  repositoryId: string;
+  pullRequestId: string;
+  analysisJobId: string;
+  headSha: string | null;
+  evidencePackVersion: EvidencePackVersion;
+  summary: string;
+  riskLevel: RiskLevel;
+  recommendation: MergeRecommendation;
+  findings: AnalysisFindingDto[];
+  missingTests: MissingTestDto[];
+  evidencePack: EvidencePackDto | Record<string, unknown>;
+  promptVersions: Record<string, unknown>;
+  modelInfo: Record<string, unknown>;
+  rawOutputs?: Record<string, unknown>;
+  validationErrors: Record<string, unknown>[];
+  generatedAt: Date;
+}
+
 export interface PullRequestSyncResult {
   analysisJob: AnalysisJobRecord;
   analysisJobCreated: boolean;
@@ -140,5 +173,11 @@ export interface ShipGuardStore {
   listPullRequestsByRepository(repositoryId: string): Promise<PullRequestRecord[]>;
   getPullRequest(pullRequestId: string): Promise<PullRequestRecord | null>;
   getAnalysisJob(analysisJobId: string): Promise<AnalysisJobRecord | null>;
+  getAnalysisReportByAnalysisJob(
+    analysisJobId: string
+  ): Promise<AnalysisReportRecord | null>;
+  getLatestAnalysisReportByPullRequest(
+    pullRequestId: string
+  ): Promise<AnalysisReportRecord | null>;
   createManualAnalysisJob(input: ManualAnalysisJobInput): Promise<PullRequestSyncResult | null>;
 }

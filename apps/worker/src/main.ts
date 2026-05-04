@@ -2,7 +2,9 @@ import "dotenv/config";
 import { ANALYSIS_QUEUE_NAME, AnalysisJobQueuePayload } from "@shipguard/shared";
 import { Worker as BullMqWorker } from "bullmq";
 import { AnalysisJobProcessor } from "./analysis/analysis-job-processor";
+import { LlmAnalysisEngine } from "./analysis/llm-analysis-engine";
 import { GitHubAppPrContextClient } from "./github/github-app-pr-context-client";
+import { DeepSeekLlmGateway } from "./llm/deepseek-llm-gateway";
 import { PrismaWorkerStore } from "./persistence/prisma-worker-store";
 import { redisOptionsFromUrl } from "./queues/redis-options";
 
@@ -12,7 +14,8 @@ async function bootstrap(): Promise<void> {
 
   const processor = new AnalysisJobProcessor(
     store,
-    new GitHubAppPrContextClient()
+    new GitHubAppPrContextClient(),
+    new LlmAnalysisEngine(new DeepSeekLlmGateway())
   );
   const worker = new BullMqWorker<AnalysisJobQueuePayload>(
     ANALYSIS_QUEUE_NAME,
@@ -41,4 +44,3 @@ async function bootstrap(): Promise<void> {
 }
 
 void bootstrap();
-

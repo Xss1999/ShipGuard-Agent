@@ -1,4 +1,12 @@
-import { AnalysisJobStatus } from "@shipguard/shared";
+import {
+  AnalysisFindingDto,
+  AnalysisJobStatus,
+  EvidencePackDto,
+  EvidencePackVersion,
+  MergeRecommendation,
+  MissingTestDto,
+  RiskLevel
+} from "@shipguard/shared";
 import { GitHubPrContext } from "../github/github-pr-context-client";
 
 export interface WorkerAnalysisJobRecord {
@@ -10,6 +18,8 @@ export interface WorkerAnalysisJobRecord {
   headSha: string | null;
   retryCount: number;
   contextVersion?: string | null;
+  promptVersions?: Record<string, unknown>;
+  modelInfo?: Record<string, unknown>;
   errorCode?: string | null;
   errorMessage?: string | null;
   startedAt?: Date | null;
@@ -24,6 +34,7 @@ export interface WorkerRepositoryRecord {
   owner: string;
   name: string;
   fullName: string;
+  defaultBranch?: string;
 }
 
 export interface WorkerPullRequestRecord {
@@ -38,6 +49,7 @@ export interface WorkerPullRequestRecord {
   headBranch: string;
   baseSha?: string | null;
   headSha?: string | null;
+  latestReportId?: string | null;
 }
 
 export interface WorkerInstallationRecord {
@@ -65,6 +77,27 @@ export interface PullRequestContextRecord extends GitHubPrContext {
   fetchedAt: Date;
 }
 
+export interface AnalysisReportRecord {
+  id: string;
+  organizationId: string;
+  repositoryId: string;
+  pullRequestId: string;
+  analysisJobId: string;
+  headSha: string | null;
+  evidencePackVersion: EvidencePackVersion;
+  summary: string;
+  riskLevel: RiskLevel;
+  recommendation: MergeRecommendation;
+  findings: AnalysisFindingDto[];
+  missingTests: MissingTestDto[];
+  evidencePack: EvidencePackDto;
+  promptVersions: Record<string, unknown>;
+  modelInfo: Record<string, unknown>;
+  rawOutputs: Record<string, unknown>;
+  validationErrors: Record<string, unknown>[];
+  generatedAt: Date;
+}
+
 export interface WorkerStore {
   getAnalysisJobExecutionBundle(
     analysisJobId: string
@@ -82,8 +115,10 @@ export interface WorkerStore {
   ): Promise<void>;
   markAnalysisJobSucceeded(
     analysisJobId: string,
-    contextVersion: string
+    contextVersion: string,
+    promptVersions: Record<string, unknown>,
+    modelInfo: Record<string, unknown>
   ): Promise<void>;
   savePullRequestContext(context: PullRequestContextRecord): Promise<void>;
+  saveAnalysisReport(report: AnalysisReportRecord): Promise<void>;
 }
-

@@ -1,5 +1,6 @@
 import { AnalysisJobQueuePayload } from "@shipguard/shared";
 import {
+  AnalysisReportRecord,
   AnalysisJobExecutionBundle,
   PullRequestContextRecord,
   WorkerAnalysisJobRecord,
@@ -19,6 +20,7 @@ export class InMemoryWorkerStore implements WorkerStore {
   readonly pullRequests: WorkerPullRequestRecord[] = [];
   readonly installations: WorkerInstallationRecord[] = [];
   readonly contexts: PullRequestContextRecord[] = [];
+  readonly reports: AnalysisReportRecord[] = [];
 
   static withQueuedJob(options: QueuedJobOptions = {}): InMemoryWorkerStore {
     const store = new InMemoryWorkerStore();
@@ -33,7 +35,8 @@ export class InMemoryWorkerStore implements WorkerStore {
       providerRepoId: 1001,
       owner: "acme",
       name: "billing-service",
-      fullName: "acme/billing-service"
+      fullName: "acme/billing-service",
+      defaultBranch: "main"
     });
     store.pullRequests.push({
       id: "pr_7",
@@ -134,11 +137,15 @@ export class InMemoryWorkerStore implements WorkerStore {
 
   async markAnalysisJobSucceeded(
     analysisJobId: string,
-    contextVersion: string
+    contextVersion: string,
+    promptVersions: Record<string, unknown>,
+    modelInfo: Record<string, unknown>
   ): Promise<void> {
     const analysisJob = this.mustGetJob(analysisJobId);
     analysisJob.status = "succeeded";
     analysisJob.contextVersion = contextVersion;
+    analysisJob.promptVersions = promptVersions;
+    analysisJob.modelInfo = modelInfo;
     analysisJob.finishedAt = new Date();
   }
 
@@ -151,6 +158,32 @@ export class InMemoryWorkerStore implements WorkerStore {
       return;
     }
     this.contexts[index] = context;
+  }
+
+  async saveAnalysisReport(report: AnalysisReportRecord): Promise<void> {
+    const index = this.reports.findIndex(
+      (candidate) => candidate.analysisJobId === report.analysisJobId
+    );
+    if (index === -1) {
+      this.reports.push(report);
+    } else {
+      this.reports[index] = report;
+    }
+
+    const pullRequest = this.pullRequests.find(
+      (candidate) => candidate.id === report.pullRequestId
+    );
+    const analysisJob = this.analysisJobs.find(
+      (candidate) => candidate.id === report.analysisJobId
+    );
+    if (
+      pullRequest &&
+      analysisJob &&
+      analysisJob.status !== "cancelled" &&
+      pullRequest.headSha === report.headSha
+    ) {
+      pullRequest.latestReportId = report.id;
+    }
   }
 
   private mustGetJob(analysisJobId: string): WorkerAnalysisJobRecord {

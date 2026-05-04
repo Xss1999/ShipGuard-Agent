@@ -21,12 +21,101 @@ export const PULL_REQUEST_CONTEXT_VERSION = "pr_context_v1" as const;
 
 export type PullRequestContextVersion = typeof PULL_REQUEST_CONTEXT_VERSION;
 
+export const EVIDENCE_PACK_VERSION = "evidence_pack_v1" as const;
+
+export type EvidencePackVersion = typeof EVIDENCE_PACK_VERSION;
+
+export const RISK_LEVELS = ["low", "medium", "high", "critical"] as const;
+
+export type RiskLevel = (typeof RISK_LEVELS)[number];
+
+export const MERGE_RECOMMENDATIONS = [
+  "safe_to_merge",
+  "merge_with_caution",
+  "needs_fix",
+  "blocker"
+] as const;
+
+export type MergeRecommendation = (typeof MERGE_RECOMMENDATIONS)[number];
+
 export interface AnalysisJobQueuePayload {
   analysis_job_id: string;
   organization_id: string;
   repository_id: string;
   pull_request_id: string;
   head_sha: string | null;
+}
+
+export interface EvidencePackDto {
+  version: EvidencePackVersion;
+  organization_id: string;
+  repository: {
+    id: string;
+    full_name: string;
+    default_branch: string;
+  };
+  pull_request: {
+    id: string;
+    number: number;
+    title: string;
+    description?: string | null;
+    author?: string | null;
+    state?: string;
+    base_branch: string;
+    head_branch: string;
+    base_sha: string | null;
+    head_sha: string | null;
+  };
+  context: {
+    context_version: PullRequestContextVersion | string;
+    fetched_at: string;
+    is_complete: boolean;
+  };
+  files: {
+    changed_files: Record<string, unknown>[];
+    diff_chunks: Record<string, unknown>[];
+  };
+  ci: {
+    check_runs: Record<string, unknown>[];
+    commit_statuses: Record<string, unknown>[];
+  };
+  unverified_areas: Record<string, unknown>[];
+  fetch_errors: Record<string, unknown>[];
+}
+
+export interface AnalysisFindingDto {
+  severity: RiskLevel;
+  title: string;
+  description: string;
+  file_path: string | null;
+  evidence: string | null;
+  recommendation: string | null;
+}
+
+export interface MissingTestDto {
+  area: string;
+  reason: string;
+  suggested_test: string;
+}
+
+export interface AnalysisReportDto {
+  id: string;
+  organization_id: string;
+  repository_id: string;
+  pull_request_id: string;
+  analysis_job_id: string;
+  head_sha: string | null;
+  evidence_pack_version: EvidencePackVersion;
+  summary: string;
+  risk_level: RiskLevel;
+  recommendation: MergeRecommendation;
+  findings: AnalysisFindingDto[];
+  missing_tests: MissingTestDto[];
+  evidence_pack: EvidencePackDto | Record<string, unknown>;
+  prompt_versions: Record<string, unknown>;
+  model_info: Record<string, unknown>;
+  validation_errors: Record<string, unknown>[];
+  generated_at: string;
 }
 
 export interface PullRequestListItemDto {

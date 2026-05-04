@@ -20,6 +20,7 @@ model Organization {
   pullRequests  PullRequest[]
   analysisJobs  AnalysisJob[]
   prContexts    PullRequestContext[]
+  reports       AnalysisReport[]
   auditLogs     AuditLog[]
 
   @@map("organizations")
@@ -80,6 +81,7 @@ model Repository {
   pullRequests       PullRequest[]
   analysisJobs       AnalysisJob[]
   prContexts         PullRequestContext[]
+  reports            AnalysisReport[]
 
   @@unique([provider, providerRepoId])
   @@index([organizationId])
@@ -115,6 +117,7 @@ model PullRequest {
   repository   Repository    @relation(fields: [repositoryId], references: [id])
   analysisJobs AnalysisJob[]
   contexts     PullRequestContext[]
+  reports      AnalysisReport[]
 
   @@unique([repositoryId, number])
   @@index([repositoryId])
@@ -166,6 +169,7 @@ model AnalysisJob {
   repository   Repository   @relation(fields: [repositoryId], references: [id])
   pullRequest  PullRequest  @relation(fields: [pullRequestId], references: [id])
   context      PullRequestContext?
+  report       AnalysisReport?
 
   @@index([pullRequestId, status])
   @@index([pullRequestId, headSha])
@@ -202,6 +206,39 @@ model PullRequestContext {
   @@index([repositoryId, headSha])
   @@index([pullRequestId, headSha])
   @@map("pull_request_contexts")
+}
+
+model AnalysisReport {
+  id                  String   @id
+  organizationId      String   @map("organization_id")
+  repositoryId        String   @map("repository_id")
+  pullRequestId       String   @map("pull_request_id")
+  analysisJobId       String   @unique @map("analysis_job_id")
+  headSha             String?  @map("head_sha")
+  evidencePackVersion String   @map("evidence_pack_version")
+  summary             String
+  riskLevel           String   @map("risk_level")
+  recommendation      String
+  findings            Json     @default("[]")
+  missingTests        Json     @default("[]") @map("missing_tests")
+  evidencePack        Json     @default("{}") @map("evidence_pack")
+  promptVersions      Json     @default("{}") @map("prompt_versions")
+  modelInfo           Json     @default("{}") @map("model_info")
+  rawOutputs          Json     @default("{}") @map("raw_outputs")
+  validationErrors    Json     @default("[]") @map("validation_errors")
+  generatedAt         DateTime @default(now()) @map("generated_at") @db.Timestamptz(6)
+  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  repository   Repository   @relation(fields: [repositoryId], references: [id])
+  pullRequest  PullRequest  @relation(fields: [pullRequestId], references: [id])
+  analysisJob  AnalysisJob  @relation(fields: [analysisJobId], references: [id])
+
+  @@index([organizationId])
+  @@index([repositoryId, headSha])
+  @@index([pullRequestId, headSha])
+  @@map("analysis_reports")
 }
 
 model AuditLog {

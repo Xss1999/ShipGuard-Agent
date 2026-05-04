@@ -2,6 +2,7 @@ import { Controller, Get, Inject, NotFoundException, Param, Req } from "@nestjs/
 import { PullRequestDetailDto, PullRequestListItemDto } from "@shipguard/shared";
 import { Request } from "express";
 import { apiOk } from "./common/api-response";
+import { toAnalysisReportDto } from "./analysis-jobs.controller";
 import {
   PullRequestRecord,
   SHIPGUARD_STORE,
@@ -36,6 +37,21 @@ export class PullRequestsController {
 
     return apiOk(toPullRequestDetailDto(pullRequest), request);
   }
+
+  @Get("/api/v1/pull-requests/:prId/latest-report")
+  async getLatestReport(
+    @Param("prId") pullRequestId: string,
+    @Req() request: Request
+  ): Promise<unknown> {
+    const report = await this.store.getLatestAnalysisReportByPullRequest(
+      pullRequestId
+    );
+    if (!report) {
+      throw new NotFoundException("Analysis report not found");
+    }
+
+    return apiOk(toAnalysisReportDto(report), request);
+  }
 }
 
 function toPullRequestListItemDto(
@@ -48,9 +64,9 @@ function toPullRequestListItemDto(
     author: pullRequest.authorLogin ?? null,
     state: pullRequest.state,
     head_sha: pullRequest.headSha ?? null,
-    risk_level: null,
-    latest_report_id: null,
-    updated_at: null
+    risk_level: pullRequest.latestRiskLevel ?? null,
+    latest_report_id: pullRequest.latestReportId ?? null,
+    updated_at: pullRequest.updatedAt?.toISOString() ?? null
   };
 }
 
@@ -73,4 +89,3 @@ function toPullRequestDetailDto(
     deletions: pullRequest.deletions ?? null
   };
 }
-
