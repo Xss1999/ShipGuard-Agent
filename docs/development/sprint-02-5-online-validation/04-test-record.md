@@ -76,6 +76,27 @@ Results:
 - Duplicate delivery verification for `smoke-signed-20260504-0454`:
   `db_delivery_count_processed=1|true`.
 
+## GitHub App Auth Probe
+
+- `GET /app` through `@octokit/app` in `shipguard_api` succeeded.
+- App identity:
+  - `app_id=3592721`
+  - `app_slug=shipguard-agent`
+  - `app_name=ShipGuard-Agent`
+- `GET /app/installations` returned one installation:
+  - Installation account: `Xss1999`
+  - Installation id: recorded in server output but not needed for docs.
+  - Installed repository: `Xss1999/ShipGuard-Agent`
+- Current permissions returned by GitHub:
+
+```json
+{"contents":"write","metadata":"read"}
+```
+
+- Current subscribed webhook events returned by GitHub: none.
+- `GET /app/hook/config` returned `404`, so the server-side App credentials
+  cannot update the App webhook URL/configuration directly.
+
 ## Blockers
 
 - Local Docker CLI is not installed, so `docker compose ... config` could not be
@@ -83,8 +104,9 @@ Results:
 - Local `curl.exe` failed to access the tunnel because Schannel could not acquire
   credentials in this environment; server-side `curl` against the same public
   URL succeeded.
-- Real GitHub App PR E2E remains blocked until the GitHub App webhook URL is
-  updated in GitHub settings and a test repository PR event is triggered.
+- Real GitHub App PR E2E remains blocked until the GitHub App webhook URL,
+  webhook events, and repository permissions are updated in GitHub settings and
+  a test repository PR event is triggered.
 
 ## Build/Deploy Issues Resolved
 

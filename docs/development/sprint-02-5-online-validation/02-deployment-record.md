@@ -88,8 +88,11 @@ Real values must be stored outside Git:
   `--no-deps` so the updated environment was loaded without touching PostgreSQL,
   Redis, cloudflared, or non-ShipGuard services.
 - Signed webhook smoke now succeeds through the public tunnel.
+- GitHub App credentials are valid and can list the installed repository
+  `Xss1999/ShipGuard-Agent`.
 - Real GitHub App PR E2E validation still requires updating the GitHub App
-  webhook URL in GitHub settings and triggering a test repository PR event.
+  webhook URL, subscribed events, and repository permissions in GitHub settings,
+  then triggering a test repository PR event.
 
 ## Rollback
 
