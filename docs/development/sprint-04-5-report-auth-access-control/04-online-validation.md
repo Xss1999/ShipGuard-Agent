@@ -167,10 +167,18 @@ Validated on 2026-05-04 after interactive browser login redirected to
 
 The previous OAuth configuration blocker is resolved.
 
-Full browser validation still requires a real GitHub login session:
+Full browser validation was completed with a real GitHub login session.
 
-1. Open `/reports/report_e51da3ba4267f9f76f40287a`.
-2. Complete GitHub OAuth as a user with repository access.
-3. Confirm the report renders.
-4. Trigger `Rerun analysis`.
-5. Confirm the new job succeeds and the latest report/check refreshes.
+1. Opened `/reports/report_e51da3ba4267f9f76f40287a`.
+2. Completed GitHub OAuth as `Xss1999`.
+3. Confirmed the report renders for `Xss1999/ShipGuard-Agent`.
+4. Triggered `Rerun analysis`.
+5. Confirmed manual rerun result:
+   - job id:
+     `job_pr_repo_1227855897_1_0b7c0b675a6e1267bc8d1787d68aa59eca78c9e0_manual_9ca636e8_3fd5_4628_85f5_b55866f5e0f5`
+   - status: `succeeded`
+   - retry count: `0`
+   - new report id: `report_3de5296da543bede9a546b41`
+   - latest PR report id: `report_3de5296da543bede9a546b41`
+   - GitHub Check publish status: `completed`
+   - GitHub Check conclusion: `success`
