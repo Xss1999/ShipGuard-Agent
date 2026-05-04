@@ -35,6 +35,9 @@ Results:
 - `shipguard_api`: running on port `3001`.
 - `shipguard_worker`: running.
 - `shipguard_cloudflared`: running.
+- After updating GitHub App configuration, `shipguard_api` and
+  `shipguard_worker` were force-recreated with `--no-deps` and restarted
+  successfully.
 - `curl http://127.0.0.1:3001/api/v1/organizations` returned `200 OK` with
   unified JSON:
 
@@ -63,6 +66,16 @@ Results:
 {"error":{"code":"unauthorized","message":"Invalid GitHub webhook signature","details":{}},"meta":{"request_id":"af7cebe9-4182-4f43-ac72-71b03b0171e9"}}
 ```
 
+- Public webhook smoke with a valid HMAC signature and delivery
+  `smoke-signed-20260504-0454` returned `201` on repeated requests:
+
+```json
+{"data":{"received":true,"delivery_id":"smoke-signed-20260504-0454"},"meta":{"request_id":"4e0f2934-0ab8-4099-bef3-30cd8e4e7049"}}
+```
+
+- Duplicate delivery verification for `smoke-signed-20260504-0454`:
+  `db_delivery_count_processed=1|true`.
+
 ## Blockers
 
 - Local Docker CLI is not installed, so `docker compose ... config` could not be
@@ -70,8 +83,8 @@ Results:
 - Local `curl.exe` failed to access the tunnel because Schannel could not acquire
   credentials in this environment; server-side `curl` against the same public
   URL succeeded.
-- Real GitHub App E2E remains blocked until the real `GITHUB_APP_ID` and matching
-  GitHub App webhook secret are provided.
+- Real GitHub App PR E2E remains blocked until the GitHub App webhook URL is
+  updated in GitHub settings and a test repository PR event is triggered.
 
 ## Build/Deploy Issues Resolved
 
