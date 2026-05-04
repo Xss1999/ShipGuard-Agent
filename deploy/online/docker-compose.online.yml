@@ -1,0 +1,108 @@
+services:
+  shipguard_postgres:
+    image: postgres:16
+    container_name: shipguard_postgres
+    environment:
+      POSTGRES_DB: shipguard_agent
+      POSTGRES_USER: shipguard_app
+      POSTGRES_PASSWORD: ${SHIPGUARD_POSTGRES_PASSWORD}
+    ports:
+      - "55432:5432"
+    volumes:
+      - shipguard_postgres_data:/var/lib/postgresql/data
+    networks:
+      - shipguard_net
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U shipguard_app -d shipguard_agent"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  shipguard_redis:
+    image: redis:7
+    container_name: shipguard_redis
+    command: ["redis-server", "--appendonly", "yes"]
+    ports:
+      - "56379:6379"
+    volumes:
+      - shipguard_redis_data:/data
+    networks:
+      - shipguard_net
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  shipguard_migrate:
+    build:
+      context: ../..
+      dockerfile: deploy/online/Dockerfile
+    image: shipguard_app:online
+    container_name: shipguard_migrate
+    env_file:
+      - /opt/shipguard/.env.online
+    command: ["pnpm", "prisma:migrate:deploy"]
+    depends_on:
+      shipguard_postgres:
+        condition: service_healthy
+    networks:
+      - shipguard_net
+
+  shipguard_api:
+    build:
+      context: ../..
+      dockerfile: deploy/online/Dockerfile
+    image: shipguard_app:online
+    container_name: shipguard_api
+    env_file:
+      - /opt/shipguard/.env.online
+    environment:
+      PORT: "3001"
+    command: ["pnpm", "--filter", "@shipguard/api", "start"]
+    ports:
+      - "3001:3001"
+    depends_on:
+      shipguard_postgres:
+        condition: service_healthy
+      shipguard_redis:
+        condition: service_healthy
+    networks:
+      - shipguard_net
+    restart: unless-stopped
+
+  shipguard_worker:
+    image: shipguard_app:online
+    container_name: shipguard_worker
+    env_file:
+      - /opt/shipguard/.env.online
+    command: ["pnpm", "--filter", "@shipguard/worker", "start"]
+    depends_on:
+      shipguard_postgres:
+        condition: service_healthy
+      shipguard_redis:
+        condition: service_healthy
+    networks:
+      - shipguard_net
+    restart: unless-stopped
+
+  shipguard_cloudflared:
+    image: cloudflare/cloudflared:2025.11.1
+    container_name: shipguard_cloudflared
+    command: ["tunnel", "--no-autoupdate", "--url", "http://shipguard_api:3001"]
+    depends_on:
+      - shipguard_api
+    networks:
+      - shipguard_net
+    restart: unless-stopped
+
+volumes:
+  shipguard_postgres_data:
+    name: shipguard_postgres_data
+  shipguard_redis_data:
+    name: shipguard_redis_data
+
+networks:
+  shipguard_net:
+    name: shipguard_net
+
