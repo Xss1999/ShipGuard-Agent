@@ -13,19 +13,32 @@ import { InMemoryWorkerStore } from "../testing/in-memory-worker-store";
 describe("AnalysisJobProcessor", () => {
   it("stores PR context, persists a report, and marks a queued job as succeeded", async () => {
     const store = InMemoryWorkerStore.withQueuedJob();
-    const processor = new AnalysisJobProcessor(store, {
-      async fetchPullRequestContext() {
-        return {
-          prMetadata: { number: 7, title: "Add monthly billing cycle" },
-          changedFiles: [{ path: "src/billing.ts", status: "modified" }],
-          diffChunks: [{ file_path: "src/billing.ts", patch: "@@ patch" }],
-          checkRuns: [{ name: "test", status: "completed", conclusion: "success" }],
-          commitStatuses: [{ context: "ci", state: "success" }],
-          unverifiedAreas: [],
-          fetchErrors: []
-        };
+    const processor = new AnalysisJobProcessor(
+      store,
+      {
+        async fetchPullRequestContext() {
+          return {
+            prMetadata: { number: 7, title: "Add monthly billing cycle" },
+            changedFiles: [{ path: "src/billing.ts", status: "modified" }],
+            diffChunks: [{ file_path: "src/billing.ts", patch: "@@ patch" }],
+            checkRuns: [{ name: "test", status: "completed", conclusion: "success" }],
+            commitStatuses: [{ context: "ci", state: "success" }],
+            unverifiedAreas: [],
+            fetchErrors: []
+          };
+        }
+      },
+      new LlmAnalysisEngine(new DeterministicLlmGateway()),
+      {
+        async publish(input) {
+          return {
+            checkRunId: 1234,
+            status: "completed",
+            conclusion: input.conclusion
+          };
+        }
       }
-    }, new LlmAnalysisEngine(new DeterministicLlmGateway()));
+    );
 
     await processor.process(store.queuePayload());
 
@@ -41,6 +54,10 @@ describe("AnalysisJobProcessor", () => {
     assert.equal(store.pullRequests[0]?.latestReportId, store.reports[0]?.id);
     assert.equal(store.analysisJobs[0]?.promptVersions?.summary, "summary_v1");
     assert.equal(store.analysisJobs[0]?.modelInfo?.model, "deterministic");
+    assert.equal(store.githubCheckRuns.length, 1);
+    assert.equal(store.githubCheckRuns[0]?.analysisReportId, store.reports[0]?.id);
+    assert.equal(store.githubCheckRuns[0]?.checkRunId, 1234);
+    assert.equal(store.githubCheckRuns[0]?.detailsUrl, "https://shipguard.local/reports/" + store.reports[0]?.id);
   });
 
   it("records retrying for retryable GitHub failures", async () => {
@@ -175,5 +192,46 @@ describe("AnalysisJobProcessor", () => {
     assert.equal(githubCalled, false);
     assert.equal(store.reports.length, 0);
     assert.equal(store.analysisJobs[0]?.status, "cancelled");
+  });
+
+  it("records a non-retryable GitHub Check publish failure and fails the job", async () => {
+    const store = InMemoryWorkerStore.withQueuedJob();
+    const processor = new AnalysisJobProcessor(
+      store,
+      {
+        async fetchPullRequestContext() {
+          return {
+            prMetadata: { number: 7, title: "Add monthly billing cycle" },
+            changedFiles: [{ path: "src/billing.ts", status: "modified" }],
+            diffChunks: [{ file_path: "src/billing.ts", patch: "@@ patch" }],
+            checkRuns: [],
+            commitStatuses: [],
+            unverifiedAreas: [],
+            fetchErrors: []
+          };
+        }
+      },
+      new LlmAnalysisEngine(new DeterministicLlmGateway()),
+      {
+        async publish() {
+          const error = new Error("Checks permission is read-only") as Error & {
+            code: string;
+            retryable: boolean;
+          };
+          error.code = "github_check_forbidden";
+          error.retryable = false;
+          throw error;
+        }
+      }
+    );
+
+    await processor.process(store.queuePayload());
+
+    assert.equal(store.analysisJobs[0]?.status, "failed");
+    assert.equal(store.analysisJobs[0]?.errorCode, "github_check_forbidden");
+    assert.equal(store.reports.length, 1);
+    assert.equal(store.githubCheckRuns.length, 1);
+    assert.equal(store.githubCheckRuns[0]?.status, "publish_failed");
+    assert.equal(store.githubCheckRuns[0]?.publishError, "Checks permission is read-only");
   });
 });

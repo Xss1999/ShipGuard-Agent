@@ -2,6 +2,7 @@ import { AnalysisJobQueuePayload } from "@shipguard/shared";
 import {
   AnalysisReportRecord,
   AnalysisJobExecutionBundle,
+  GithubCheckRunRecord,
   PullRequestContextRecord,
   WorkerAnalysisJobRecord,
   WorkerInstallationRecord,
@@ -21,6 +22,7 @@ export class InMemoryWorkerStore implements WorkerStore {
   readonly installations: WorkerInstallationRecord[] = [];
   readonly contexts: PullRequestContextRecord[] = [];
   readonly reports: AnalysisReportRecord[] = [];
+  readonly githubCheckRuns: GithubCheckRunRecord[] = [];
 
   static withQueuedJob(options: QueuedJobOptions = {}): InMemoryWorkerStore {
     const store = new InMemoryWorkerStore();
@@ -184,6 +186,27 @@ export class InMemoryWorkerStore implements WorkerStore {
     ) {
       pullRequest.latestReportId = report.id;
     }
+  }
+
+  async getGithubCheckRunByReport(
+    analysisReportId: string
+  ): Promise<GithubCheckRunRecord | null> {
+    return (
+      this.githubCheckRuns.find(
+        (candidate) => candidate.analysisReportId === analysisReportId
+      ) ?? null
+    );
+  }
+
+  async saveGithubCheckRun(record: GithubCheckRunRecord): Promise<void> {
+    const index = this.githubCheckRuns.findIndex(
+      (candidate) => candidate.analysisReportId === record.analysisReportId
+    );
+    if (index === -1) {
+      this.githubCheckRuns.push(record);
+      return;
+    }
+    this.githubCheckRuns[index] = record;
   }
 
   private mustGetJob(analysisJobId: string): WorkerAnalysisJobRecord {

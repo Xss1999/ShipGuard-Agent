@@ -1,54 +1,219 @@
+import { notFound, redirect } from "next/navigation";
+import { fetchReport, ReportApiError, requestManualRerun } from "../report-api";
+import { buildReportViewModel } from "../report-view-model";
+
 interface ReportPageProps {
   params: Promise<{
     reportId: string;
   }>;
+  searchParams?: Promise<{
+    rerun_job?: string;
+  }>;
 }
 
-export default async function ReportPage({ params }: ReportPageProps) {
+export default async function ReportPage({
+  params,
+  searchParams
+}: ReportPageProps) {
   const { reportId } = await params;
+  const query = (await searchParams) ?? {};
+  const report = await loadReportOrThrow(reportId);
+  const viewModel = buildReportViewModel(report);
 
   return (
     <main className="shell reportShell">
       <section className="reportHeader">
         <div>
           <p className="eyebrow">Report Detail</p>
-          <h1>ShipGuard Review</h1>
-          <p className="muted">Report ID: {reportId}</p>
+          <h1>{viewModel.repositoryFullName}</h1>
+          <p className="muted">
+            PR{" "}
+            {viewModel.pullRequestNumber
+              ? `#${viewModel.pullRequestNumber}`
+              : viewModel.pullRequestId}
+            {" · "}
+            {viewModel.pullRequestTitle}
+          </p>
         </div>
-        <span className="riskBadge">Pending Analysis</span>
+        <div className="reportActions">
+          <span className={`riskBadge risk-${viewModel.riskLevel}`}>
+            {viewModel.riskLevel}
+          </span>
+          <form action={rerunAnalysis}>
+            <input type="hidden" name="reportId" value={viewModel.reportId} />
+            <input
+              type="hidden"
+              name="pullRequestId"
+              value={viewModel.pullRequestId}
+            />
+            <button className="primaryAction" type="submit">
+              Rerun analysis
+            </button>
+          </form>
+        </div>
       </section>
+
+      {query.rerun_job ? (
+        <p className="notice">Queued manual analysis job {query.rerun_job}.</p>
+      ) : null}
 
       <section className="reportLayout">
         <div className="reportMain">
-          <h2>Conclusion</h2>
-          <p>
-            Full Evidence Pack rendering will be populated when Sprint 3 and
-            Sprint 4 report APIs are available.
-          </p>
+          <section>
+            <h2>Summary</h2>
+            <p>{viewModel.summary}</p>
+          </section>
 
-          <h2>Expected Evidence Pack Sections</h2>
-          <ul>
-            <li>What changed</li>
-            <li>Impact scope</li>
-            <li>Key findings</li>
-            <li>Verified checks and unverified areas</li>
-            <li>Recommended actions</li>
-          </ul>
+          <section>
+            <h2>Findings</h2>
+            {viewModel.findings.length > 0 ? (
+              <div className="stack">
+                {viewModel.findings.map((finding, index) => (
+                  <article className="findingItem" key={`${finding.title}-${index}`}>
+                    <div className="itemHeader">
+                      <strong>{finding.title}</strong>
+                      <span>{finding.severity}</span>
+                    </div>
+                    <p>{finding.description}</p>
+                    {finding.file_path ? (
+                      <code className="inlineCode">{finding.file_path}</code>
+                    ) : null}
+                    {finding.recommendation ? (
+                      <p className="muted">{finding.recommendation}</p>
+                    ) : null}
+                  </article>
+                ))}
+              </div>
+            ) : (
+              <p className="muted">No findings were reported.</p>
+            )}
+          </section>
+
+          <section>
+            <h2>Missing Tests</h2>
+            {viewModel.missingTests.length > 0 ? (
+              <ul className="detailList">
+                {viewModel.missingTests.map((missingTest, index) => (
+                  <li key={`${missingTest.area}-${index}`}>
+                    <strong>{missingTest.area}</strong>
+                    <span>{missingTest.suggested_test}</span>
+                    <small>{missingTest.reason}</small>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="muted">No missing test suggestions were reported.</p>
+            )}
+          </section>
+
+          <section>
+            <h2>Changed Files</h2>
+            {viewModel.changedFiles.length > 0 ? (
+              <ul className="fileList">
+                {viewModel.changedFiles.map((file, index) => (
+                  <li key={`${field(file, "path", "file")}-${index}`}>
+                    <code>{field(file, "path", "unknown")}</code>
+                    <span>{field(file, "status", "changed")}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="muted">No changed files were captured.</p>
+            )}
+          </section>
         </div>
 
         <aside className="sidePanel">
           <h2>Analysis Metadata</h2>
           <dl>
+            <dt>Recommendation</dt>
+            <dd>{viewModel.recommendation}</dd>
+            <dt>Branch</dt>
+            <dd>{viewModel.branchLabel}</dd>
+            <dt>Head SHA</dt>
+            <dd>{viewModel.headSha ?? "n/a"}</dd>
+            <dt>Generated</dt>
+            <dd>{formatDate(viewModel.generatedAt)}</dd>
+            <dt>Model</dt>
+            <dd>{viewModel.modelLabel}</dd>
+            <dt>Prompts</dt>
+            <dd>{viewModel.promptLabel}</dd>
             <dt>Schema</dt>
-            <dd>Evidence Pack v1</dd>
-            <dt>Access</dt>
-            <dd>GitHub OAuth + repo membership</dd>
-            <dt>Status</dt>
-            <dd>Sprint 1 shell</dd>
+            <dd>{report.evidence_pack_version}</dd>
           </dl>
+
+          <h2>Verified Checks</h2>
+          {viewModel.verifiedChecks.length > 0 ? (
+            <ul className="compactList">
+              {viewModel.verifiedChecks.map((check, index) => (
+                <li key={`${field(check, "name", "check")}-${index}`}>
+                  <span>{field(check, "name", "unnamed check")}</span>
+                  <strong>
+                    {field(check, "conclusion", field(check, "status", "unknown"))}
+                  </strong>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="muted">No external checks were captured.</p>
+          )}
+
+          <h2>Unverified Areas</h2>
+          {viewModel.unverifiedAreas.length > 0 ? (
+            <ul className="compactList">
+              {viewModel.unverifiedAreas.map((area, index) => (
+                <li key={`${field(area, "type", "area")}-${index}`}>
+                  <span>{field(area, "type", "unverified")}</span>
+                  <strong>{field(area, "file_path", "unknown")}</strong>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="muted">No unverified areas were captured.</p>
+          )}
         </aside>
       </section>
     </main>
   );
+}
+
+async function rerunAnalysis(formData: FormData): Promise<void> {
+  "use server";
+
+  const pullRequestId = String(formData.get("pullRequestId") ?? "");
+  const reportId = String(formData.get("reportId") ?? "");
+  const job = await requestManualRerun(pullRequestId);
+  redirect(`/reports/${reportId}?rerun_job=${encodeURIComponent(job.id)}`);
+}
+
+async function loadReportOrThrow(reportId: string) {
+  try {
+    return await fetchReport(reportId);
+  } catch (error) {
+    if (error instanceof ReportApiError && error.status === 404) {
+      notFound();
+    }
+    throw error;
+  }
+}
+
+function field(
+  record: Record<string, unknown>,
+  key: string,
+  fallback: string
+): string {
+  const value = record[key];
+  if (typeof value === "string" && value.trim() !== "") {
+    return value;
+  }
+  if (typeof value === "number") {
+    return String(value);
+  }
+  return fallback;
+}
+
+function formatDate(value: string): string {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString("en-US");
 }
 

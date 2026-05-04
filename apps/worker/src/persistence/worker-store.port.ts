@@ -3,6 +3,8 @@ import {
   AnalysisJobStatus,
   EvidencePackDto,
   EvidencePackVersion,
+  GitHubCheckConclusion,
+  GitHubCheckStatus,
   MergeRecommendation,
   MissingTestDto,
   RiskLevel
@@ -98,6 +100,23 @@ export interface AnalysisReportRecord {
   generatedAt: Date;
 }
 
+export interface GithubCheckRunRecord {
+  id: string;
+  organizationId: string;
+  repositoryId: string;
+  pullRequestId: string;
+  analysisJobId: string;
+  analysisReportId: string;
+  headSha: string | null;
+  checkRunId: number | null;
+  status: GitHubCheckStatus;
+  conclusion: GitHubCheckConclusion | null;
+  detailsUrl: string;
+  publishError: string | null;
+  retryCount: number;
+  publishedAt: Date | null;
+}
+
 export interface WorkerStore {
   getAnalysisJobExecutionBundle(
     analysisJobId: string
@@ -121,4 +140,8 @@ export interface WorkerStore {
   ): Promise<void>;
   savePullRequestContext(context: PullRequestContextRecord): Promise<void>;
   saveAnalysisReport(report: AnalysisReportRecord): Promise<void>;
+  getGithubCheckRunByReport(
+    analysisReportId: string
+  ): Promise<GithubCheckRunRecord | null>;
+  saveGithubCheckRun(record: GithubCheckRunRecord): Promise<void>;
 }

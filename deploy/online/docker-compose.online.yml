@@ -92,6 +92,23 @@ services:
       - shipguard_net
     restart: unless-stopped
 
+  shipguard_web:
+    image: shipguard_app:online
+    container_name: shipguard_web
+    env_file:
+      - /opt/shipguard/.env.online
+    environment:
+      PORT: "3000"
+      SHIPGUARD_API_INTERNAL_URL: "http://shipguard_api:3001"
+    command: ["pnpm", "--filter", "@shipguard/web", "start"]
+    ports:
+      - "3002:3000"
+    depends_on:
+      - shipguard_api
+    networks:
+      - shipguard_net
+    restart: unless-stopped
+
   shipguard_cloudflared:
     build:
       context: ../..
@@ -104,6 +121,16 @@ services:
     command: ["tunnel", "--no-autoupdate", "--url", "http://shipguard_api:3001"]
     depends_on:
       - shipguard_api
+    networks:
+      - shipguard_net
+    restart: unless-stopped
+
+  shipguard_cloudflared_web:
+    image: ${SHIPGUARD_CLOUDFLARED_IMAGE:-shipguard_cloudflared:online}
+    container_name: shipguard_cloudflared_web
+    command: ["tunnel", "--no-autoupdate", "--url", "http://shipguard_web:3000"]
+    depends_on:
+      - shipguard_web
     networks:
       - shipguard_net
     restart: unless-stopped

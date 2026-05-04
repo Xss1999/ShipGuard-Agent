@@ -11,3 +11,5 @@ plan, API notes, test evidence, and online validation notes together.
   server resources and a real GitHub App test repository.
 - `sprint-03-evidence-pack-llm-analysis/`: Evidence Pack v1, DeepSeek
   OpenAI-compatible LLM analysis, persisted reports, and report read APIs.
+- `sprint-04-github-check-report-ui/`: GitHub Check publishing, report detail
+  web page, and manual rerun refresh loop.

@@ -3,6 +3,8 @@ import {
   AnalysisJobStatus,
   EvidencePackDto,
   EvidencePackVersion,
+  GitHubCheckConclusion,
+  GitHubCheckStatus,
   MergeRecommendation,
   MissingTestDto,
   RiskLevel,
@@ -147,6 +149,23 @@ export interface AnalysisReportRecord {
   generatedAt: Date;
 }
 
+export interface GithubCheckRunRecord {
+  id: string;
+  organizationId: string;
+  repositoryId: string;
+  pullRequestId: string;
+  analysisJobId: string;
+  analysisReportId: string;
+  headSha: string | null;
+  checkRunId: number | null;
+  status: GitHubCheckStatus;
+  conclusion: GitHubCheckConclusion | null;
+  detailsUrl: string;
+  publishError: string | null;
+  retryCount: number;
+  publishedAt: Date | null;
+}
+
 export interface PullRequestSyncResult {
   analysisJob: AnalysisJobRecord;
   analysisJobCreated: boolean;
@@ -176,8 +195,12 @@ export interface ShipGuardStore {
   getAnalysisReportByAnalysisJob(
     analysisJobId: string
   ): Promise<AnalysisReportRecord | null>;
+  getAnalysisReport(reportId: string): Promise<AnalysisReportRecord | null>;
   getLatestAnalysisReportByPullRequest(
     pullRequestId: string
   ): Promise<AnalysisReportRecord | null>;
+  getGithubCheckRunByReport(
+    reportId: string
+  ): Promise<GithubCheckRunRecord | null>;
   createManualAnalysisJob(input: ManualAnalysisJobInput): Promise<PullRequestSyncResult | null>;
 }
