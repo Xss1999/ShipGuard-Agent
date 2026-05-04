@@ -16,6 +16,43 @@
 - `GITHUB_APP_ID`: set to `3592721`.
 - `GITHUB_WEBHOOK_SECRET`: set on the server from the provided value; value is
   redacted.
+- GitHub App auth probe succeeded:
+  - App slug: `shipguard-agent`
+  - App name: `ShipGuard-Agent`
+  - Installation account: `Xss1999`
+  - Installation repository selection: `selected`
+  - Installed repository: `Xss1999/ShipGuard-Agent`
+
+## GitHub App Permission Gap
+
+Current App permissions reported by GitHub:
+
+```json
+{"contents":"write","metadata":"read"}
+```
+
+Current App subscribed webhook events reported by GitHub: none.
+
+Sprint 2.5 PR E2E requires the GitHub App settings to be updated before a real
+PR webhook can arrive:
+
+- Webhook URL:
+  `https://engine-provide-remove-cons.trycloudflare.com/webhooks/github`
+- Webhook secret: use the same provided secret already stored on the server; do
+  not write it in docs.
+- Repository permissions:
+  - Metadata: read-only
+  - Pull requests: read-only
+  - Checks: read-only
+  - Commit statuses: read-only
+  - Contents: read-only is enough for Sprint 2 context fetch; current
+    `contents:write` is more permissive than needed.
+- Subscribe to events:
+  - Installation
+  - Pull request
+
+After permission/event changes, GitHub may require reinstalling or approving the
+updated installation for `Xss1999/ShipGuard-Agent`.
 
 ## Test Repository
 
@@ -40,6 +77,8 @@ Record sanitized values only:
   URLs if they reveal credentials.
 - Cloudflare tunnel is reachable and returns API JSON through the public URL.
 - Signed webhook smoke confirms the current server webhook secret is active.
+- GitHub App webhook config API returned `404`, so webhook URL and permissions
+  could not be updated through the App credentials from the server.
 - GitHub App PR E2E validation has not been executed yet because the GitHub App
-  settings must be updated to the current tunnel URL and a test repository PR
-  event must be triggered.
+  settings must first be updated with the permissions/events above and a test
+  repository PR event must be triggered.
