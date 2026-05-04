@@ -7,4 +7,5 @@ plan, API notes, test evidence, and online validation notes together.
 
 - `sprint-02-pr-context-job-queue/`: PR context ingestion, BullMQ queue, worker,
   and analysis job state transitions.
-
+- `sprint-02-5-online-validation/`: online validation using `shipguard_*`
+  server resources and a real GitHub App test repository.
