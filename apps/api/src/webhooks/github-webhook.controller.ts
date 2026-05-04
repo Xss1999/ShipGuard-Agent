@@ -13,6 +13,7 @@ import {
   SHIPGUARD_STORE,
   ShipGuardStore
 } from "../persistence/shipguard-store.port";
+import { ANALYSIS_QUEUE, AnalysisQueue } from "../queues/analysis-queue.port";
 import { verifyGitHubWebhookSignature } from "./github-signature";
 import { GitHubWebhookService } from "./github-webhook.service";
 
@@ -24,9 +25,10 @@ export class GitHubWebhookController {
 
   constructor(
     @Inject(SHIPGUARD_STORE) store: ShipGuardStore,
+    @Inject(ANALYSIS_QUEUE) queue: AnalysisQueue,
     @Inject("GITHUB_WEBHOOK_SECRET") private readonly webhookSecret: string
   ) {
-    this.service = new GitHubWebhookService(store);
+    this.service = new GitHubWebhookService(store, queue);
   }
 
   @Post()

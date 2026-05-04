@@ -4,12 +4,21 @@ import {
   InstallationSyncInput,
   OrganizationRecord,
   PullRequestRecord,
+  PullRequestSyncResult,
   PullRequestSyncInput,
   RepositoryRecord,
   ShipGuardStore,
   WebhookEventRecord,
-  AnalysisJobRecord
+  AnalysisJobRecord,
+  ManualAnalysisJobInput
 } from "../persistence/shipguard-store.port";
+import { joinStableId } from "../ids";
+
+const TERMINAL_JOB_STATUSES = new Set([
+  "succeeded",
+  "failed",
+  "cancelled"
+]);
 
 export class InMemoryShipGuardStore implements ShipGuardStore {
   readonly organizations: OrganizationRecord[] = [];
@@ -59,11 +68,11 @@ export class InMemoryShipGuardStore implements ShipGuardStore {
     }
   }
 
-  async syncPullRequest(input: PullRequestSyncInput): Promise<void> {
+  async syncPullRequest(input: PullRequestSyncInput): Promise<PullRequestSyncResult> {
     this.upsert(this.organizations, input.organization);
     this.upsert(this.repositories, input.repository);
     this.upsert(this.pullRequests, input.pullRequest);
-    this.upsert(this.analysisJobs, input.analysisJob);
+    return this.upsertAnalysisJob(input.analysisJob);
   }
 
   async appendAuditLog(record: AuditLogRecord): Promise<void> {
@@ -82,6 +91,53 @@ export class InMemoryShipGuardStore implements ShipGuardStore {
       .sort((a, b) => a.fullName.localeCompare(b.fullName));
   }
 
+  async listPullRequestsByRepository(
+    repositoryId: string
+  ): Promise<PullRequestRecord[]> {
+    return this.pullRequests
+      .filter((pullRequest) => pullRequest.repositoryId === repositoryId)
+      .sort((a, b) => b.number - a.number);
+  }
+
+  async getPullRequest(pullRequestId: string): Promise<PullRequestRecord | null> {
+    return (
+      this.pullRequests.find((pullRequest) => pullRequest.id === pullRequestId) ??
+      null
+    );
+  }
+
+  async getAnalysisJob(analysisJobId: string): Promise<AnalysisJobRecord | null> {
+    return (
+      this.analysisJobs.find((analysisJob) => analysisJob.id === analysisJobId) ??
+      null
+    );
+  }
+
+  async createManualAnalysisJob(
+    input: ManualAnalysisJobInput
+  ): Promise<PullRequestSyncResult | null> {
+    const pullRequest = await this.getPullRequest(input.pullRequestId);
+    if (!pullRequest) {
+      return null;
+    }
+
+    const analysisJob: AnalysisJobRecord = {
+      id: joinStableId("job", [pullRequest.id, pullRequest.headSha ?? "unknown"]),
+      organizationId: pullRequest.organizationId,
+      repositoryId: pullRequest.repositoryId,
+      pullRequestId: pullRequest.id,
+      triggerType: "manual",
+      triggerRef: input.triggerRef,
+      mode: input.mode,
+      status: "queued",
+      priority: 100,
+      headSha: pullRequest.headSha,
+      retryCount: 0
+    };
+
+    return this.upsertAnalysisJob(analysisJob);
+  }
+
   private upsert<T extends { id: string }>(collection: T[], record: T): void {
     const index = collection.findIndex((candidate) => candidate.id === record.id);
     if (index === -1) {
@@ -90,5 +146,49 @@ export class InMemoryShipGuardStore implements ShipGuardStore {
     }
     collection[index] = { ...collection[index], ...record };
   }
-}
 
+  private upsertAnalysisJob(analysisJob: AnalysisJobRecord): PullRequestSyncResult {
+    const existingIndex = this.analysisJobs.findIndex(
+      (candidate) => candidate.id === analysisJob.id
+    );
+    const existing = existingIndex === -1 ? null : this.analysisJobs[existingIndex];
+    const supersededJobIds: string[] = [];
+
+    for (const candidate of this.analysisJobs) {
+      if (
+        candidate.pullRequestId === analysisJob.pullRequestId &&
+        candidate.id !== analysisJob.id &&
+        candidate.headSha !== analysisJob.headSha &&
+        !TERMINAL_JOB_STATUSES.has(candidate.status)
+      ) {
+        candidate.status = "cancelled";
+        candidate.supersededByJobId = analysisJob.id;
+        candidate.finishedAt = new Date();
+        supersededJobIds.push(candidate.id);
+      }
+    }
+
+    if (existing) {
+      this.analysisJobs[existingIndex] = {
+        ...existing,
+        triggerType: analysisJob.triggerType,
+        triggerRef: analysisJob.triggerRef,
+        mode: analysisJob.mode,
+        priority: analysisJob.priority,
+        headSha: analysisJob.headSha
+      };
+      return {
+        analysisJob: this.analysisJobs[existingIndex],
+        analysisJobCreated: false,
+        supersededJobIds
+      };
+    }
+
+    this.analysisJobs.push(analysisJob);
+    return {
+      analysisJob,
+      analysisJobCreated: true,
+      supersededJobIds
+    };
+  }
+}

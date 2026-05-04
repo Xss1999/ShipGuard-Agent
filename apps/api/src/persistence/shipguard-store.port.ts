@@ -68,7 +68,15 @@ export interface AnalysisJobRecord {
   status: AnalysisJobStatus;
   priority: number;
   headSha?: string | null;
+  contextVersion?: string | null;
+  errorCode?: string | null;
+  errorMessage?: string | null;
   retryCount: number;
+  supersededByJobId?: string | null;
+  startedAt?: Date | null;
+  finishedAt?: Date | null;
+  createdAt?: Date | null;
+  updatedAt?: Date | null;
 }
 
 export interface WebhookEventRecord {
@@ -106,6 +114,18 @@ export interface PullRequestSyncInput {
   analysisJob: AnalysisJobRecord;
 }
 
+export interface PullRequestSyncResult {
+  analysisJob: AnalysisJobRecord;
+  analysisJobCreated: boolean;
+  supersededJobIds: string[];
+}
+
+export interface ManualAnalysisJobInput {
+  pullRequestId: string;
+  triggerRef: string;
+  mode: string;
+}
+
 export interface ShipGuardStore {
   createWebhookEventIfNew(
     event: WebhookEventRecord
@@ -113,9 +133,12 @@ export interface ShipGuardStore {
   markWebhookProcessed(deliveryId: string): Promise<void>;
   syncInstallation(input: InstallationSyncInput): Promise<void>;
   disableInstallation(providerInstallationId: number): Promise<void>;
-  syncPullRequest(input: PullRequestSyncInput): Promise<void>;
+  syncPullRequest(input: PullRequestSyncInput): Promise<PullRequestSyncResult>;
   appendAuditLog(record: AuditLogRecord): Promise<void>;
   listOrganizations(): Promise<OrganizationRecord[]>;
   listRepositoriesByOrganization(organizationId: string): Promise<RepositoryRecord[]>;
+  listPullRequestsByRepository(repositoryId: string): Promise<PullRequestRecord[]>;
+  getPullRequest(pullRequestId: string): Promise<PullRequestRecord | null>;
+  getAnalysisJob(analysisJobId: string): Promise<AnalysisJobRecord | null>;
+  createManualAnalysisJob(input: ManualAnalysisJobInput): Promise<PullRequestSyncResult | null>;
 }
-

@@ -1,14 +1,18 @@
 import { Injectable } from "@nestjs/common";
-import { stableId } from "../../ids";
+import { joinStableId, stableId } from "../../ids";
 import {
   AuditLogRecord,
   InstallationSyncInput,
+  ManualAnalysisJobInput,
+  PullRequestSyncResult,
   PullRequestSyncInput,
   RepositoryRecord,
   ShipGuardStore,
   WebhookEventRecord
 } from "../shipguard-store.port";
 import { PrismaService } from "./prisma.service";
+
+const TERMINAL_JOB_STATUSES = ["succeeded", "failed", "cancelled"];
 
 @Injectable()
 export class PrismaShipGuardStore implements ShipGuardStore {
@@ -95,7 +99,7 @@ export class PrismaShipGuardStore implements ShipGuardStore {
     });
   }
 
-  async syncPullRequest(input: PullRequestSyncInput): Promise<void> {
+  async syncPullRequest(input: PullRequestSyncInput): Promise<PullRequestSyncResult> {
     await (this.prisma as any).organization.upsert({
       where: { id: input.organization.id },
       create: {
@@ -122,27 +126,7 @@ export class PrismaShipGuardStore implements ShipGuardStore {
       update: this.toPullRequestData(input.pullRequest)
     });
 
-    await (this.prisma as any).analysisJob.upsert({
-      where: { id: input.analysisJob.id },
-      create: {
-        id: input.analysisJob.id,
-        organizationId: input.analysisJob.organizationId,
-        repositoryId: input.analysisJob.repositoryId,
-        pullRequestId: input.analysisJob.pullRequestId,
-        triggerType: input.analysisJob.triggerType,
-        triggerRef: input.analysisJob.triggerRef,
-        mode: input.analysisJob.mode,
-        status: input.analysisJob.status,
-        priority: input.analysisJob.priority,
-        headSha: input.analysisJob.headSha,
-        retryCount: input.analysisJob.retryCount
-      },
-      update: {
-        status: input.analysisJob.status,
-        triggerRef: input.analysisJob.triggerRef,
-        headSha: input.analysisJob.headSha
-      }
-    });
+    return this.upsertAnalysisJob(input.analysisJob);
   }
 
   async appendAuditLog(record: AuditLogRecord): Promise<void> {
@@ -188,6 +172,50 @@ export class PrismaShipGuardStore implements ShipGuardStore {
     }));
   }
 
+  async listPullRequestsByRepository(repositoryId: string): Promise<any[]> {
+    return (this.prisma as any).pullRequest.findMany({
+      where: { repositoryId },
+      orderBy: { number: "desc" }
+    });
+  }
+
+  async getPullRequest(pullRequestId: string): Promise<any | null> {
+    return (this.prisma as any).pullRequest.findUnique({
+      where: { id: pullRequestId }
+    });
+  }
+
+  async getAnalysisJob(analysisJobId: string): Promise<any | null> {
+    return (this.prisma as any).analysisJob.findUnique({
+      where: { id: analysisJobId }
+    });
+  }
+
+  async createManualAnalysisJob(
+    input: ManualAnalysisJobInput
+  ): Promise<PullRequestSyncResult | null> {
+    const pullRequest = await (this.prisma as any).pullRequest.findUnique({
+      where: { id: input.pullRequestId }
+    });
+    if (!pullRequest) {
+      return null;
+    }
+
+    return this.upsertAnalysisJob({
+      id: joinStableId("job", [pullRequest.id, pullRequest.headSha ?? "unknown"]),
+      organizationId: pullRequest.organizationId,
+      repositoryId: pullRequest.repositoryId,
+      pullRequestId: pullRequest.id,
+      triggerType: "manual",
+      triggerRef: input.triggerRef,
+      mode: input.mode,
+      status: "queued",
+      priority: 100,
+      headSha: pullRequest.headSha,
+      retryCount: 0
+    });
+  }
+
   private async upsertRepository(repository: RepositoryRecord): Promise<void> {
     await (this.prisma as any).repository.upsert({
       where: {
@@ -220,6 +248,86 @@ export class PrismaShipGuardStore implements ShipGuardStore {
         isActive: repository.isActive
       }
     });
+  }
+
+  private async upsertAnalysisJob(
+    analysisJob: PullRequestSyncInput["analysisJob"]
+  ): Promise<PullRequestSyncResult> {
+    const existing = await (this.prisma as any).analysisJob.findUnique({
+      where: { id: analysisJob.id }
+    });
+
+    const superseded = await (this.prisma as any).analysisJob.findMany({
+      where: {
+        pullRequestId: analysisJob.pullRequestId,
+        id: { not: analysisJob.id },
+        headSha: { not: analysisJob.headSha },
+        status: { notIn: TERMINAL_JOB_STATUSES }
+      }
+    });
+
+    if (superseded.length > 0) {
+      await (this.prisma as any).analysisJob.updateMany({
+        where: {
+          id: { in: superseded.map((job: any) => job.id) }
+        },
+        data: {
+          status: "cancelled",
+          supersededByJobId: analysisJob.id,
+          finishedAt: new Date()
+        }
+      });
+    }
+
+    const persisted = await (this.prisma as any).analysisJob.upsert({
+      where: { id: analysisJob.id },
+      create: {
+        id: analysisJob.id,
+        organizationId: analysisJob.organizationId,
+        repositoryId: analysisJob.repositoryId,
+        pullRequestId: analysisJob.pullRequestId,
+        triggerType: analysisJob.triggerType,
+        triggerRef: analysisJob.triggerRef,
+        mode: analysisJob.mode,
+        status: analysisJob.status,
+        priority: analysisJob.priority,
+        headSha: analysisJob.headSha,
+        retryCount: analysisJob.retryCount
+      },
+      update: {
+        triggerType: analysisJob.triggerType,
+        triggerRef: analysisJob.triggerRef,
+        mode: analysisJob.mode,
+        priority: analysisJob.priority,
+        headSha: analysisJob.headSha
+      }
+    });
+
+    return {
+      analysisJob: {
+        id: persisted.id,
+        organizationId: persisted.organizationId,
+        repositoryId: persisted.repositoryId,
+        pullRequestId: persisted.pullRequestId,
+        triggerType: persisted.triggerType,
+        triggerRef: persisted.triggerRef,
+        mode: persisted.mode,
+        status: persisted.status,
+        priority: persisted.priority,
+        headSha: persisted.headSha,
+        contextVersion: persisted.contextVersion,
+        errorCode: persisted.errorCode,
+        errorMessage: persisted.errorMessage,
+        retryCount: persisted.retryCount,
+        supersededByJobId: persisted.supersededByJobId,
+        startedAt: persisted.startedAt,
+        finishedAt: persisted.finishedAt,
+        createdAt: persisted.createdAt,
+        updatedAt: persisted.updatedAt
+      },
+      analysisJobCreated: !existing,
+      supersededJobIds: superseded.map((job: any) => job.id)
+    };
   }
 
   private toPullRequestData(pullRequest: PullRequestSyncInput["pullRequest"]) {

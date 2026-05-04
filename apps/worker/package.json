@@ -1,0 +1,24 @@
+{
+  "name": "@shipguard/worker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "commonjs",
+  "scripts": {
+    "build": "tsc -p tsconfig.build.json",
+    "dev": "tsc -p tsconfig.json --watch",
+    "start": "node dist/main.js",
+    "test": "pnpm -w test"
+  },
+  "dependencies": {
+    "@octokit/app": "16.1.2",
+    "@prisma/adapter-pg": "7.8.0",
+    "@prisma/client": "7.8.0",
+    "@shipguard/shared": "workspace:*",
+    "bullmq": "5.66.0",
+    "ioredis": "5.8.2",
+    "pg": "8.20.0"
+  },
+  "devDependencies": {
+    "@types/pg": "8.20.0"
+  }
+}

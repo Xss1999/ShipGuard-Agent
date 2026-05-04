@@ -1,6 +1,7 @@
-import { Injectable } from "@nestjs/common";
+import { Inject, Injectable, Optional } from "@nestjs/common";
 import { GITHUB_PROVIDER } from "@shipguard/shared";
 import { stableId } from "../ids";
+import { ANALYSIS_QUEUE, AnalysisQueue } from "../queues/analysis-queue.port";
 import { ShipGuardStore } from "../persistence/shipguard-store.port";
 import {
   mapInstallationCreatedPayload,
@@ -28,7 +29,12 @@ export interface GitHubWebhookResult {
 
 @Injectable()
 export class GitHubWebhookService {
-  constructor(private readonly store: ShipGuardStore) {}
+  constructor(
+    private readonly store: ShipGuardStore,
+    @Optional()
+    @Inject(ANALYSIS_QUEUE)
+    private readonly queue?: AnalysisQueue
+  ) {}
 
   async handle(envelope: GitHubWebhookEnvelope): Promise<GitHubWebhookResult> {
     const event = await this.store.createWebhookEventIfNew({
@@ -76,16 +82,26 @@ export class GitHubWebhookService {
         envelope.payload as Parameters<typeof mapPullRequestPayload>[0]
       );
       organizationId = mapped.organization.id;
-      await this.store.syncPullRequest(mapped);
+      const syncResult = await this.store.syncPullRequest(mapped);
+      await this.queue?.enqueueAnalysisJob({
+        analysis_job_id: syncResult.analysisJob.id,
+        organization_id: syncResult.analysisJob.organizationId,
+        repository_id: syncResult.analysisJob.repositoryId,
+        pull_request_id: syncResult.analysisJob.pullRequestId,
+        head_sha: syncResult.analysisJob.headSha ?? null
+      });
       await this.store.appendAuditLog({
         organizationId,
         actorType: "github",
-        action: "analysis_job.created",
+        action: syncResult.analysisJobCreated
+          ? "analysis_job.created"
+          : "analysis_job.reused",
         resourceType: "analysis_job",
-        resourceId: mapped.analysisJob.id,
+        resourceId: syncResult.analysisJob.id,
         metadata: {
           delivery_id: envelope.deliveryId,
-          head_sha: mapped.analysisJob.headSha
+          head_sha: syncResult.analysisJob.headSha,
+          superseded_job_ids: syncResult.supersededJobIds
         }
       });
     }
