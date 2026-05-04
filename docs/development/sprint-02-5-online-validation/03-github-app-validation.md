@@ -61,6 +61,34 @@ PR webhook can arrive:
 After permission/event changes, GitHub may require reinstalling or approving the
 updated installation for `Xss1999/ShipGuard-Agent`.
 
+## Permission Update Preflight
+
+After updating the GitHub App permissions and event subscriptions, the App
+registration reports:
+
+```json
+{"checks":"read","contents":"write","metadata":"read","pull_requests":"read","statuses":"read"}
+```
+
+App subscribed events now include:
+
+```text
+pull_request
+```
+
+The existing installation for `Xss1999` still reports the old granted
+permissions:
+
+```json
+{"contents":"write","metadata":"read"}
+```
+
+Calling `GET /repos/Xss1999/ShipGuard-Agent/pulls` with the installation token
+returned `403 Resource not accessible by integration` and GitHub's accepted
+permissions header indicated `pull_requests=read` is required. This means the
+App registration has been updated, but the installation still needs to approve
+the new permissions before PR E2E can run.
+
 ## Test Repository
 
 - Repository: pending

@@ -92,9 +92,11 @@ Real values must be stored outside Git:
   `Xss1999/ShipGuard-Agent`.
 - GitHub sent a real `ping` delivery after the webhook URL and secret were
   updated in GitHub settings; ShipGuard verified and stored it.
+- GitHub App registration now reports `pull_request` subscription and PR-related
+  read permissions, but the existing installation still needs to approve the new
+  permissions before PR context E2E can run.
 - Real GitHub App PR E2E validation still requires updating the GitHub App
-  webhook URL, subscribed events, and repository permissions in GitHub settings,
-  then triggering a test repository PR event.
+  installation grant, then triggering a test repository PR event.
 
 ## Rollback
 
