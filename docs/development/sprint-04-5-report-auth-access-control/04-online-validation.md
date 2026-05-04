@@ -54,7 +54,8 @@ Validated in part on 2026-05-04.
 - Non-ShipGuard containers were not modified.
 - Existing `SHIPGUARD_PUBLIC_WEB_BASE_URL` and `SESSION_SECRET` were present.
 - `SHIPGUARD_INTERNAL_API_TOKEN` was missing and was generated server-side.
-- `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` were missing.
+- `GITHUB_CLIENT_ID` and `GITHUB_CLIENT_SECRET` were missing during the first
+  validation pass.
 
 ## Deployment
 
@@ -66,6 +67,29 @@ Validated in part on 2026-05-04.
   - `shipguard_api`
   - `shipguard_web`
 - No database migration was needed for Sprint 4.5.
+
+## OAuth Configuration Follow-Up
+
+Validated on 2026-05-04 after GitHub OAuth values were provided.
+
+- Updated only `/opt/shipguard/.env.online`.
+- Configured:
+  - `GITHUB_CLIENT_ID`: configured, value redacted.
+  - `GITHUB_CLIENT_SECRET`: configured, value redacted.
+- GitHub App callback URL:
+  - `https://harbour-pill-combinations-packing.trycloudflare.com/auth/github/callback`
+- Restarted ShipGuard web service through Docker Compose:
+  - requested service: `shipguard_web`
+  - compose also recreated `shipguard_api` as a ShipGuard dependency.
+- Running ShipGuard containers after restart:
+  - `shipguard_web`
+  - `shipguard_api`
+  - `shipguard_worker`
+  - `shipguard_cloudflared_web`
+  - `shipguard_cloudflared`
+  - `shipguard_postgres`
+  - `shipguard_redis`
+- No non-ShipGuard resources were modified.
 
 ## Smoke and Security Checks
 
@@ -86,14 +110,30 @@ Validated in part on 2026-05-04.
 - Report access denied simulation:
   - login: `shipguard-no-such-user-404`
   - result: `403 forbidden`
+- OAuth start:
+  - `GET /auth/github/start?return_to=%2Freports%2Freport_e51da3ba4267f9f76f40287a`
+  - result: `307` redirect to GitHub OAuth authorize URL.
+  - callback URL in redirect matched configured callback URL.
+  - OAuth cookies were set with `Secure`, `HttpOnly`, and `SameSite=Lax`.
+- Unauthenticated web report after OAuth configuration:
+  - `GET /reports/report_e51da3ba4267f9f76f40287a`
+  - result: `307` redirect to
+    `/auth/github/start?return_to=%2Freports%2Freport_e51da3ba4267f9f76f40287a`
+- Direct internal API protection after OAuth configuration:
+  - no `X-ShipGuard-Internal-Token`: `401`
+  - server-side internal token: `200`
+  - report id: `report_e51da3ba4267f9f76f40287a`
+  - recommendation: `safe_to_merge`
+  - risk level: `low`
 
-## Blocker
+## Remaining Interactive Validation
 
-`GET /auth/github/start` currently returns `500` with
-`GitHub OAuth is not configured` because `GITHUB_CLIENT_ID` and
-`GITHUB_CLIENT_SECRET` are not configured in `/opt/shipguard/.env.online`.
+The previous OAuth configuration blocker is resolved.
 
-Full online OAuth validation remains pending until those two GitHub App OAuth
-values are provided and the GitHub App callback URL is set to:
+Full browser validation still requires a real GitHub login session:
 
-`https://harbour-pill-combinations-packing.trycloudflare.com/auth/github/callback`
+1. Open `/reports/report_e51da3ba4267f9f76f40287a`.
+2. Complete GitHub OAuth as a user with repository access.
+3. Confirm the report renders.
+4. Trigger `Rerun analysis`.
+5. Confirm the new job succeeds and the latest report/check refreshes.
