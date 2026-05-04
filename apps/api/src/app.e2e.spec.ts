@@ -121,7 +121,7 @@ describe("ShipGuard Sprint 1 API", () => {
       });
   });
 
-  it("lists PRs, exposes analysis jobs, and deduplicates manual reruns", async () => {
+  it("lists PRs, exposes analysis jobs, and creates one active manual rerun", async () => {
     const payload = JSON.stringify({
       action: "opened",
       installation: { id: 42 },
@@ -189,20 +189,32 @@ describe("ShipGuard Sprint 1 API", () => {
       .send({ reason: "manual_rerun", mode: "full" })
       .expect(201)
       .expect(({ body }) => {
-        assert.equal(body.data.id, store.analysisJobs[0]?.id);
+        assert.notEqual(body.data.id, store.analysisJobs[0]?.id);
         assert.equal(body.data.status, "queued");
         assert.equal(body.data.head_sha, "head456");
         assert.equal(body.data.retry_count, 0);
         assert.equal(body.data.context_version, null);
       });
 
-    assert.equal(queue.jobs.length, 1);
+    assert.equal(queue.jobs.length, 2);
+    const manualJobId = store.analysisJobs[1]?.id;
+    assert.equal(queue.jobs[1]?.jobId, manualJobId);
 
     await request(app.getHttpServer())
-      .get(`/api/v1/analysis-jobs/${store.analysisJobs[0]?.id}`)
+      .post(`/api/v1/pull-requests/${store.pullRequests[0]?.id}/analysis-jobs`)
+      .send({ reason: "manual_rerun", mode: "full" })
+      .expect(201)
+      .expect(({ body }) => {
+        assert.equal(body.data.id, manualJobId);
+      });
+
+    assert.equal(queue.jobs.length, 2);
+
+    await request(app.getHttpServer())
+      .get(`/api/v1/analysis-jobs/${manualJobId}`)
       .expect(200)
       .expect(({ body }) => {
-        assert.equal(body.data.id, store.analysisJobs[0]?.id);
+        assert.equal(body.data.id, manualJobId);
         assert.equal(body.data.status, "queued");
         assert.equal(body.data.error_code, null);
       });
@@ -271,6 +283,22 @@ describe("ShipGuard Sprint 1 API", () => {
       validationErrors: [],
       generatedAt: new Date("2026-05-04T02:00:00Z")
     });
+    store.githubCheckRuns.push({
+      id: "check_report_job_7_head456",
+      organizationId: "org_acme",
+      repositoryId: "repo_1001",
+      pullRequestId: "pr_7",
+      analysisJobId: "job_7_head456",
+      analysisReportId: "report_job_7_head456",
+      headSha: "head456",
+      checkRunId: 1234,
+      status: "completed",
+      conclusion: "success",
+      detailsUrl: "https://shipguard.example/reports/report_job_7_head456",
+      publishError: null,
+      retryCount: 0,
+      publishedAt: new Date("2026-05-04T02:01:00Z")
+    });
 
     await request(app.getHttpServer())
       .get("/api/v1/analysis-jobs/job_7_head456/report")
@@ -283,6 +311,14 @@ describe("ShipGuard Sprint 1 API", () => {
       });
 
     await request(app.getHttpServer())
+      .get("/api/v1/reports/report_job_7_head456")
+      .expect(200)
+      .expect(({ body }) => {
+        assert.equal(body.data.id, "report_job_7_head456");
+        assert.equal(body.data.summary, "Adds a billing cycle.");
+      });
+
+    await request(app.getHttpServer())
       .get("/api/v1/pull-requests/pr_7/latest-report")
       .expect(200)
       .expect(({ body }) => {
@@ -291,7 +327,27 @@ describe("ShipGuard Sprint 1 API", () => {
       });
 
     await request(app.getHttpServer())
+      .get("/api/v1/reports/report_job_7_head456/github-check")
+      .expect(200)
+      .expect(({ body }) => {
+        assert.equal(body.data.analysis_report_id, "report_job_7_head456");
+        assert.equal(body.data.check_run_id, 1234);
+        assert.equal(body.data.conclusion, "success");
+        assert.equal(
+          body.data.details_url,
+          "https://shipguard.example/reports/report_job_7_head456"
+        );
+      });
+
+    await request(app.getHttpServer())
       .get("/api/v1/analysis-jobs/missing/report")
+      .expect(404)
+      .expect(({ body }) => {
+        assert.equal(body.error.code, "not_found");
+      });
+
+    await request(app.getHttpServer())
+      .get("/api/v1/reports/missing")
       .expect(404)
       .expect(({ body }) => {
         assert.equal(body.error.code, "not_found");

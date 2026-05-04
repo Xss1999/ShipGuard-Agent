@@ -1,8 +1,10 @@
 import { Injectable } from "@nestjs/common";
+import { randomUUID } from "node:crypto";
 import { joinStableId, stableId } from "../../ids";
 import {
   AnalysisReportRecord,
   AuditLogRecord,
+  GithubCheckRunRecord,
   InstallationSyncInput,
   ManualAnalysisJobInput,
   PullRequestSyncResult,
@@ -206,6 +208,13 @@ export class PrismaShipGuardStore implements ShipGuardStore {
     return report ? this.toAnalysisReportRecord(report) : null;
   }
 
+  async getAnalysisReport(reportId: string): Promise<AnalysisReportRecord | null> {
+    const report = await (this.prisma as any).analysisReport.findUnique({
+      where: { id: reportId }
+    });
+    return report ? this.toAnalysisReportRecord(report) : null;
+  }
+
   async getLatestAnalysisReportByPullRequest(
     pullRequestId: string
   ): Promise<AnalysisReportRecord | null> {
@@ -228,6 +237,15 @@ export class PrismaShipGuardStore implements ShipGuardStore {
     return report ? this.toAnalysisReportRecord(report) : null;
   }
 
+  async getGithubCheckRunByReport(
+    reportId: string
+  ): Promise<GithubCheckRunRecord | null> {
+    const checkRun = await (this.prisma as any).githubCheckRun.findUnique({
+      where: { analysisReportId: reportId }
+    });
+    return checkRun ? this.toGithubCheckRunRecord(checkRun) : null;
+  }
+
   async createManualAnalysisJob(
     input: ManualAnalysisJobInput
   ): Promise<PullRequestSyncResult | null> {
@@ -238,8 +256,29 @@ export class PrismaShipGuardStore implements ShipGuardStore {
       return null;
     }
 
+    const existingActiveManualJob = await (this.prisma as any).analysisJob.findFirst({
+      where: {
+        pullRequestId: pullRequest.id,
+        headSha: pullRequest.headSha,
+        triggerType: "manual",
+        status: { notIn: TERMINAL_JOB_STATUSES }
+      }
+    });
+    if (existingActiveManualJob) {
+      return {
+        analysisJob: this.toAnalysisJobRecord(existingActiveManualJob),
+        analysisJobCreated: false,
+        supersededJobIds: []
+      };
+    }
+
     return this.upsertAnalysisJob({
-      id: joinStableId("job", [pullRequest.id, pullRequest.headSha ?? "unknown"]),
+      id: joinStableId("job", [
+        pullRequest.id,
+        pullRequest.headSha ?? "unknown",
+        "manual",
+        randomUUID()
+      ]),
       organizationId: pullRequest.organizationId,
       repositoryId: pullRequest.repositoryId,
       pullRequestId: pullRequest.id,
@@ -341,27 +380,7 @@ export class PrismaShipGuardStore implements ShipGuardStore {
     });
 
     return {
-      analysisJob: {
-        id: persisted.id,
-        organizationId: persisted.organizationId,
-        repositoryId: persisted.repositoryId,
-        pullRequestId: persisted.pullRequestId,
-        triggerType: persisted.triggerType,
-        triggerRef: persisted.triggerRef,
-        mode: persisted.mode,
-        status: persisted.status,
-        priority: persisted.priority,
-        headSha: persisted.headSha,
-        contextVersion: persisted.contextVersion,
-        errorCode: persisted.errorCode,
-        errorMessage: persisted.errorMessage,
-        retryCount: persisted.retryCount,
-        supersededByJobId: persisted.supersededByJobId,
-        startedAt: persisted.startedAt,
-        finishedAt: persisted.finishedAt,
-        createdAt: persisted.createdAt,
-        updatedAt: persisted.updatedAt
-      },
+      analysisJob: this.toAnalysisJobRecord(persisted),
       analysisJobCreated: !existing,
       supersededJobIds: superseded.map((job: any) => job.id)
     };
@@ -389,6 +408,30 @@ export class PrismaShipGuardStore implements ShipGuardStore {
       openedAt: pullRequest.openedAt,
       closedAt: pullRequest.closedAt,
       mergedAt: pullRequest.mergedAt
+    };
+  }
+
+  private toAnalysisJobRecord(analysisJob: any) {
+    return {
+      id: analysisJob.id,
+      organizationId: analysisJob.organizationId,
+      repositoryId: analysisJob.repositoryId,
+      pullRequestId: analysisJob.pullRequestId,
+      triggerType: analysisJob.triggerType,
+      triggerRef: analysisJob.triggerRef,
+      mode: analysisJob.mode,
+      status: analysisJob.status,
+      priority: analysisJob.priority,
+      headSha: analysisJob.headSha,
+      contextVersion: analysisJob.contextVersion,
+      errorCode: analysisJob.errorCode,
+      errorMessage: analysisJob.errorMessage,
+      retryCount: analysisJob.retryCount,
+      supersededByJobId: analysisJob.supersededByJobId,
+      startedAt: analysisJob.startedAt,
+      finishedAt: analysisJob.finishedAt,
+      createdAt: analysisJob.createdAt,
+      updatedAt: analysisJob.updatedAt
     };
   }
 
@@ -437,6 +480,26 @@ export class PrismaShipGuardStore implements ShipGuardStore {
       rawOutputs: report.rawOutputs,
       validationErrors: report.validationErrors,
       generatedAt: report.generatedAt
+    };
+  }
+
+  private toGithubCheckRunRecord(checkRun: any): GithubCheckRunRecord {
+    return {
+      id: checkRun.id,
+      organizationId: checkRun.organizationId,
+      repositoryId: checkRun.repositoryId,
+      pullRequestId: checkRun.pullRequestId,
+      analysisJobId: checkRun.analysisJobId,
+      analysisReportId: checkRun.analysisReportId,
+      headSha: checkRun.headSha,
+      checkRunId:
+        checkRun.checkRunId === null ? null : Number(checkRun.checkRunId),
+      status: checkRun.status,
+      conclusion: checkRun.conclusion,
+      detailsUrl: checkRun.detailsUrl,
+      publishError: checkRun.publishError,
+      retryCount: checkRun.retryCount,
+      publishedAt: checkRun.publishedAt
     };
   }
 }

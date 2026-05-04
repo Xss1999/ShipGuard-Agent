@@ -3,6 +3,7 @@ import { PrismaClient } from "@prisma/client";
 import {
   AnalysisReportRecord,
   AnalysisJobExecutionBundle,
+  GithubCheckRunRecord,
   PullRequestContextRecord,
   WorkerStore
 } from "./worker-store.port";
@@ -196,6 +197,23 @@ export class PrismaWorkerStore implements WorkerStore {
     });
   }
 
+  async getGithubCheckRunByReport(
+    analysisReportId: string
+  ): Promise<GithubCheckRunRecord | null> {
+    const record = await (this.prisma as any).githubCheckRun.findUnique({
+      where: { analysisReportId }
+    });
+    return record ? this.toGithubCheckRunRecord(record) : null;
+  }
+
+  async saveGithubCheckRun(record: GithubCheckRunRecord): Promise<void> {
+    await (this.prisma as any).githubCheckRun.upsert({
+      where: { analysisReportId: record.analysisReportId },
+      create: this.toGithubCheckRunData(record),
+      update: this.toGithubCheckRunData(record)
+    });
+  }
+
   private toContextData(context: PullRequestContextRecord): Record<string, unknown> {
     return {
       id: context.id,
@@ -238,6 +256,47 @@ export class PrismaWorkerStore implements WorkerStore {
       rawOutputs: report.rawOutputs,
       validationErrors: report.validationErrors,
       generatedAt: report.generatedAt
+    };
+  }
+
+  private toGithubCheckRunData(
+    record: GithubCheckRunRecord
+  ): Record<string, unknown> {
+    return {
+      id: record.id,
+      organizationId: record.organizationId,
+      repositoryId: record.repositoryId,
+      pullRequestId: record.pullRequestId,
+      analysisJobId: record.analysisJobId,
+      analysisReportId: record.analysisReportId,
+      headSha: record.headSha,
+      checkRunId:
+        record.checkRunId === null ? null : BigInt(record.checkRunId),
+      status: record.status,
+      conclusion: record.conclusion,
+      detailsUrl: record.detailsUrl,
+      publishError: record.publishError,
+      retryCount: record.retryCount,
+      publishedAt: record.publishedAt
+    };
+  }
+
+  private toGithubCheckRunRecord(record: any): GithubCheckRunRecord {
+    return {
+      id: record.id,
+      organizationId: record.organizationId,
+      repositoryId: record.repositoryId,
+      pullRequestId: record.pullRequestId,
+      analysisJobId: record.analysisJobId,
+      analysisReportId: record.analysisReportId,
+      headSha: record.headSha,
+      checkRunId: record.checkRunId === null ? null : Number(record.checkRunId),
+      status: record.status,
+      conclusion: record.conclusion,
+      detailsUrl: record.detailsUrl,
+      publishError: record.publishError,
+      retryCount: record.retryCount,
+      publishedAt: record.publishedAt
     };
   }
 }

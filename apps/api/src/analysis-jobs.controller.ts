@@ -8,13 +8,18 @@ import {
   Post,
   Req
 } from "@nestjs/common";
-import { AnalysisJobDetailDto, AnalysisReportDto } from "@shipguard/shared";
+import {
+  AnalysisJobDetailDto,
+  AnalysisReportDto,
+  GithubCheckRunDto
+} from "@shipguard/shared";
 import { Request } from "express";
 import { apiOk } from "./common/api-response";
 import { ANALYSIS_QUEUE, AnalysisQueue } from "./queues/analysis-queue.port";
 import {
   AnalysisJobRecord,
   AnalysisReportRecord,
+  GithubCheckRunRecord,
   SHIPGUARD_STORE,
   ShipGuardStore
 } from "./persistence/shipguard-store.port";
@@ -47,13 +52,15 @@ export class AnalysisJobsController {
       throw new NotFoundException("Pull request not found");
     }
 
-    await this.queue.enqueueAnalysisJob({
-      analysis_job_id: result.analysisJob.id,
-      organization_id: result.analysisJob.organizationId,
-      repository_id: result.analysisJob.repositoryId,
-      pull_request_id: result.analysisJob.pullRequestId,
-      head_sha: result.analysisJob.headSha ?? null
-    });
+    if (result.analysisJobCreated) {
+      await this.queue.enqueueAnalysisJob({
+        analysis_job_id: result.analysisJob.id,
+        organization_id: result.analysisJob.organizationId,
+        repository_id: result.analysisJob.repositoryId,
+        pull_request_id: result.analysisJob.pullRequestId,
+        head_sha: result.analysisJob.headSha ?? null
+      });
+    }
 
     return apiOk(toAnalysisJobDetailDto(result.analysisJob), request);
   }
@@ -85,6 +92,32 @@ export class AnalysisJobsController {
 
     return apiOk(toAnalysisReportDto(report), request);
   }
+
+  @Get("/api/v1/reports/:reportId")
+  async getReportById(
+    @Param("reportId") reportId: string,
+    @Req() request: Request
+  ): Promise<unknown> {
+    const report = await this.store.getAnalysisReport(reportId);
+    if (!report) {
+      throw new NotFoundException("Analysis report not found");
+    }
+
+    return apiOk(toAnalysisReportDto(report), request);
+  }
+
+  @Get("/api/v1/reports/:reportId/github-check")
+  async getGithubCheckForReport(
+    @Param("reportId") reportId: string,
+    @Req() request: Request
+  ): Promise<unknown> {
+    const checkRun = await this.store.getGithubCheckRunByReport(reportId);
+    if (!checkRun) {
+      throw new NotFoundException("GitHub Check run not found");
+    }
+
+    return apiOk(toGithubCheckRunDto(checkRun), request);
+  }
 }
 
 export function toAnalysisJobDetailDto(
@@ -100,6 +133,27 @@ export function toAnalysisJobDetailDto(
     error_code: analysisJob.errorCode ?? null,
     error_message: analysisJob.errorMessage ?? null,
     context_version: analysisJob.contextVersion ?? null
+  };
+}
+
+export function toGithubCheckRunDto(
+  checkRun: GithubCheckRunRecord
+): GithubCheckRunDto {
+  return {
+    id: checkRun.id,
+    organization_id: checkRun.organizationId,
+    repository_id: checkRun.repositoryId,
+    pull_request_id: checkRun.pullRequestId,
+    analysis_job_id: checkRun.analysisJobId,
+    analysis_report_id: checkRun.analysisReportId,
+    head_sha: checkRun.headSha ?? null,
+    check_run_id: checkRun.checkRunId ?? null,
+    status: checkRun.status,
+    conclusion: checkRun.conclusion ?? null,
+    details_url: checkRun.detailsUrl,
+    publish_error: checkRun.publishError ?? null,
+    retry_count: checkRun.retryCount,
+    published_at: checkRun.publishedAt?.toISOString() ?? null
   };
 }
 

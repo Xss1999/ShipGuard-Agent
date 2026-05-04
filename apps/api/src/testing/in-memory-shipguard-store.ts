@@ -11,9 +11,11 @@ import {
   ShipGuardStore,
   WebhookEventRecord,
   AnalysisJobRecord,
+  GithubCheckRunRecord,
   ManualAnalysisJobInput
 } from "../persistence/shipguard-store.port";
 import { joinStableId } from "../ids";
+import { randomUUID } from "node:crypto";
 
 const TERMINAL_JOB_STATUSES = new Set([
   "succeeded",
@@ -28,6 +30,7 @@ export class InMemoryShipGuardStore implements ShipGuardStore {
   readonly pullRequests: PullRequestRecord[] = [];
   readonly analysisJobs: AnalysisJobRecord[] = [];
   readonly reports: AnalysisReportRecord[] = [];
+  readonly githubCheckRuns: GithubCheckRunRecord[] = [];
   readonly webhookEvents: WebhookEventRecord[] = [];
   readonly auditLogs: AuditLogRecord[] = [];
 
@@ -124,6 +127,10 @@ export class InMemoryShipGuardStore implements ShipGuardStore {
     );
   }
 
+  async getAnalysisReport(reportId: string): Promise<AnalysisReportRecord | null> {
+    return this.reports.find((report) => report.id === reportId) ?? null;
+  }
+
   async getLatestAnalysisReportByPullRequest(
     pullRequestId: string
   ): Promise<AnalysisReportRecord | null> {
@@ -149,6 +156,16 @@ export class InMemoryShipGuardStore implements ShipGuardStore {
     );
   }
 
+  async getGithubCheckRunByReport(
+    reportId: string
+  ): Promise<GithubCheckRunRecord | null> {
+    return (
+      this.githubCheckRuns.find(
+        (checkRun) => checkRun.analysisReportId === reportId
+      ) ?? null
+    );
+  }
+
   async createManualAnalysisJob(
     input: ManualAnalysisJobInput
   ): Promise<PullRequestSyncResult | null> {
@@ -157,8 +174,28 @@ export class InMemoryShipGuardStore implements ShipGuardStore {
       return null;
     }
 
+    const existingActiveManualJob = this.analysisJobs.find(
+      (analysisJob) =>
+        analysisJob.pullRequestId === pullRequest.id &&
+        analysisJob.headSha === pullRequest.headSha &&
+        analysisJob.triggerType === "manual" &&
+        !TERMINAL_JOB_STATUSES.has(analysisJob.status)
+    );
+    if (existingActiveManualJob) {
+      return {
+        analysisJob: existingActiveManualJob,
+        analysisJobCreated: false,
+        supersededJobIds: []
+      };
+    }
+
     const analysisJob: AnalysisJobRecord = {
-      id: joinStableId("job", [pullRequest.id, pullRequest.headSha ?? "unknown"]),
+      id: joinStableId("job", [
+        pullRequest.id,
+        pullRequest.headSha ?? "unknown",
+        "manual",
+        randomUUID()
+      ]),
       organizationId: pullRequest.organizationId,
       repositoryId: pullRequest.repositoryId,
       pullRequestId: pullRequest.id,

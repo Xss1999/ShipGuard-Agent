@@ -32,6 +32,6 @@ COPY . .
 
 RUN pnpm prisma:generate && pnpm build
 
-EXPOSE 3001
+EXPOSE 3000 3001
 
 CMD ["pnpm", "--filter", "@shipguard/api", "start"]

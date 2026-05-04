@@ -13,7 +13,20 @@ import {
   LlmAnalysisError,
   toLlmAnalysisError
 } from "./llm-analysis-engine";
-import { WorkerStore } from "../persistence/worker-store.port";
+import {
+  AnalysisJobExecutionBundle,
+  AnalysisReportRecord,
+  WorkerStore
+} from "../persistence/worker-store.port";
+import {
+  GithubCheckPublisher,
+  GitHubCheckPublishError,
+  NoopGithubCheckPublisher
+} from "../github/github-check-publisher";
+import {
+  checkConclusionForRecommendation,
+  renderGithubCheckOutput
+} from "../github/github-check-renderer";
 
 export const MAX_ANALYSIS_JOB_ATTEMPTS = 3;
 
@@ -21,7 +34,8 @@ export class AnalysisJobProcessor {
   constructor(
     private readonly store: WorkerStore,
     private readonly github: GitHubPrContextClient,
-    private readonly analysisEngine: LlmAnalysisEngine
+    private readonly analysisEngine: LlmAnalysisEngine,
+    private readonly checkPublisher: GithubCheckPublisher = new NoopGithubCheckPublisher()
   ) {}
 
   async process(payload: AnalysisJobQueuePayload): Promise<void> {
@@ -81,6 +95,7 @@ export class AnalysisJobProcessor {
         contextRecord
       );
       await this.store.saveAnalysisReport(analysisReport);
+      await this.publishGithubCheck(bundle, analysisReport);
       await this.store.markAnalysisJobSucceeded(
         bundle.analysisJob.id,
         PULL_REQUEST_CONTEXT_VERSION,
@@ -116,16 +131,92 @@ export class AnalysisJobProcessor {
       );
     }
   }
+
+  private async publishGithubCheck(
+    bundle: AnalysisJobExecutionBundle,
+    report: AnalysisReportRecord
+  ): Promise<void> {
+    if (!bundle.installation) {
+      return;
+    }
+
+    const detailsUrl = reportDetailsUrl(report.id);
+    const existing = await this.store.getGithubCheckRunByReport(report.id);
+    try {
+      const result = await this.checkPublisher.publish({
+        installationId: bundle.installation.providerInstallationId,
+        owner: bundle.repository.owner,
+        repo: bundle.repository.name,
+        headSha: report.headSha ?? bundle.analysisJob.headSha ?? "",
+        reportId: report.id,
+        detailsUrl,
+        conclusion: checkConclusionForRecommendation(report.recommendation),
+        output: renderGithubCheckOutput(report, detailsUrl),
+        existingCheckRunId: existing?.checkRunId ?? null
+      });
+
+      await this.store.saveGithubCheckRun({
+        id: checkRecordId(report.id),
+        organizationId: report.organizationId,
+        repositoryId: report.repositoryId,
+        pullRequestId: report.pullRequestId,
+        analysisJobId: report.analysisJobId,
+        analysisReportId: report.id,
+        headSha: report.headSha,
+        checkRunId: result.checkRunId,
+        status: result.status,
+        conclusion: result.conclusion,
+        detailsUrl,
+        publishError: null,
+        retryCount: existing?.retryCount ?? 0,
+        publishedAt: new Date()
+      });
+    } catch (error) {
+      const publishError = toGithubCheckPublishError(error);
+      await this.store.saveGithubCheckRun({
+        id: checkRecordId(report.id),
+        organizationId: report.organizationId,
+        repositoryId: report.repositoryId,
+        pullRequestId: report.pullRequestId,
+        analysisJobId: report.analysisJobId,
+        analysisReportId: report.id,
+        headSha: report.headSha,
+        checkRunId: existing?.checkRunId ?? null,
+        status: "publish_failed",
+        conclusion: null,
+        detailsUrl,
+        publishError: publishError.message,
+        retryCount: (existing?.retryCount ?? 0) + 1,
+        publishedAt: null
+      });
+      throw publishError;
+    }
+  }
 }
+
+type AnalysisProcessingError =
+  | GitHubPrContextError
+  | LlmAnalysisError
+  | GitHubCheckPublishError;
 
 function toAnalysisProcessingError(
   error: unknown
-): GitHubPrContextError | LlmAnalysisError {
+): AnalysisProcessingError {
   if (error instanceof LlmAnalysisError) {
     return error;
   }
   if (error instanceof GitHubPrContextError) {
     return error;
+  }
+  if (error instanceof GitHubCheckPublishError) {
+    return error;
+  }
+  if (isProcessingErrorLike(error)) {
+    return new GitHubCheckPublishError(
+      error.code,
+      error.message,
+      error.retryable
+    );
   }
 
   const maybeStatus =
@@ -140,9 +231,51 @@ function toAnalysisProcessingError(
   return toLlmAnalysisError(error);
 }
 
+function toGithubCheckPublishError(error: unknown): GitHubCheckPublishError {
+  if (error instanceof GitHubCheckPublishError) {
+    return error;
+  }
+  if (isProcessingErrorLike(error)) {
+    return new GitHubCheckPublishError(
+      error.code,
+      error.message,
+      error.retryable
+    );
+  }
+  const message =
+    error instanceof Error ? error.message : "GitHub Check publish failed";
+  return new GitHubCheckPublishError(
+    "github_check_publish_error",
+    message,
+    true
+  );
+}
+
+function isProcessingErrorLike(
+  error: unknown
+): error is Error & { code: string; retryable: boolean } {
+  return (
+    error instanceof Error &&
+    "code" in error &&
+    typeof (error as { code?: unknown }).code === "string" &&
+    "retryable" in error &&
+    typeof (error as { retryable?: unknown }).retryable === "boolean"
+  );
+}
+
 function contextId(analysisJobId: string): string {
   return `ctx_${createHash("sha256")
     .update(analysisJobId)
     .digest("hex")
     .slice(0, 24)}`;
+}
+
+function checkRecordId(reportId: string): string {
+  return `check_${createHash("sha256").update(reportId).digest("hex").slice(0, 24)}`;
+}
+
+function reportDetailsUrl(reportId: string): string {
+  const baseUrl =
+    process.env.SHIPGUARD_PUBLIC_WEB_BASE_URL ?? "https://shipguard.local";
+  return `${baseUrl.replace(/\/+$/, "")}/reports/${reportId}`;
 }

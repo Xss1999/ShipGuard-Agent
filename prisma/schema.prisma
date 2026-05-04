@@ -21,6 +21,7 @@ model Organization {
   analysisJobs  AnalysisJob[]
   prContexts    PullRequestContext[]
   reports       AnalysisReport[]
+  checkRuns     GithubCheckRun[]
   auditLogs     AuditLog[]
 
   @@map("organizations")
@@ -82,6 +83,7 @@ model Repository {
   analysisJobs       AnalysisJob[]
   prContexts         PullRequestContext[]
   reports            AnalysisReport[]
+  checkRuns          GithubCheckRun[]
 
   @@unique([provider, providerRepoId])
   @@index([organizationId])
@@ -118,6 +120,7 @@ model PullRequest {
   analysisJobs AnalysisJob[]
   contexts     PullRequestContext[]
   reports      AnalysisReport[]
+  checkRuns    GithubCheckRun[]
 
   @@unique([repositoryId, number])
   @@index([repositoryId])
@@ -170,6 +173,7 @@ model AnalysisJob {
   pullRequest  PullRequest  @relation(fields: [pullRequestId], references: [id])
   context      PullRequestContext?
   report       AnalysisReport?
+  checkRuns    GithubCheckRun[]
 
   @@index([pullRequestId, status])
   @@index([pullRequestId, headSha])
@@ -234,11 +238,43 @@ model AnalysisReport {
   repository   Repository   @relation(fields: [repositoryId], references: [id])
   pullRequest  PullRequest  @relation(fields: [pullRequestId], references: [id])
   analysisJob  AnalysisJob  @relation(fields: [analysisJobId], references: [id])
+  checkRun     GithubCheckRun?
 
   @@index([organizationId])
   @@index([repositoryId, headSha])
   @@index([pullRequestId, headSha])
   @@map("analysis_reports")
+}
+
+model GithubCheckRun {
+  id               String    @id
+  organizationId   String    @map("organization_id")
+  repositoryId     String    @map("repository_id")
+  pullRequestId    String    @map("pull_request_id")
+  analysisJobId    String    @map("analysis_job_id")
+  analysisReportId String    @unique @map("analysis_report_id")
+  headSha          String?   @map("head_sha")
+  checkRunId       BigInt?   @map("check_run_id")
+  status           String
+  conclusion       String?
+  detailsUrl       String    @map("details_url")
+  publishError     String?   @map("publish_error")
+  retryCount       Int       @default(0) @map("retry_count")
+  publishedAt      DateTime? @map("published_at") @db.Timestamptz(6)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization   Organization   @relation(fields: [organizationId], references: [id])
+  repository     Repository     @relation(fields: [repositoryId], references: [id])
+  pullRequest    PullRequest    @relation(fields: [pullRequestId], references: [id])
+  analysisJob    AnalysisJob    @relation(fields: [analysisJobId], references: [id])
+  analysisReport AnalysisReport @relation(fields: [analysisReportId], references: [id])
+
+  @@index([organizationId])
+  @@index([repositoryId, headSha])
+  @@index([pullRequestId, headSha])
+  @@index([analysisJobId])
+  @@map("github_check_runs")
 }
 
 model AuditLog {

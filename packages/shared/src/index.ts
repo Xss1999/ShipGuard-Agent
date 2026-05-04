@@ -38,6 +38,27 @@ export const MERGE_RECOMMENDATIONS = [
 
 export type MergeRecommendation = (typeof MERGE_RECOMMENDATIONS)[number];
 
+export const GITHUB_CHECK_STATUSES = [
+  "queued",
+  "in_progress",
+  "completed",
+  "publish_failed"
+] as const;
+
+export type GitHubCheckStatus = (typeof GITHUB_CHECK_STATUSES)[number];
+
+export const GITHUB_CHECK_CONCLUSIONS = [
+  "action_required",
+  "cancelled",
+  "failure",
+  "neutral",
+  "success",
+  "skipped",
+  "timed_out"
+] as const;
+
+export type GitHubCheckConclusion = (typeof GITHUB_CHECK_CONCLUSIONS)[number];
+
 export interface AnalysisJobQueuePayload {
   analysis_job_id: string;
   organization_id: string;
@@ -116,6 +137,23 @@ export interface AnalysisReportDto {
   model_info: Record<string, unknown>;
   validation_errors: Record<string, unknown>[];
   generated_at: string;
+}
+
+export interface GithubCheckRunDto {
+  id: string;
+  organization_id: string;
+  repository_id: string;
+  pull_request_id: string;
+  analysis_job_id: string;
+  analysis_report_id: string;
+  head_sha: string | null;
+  check_run_id: number | null;
+  status: GitHubCheckStatus;
+  conclusion: GitHubCheckConclusion | null;
+  details_url: string;
+  publish_error: string | null;
+  retry_count: number;
+  published_at: string | null;
 }
 
 export interface PullRequestListItemDto {
