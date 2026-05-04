@@ -1,0 +1,48 @@
+import { afterEach, describe, it } from "node:test";
+import assert from "node:assert/strict";
+import { authorizeReportAccess, fetchReport, requestManualRerun } from "./report-api";
+
+describe("Report API client", () => {
+  const originalFetch = globalThis.fetch;
+  const originalToken = process.env.SHIPGUARD_INTERNAL_API_TOKEN;
+
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+    if (originalToken === undefined) {
+      delete process.env.SHIPGUARD_INTERNAL_API_TOKEN;
+    } else {
+      process.env.SHIPGUARD_INTERNAL_API_TOKEN = originalToken;
+    }
+  });
+
+  it("sends the internal API token for report reads, access checks, and reruns", async () => {
+    process.env.SHIPGUARD_INTERNAL_API_TOKEN = "internal_secret";
+    const calls: Array<{ url: string; init?: RequestInit }> = [];
+    globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      calls.push({ url: String(url), init });
+      return new Response(
+        JSON.stringify({
+          data:
+            String(url).includes("authz/report-access")
+              ? { allowed: true, permission: "read", role_name: "read" }
+              : String(url).includes("analysis-jobs")
+                ? { id: "job_1", status: "queued", head_sha: "abc", retry_count: 0 }
+                : { id: "report_1" }
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    }) as typeof fetch;
+
+    await fetchReport("report_1");
+    await authorizeReportAccess("report_1", "alice");
+    await requestManualRerun("pr_1");
+
+    assert.equal(calls.length, 3);
+    for (const call of calls) {
+      assert.equal(
+        new Headers(call.init?.headers).get("X-ShipGuard-Internal-Token"),
+        "internal_secret"
+      );
+    }
+  });
+});

@@ -178,6 +178,12 @@ export interface ManualAnalysisJobInput {
   mode: string;
 }
 
+export interface ReportAccessContext {
+  report: AnalysisReportRecord;
+  repository: RepositoryRecord;
+  installation: GitHubInstallationRecord;
+}
+
 export interface ShipGuardStore {
   createWebhookEventIfNew(
     event: WebhookEventRecord
@@ -202,5 +208,6 @@ export interface ShipGuardStore {
   getGithubCheckRunByReport(
     reportId: string
   ): Promise<GithubCheckRunRecord | null>;
+  getReportAccessContext(reportId: string): Promise<ReportAccessContext | null>;
   createManualAnalysisJob(input: ManualAnalysisJobInput): Promise<PullRequestSyncResult | null>;
 }

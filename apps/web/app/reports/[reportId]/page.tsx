@@ -1,5 +1,11 @@
 import { notFound, redirect } from "next/navigation";
-import { fetchReport, ReportApiError, requestManualRerun } from "../report-api";
+import { currentSession } from "../../auth/server-session";
+import {
+  authorizeReportAccess,
+  fetchReport,
+  ReportApiError,
+  requestManualRerun
+} from "../report-api";
 import { buildReportViewModel } from "../report-view-model";
 
 interface ReportPageProps {
@@ -17,7 +23,17 @@ export default async function ReportPage({
 }: ReportPageProps) {
   const { reportId } = await params;
   const query = (await searchParams) ?? {};
+  const session = await currentSession();
+  if (!session) {
+    redirect(loginUrl(reportId));
+  }
+
   const report = await loadReportOrThrow(reportId);
+  const access = await loadAccessOrForbidden(reportId, session.login);
+  if (!access) {
+    return renderForbidden();
+  }
+
   const viewModel = buildReportViewModel(report);
 
   return (
@@ -34,6 +50,7 @@ export default async function ReportPage({
             {" · "}
             {viewModel.pullRequestTitle}
           </p>
+          <p className="muted">Signed in as {session.login}</p>
         </div>
         <div className="reportActions">
           <span className={`riskBadge risk-${viewModel.riskLevel}`}>
@@ -48,6 +65,11 @@ export default async function ReportPage({
             />
             <button className="primaryAction" type="submit">
               Rerun analysis
+            </button>
+          </form>
+          <form action="/auth/logout" method="post">
+            <button className="secondaryAction" type="submit">
+              Sign out
             </button>
           </form>
         </div>
@@ -182,6 +204,12 @@ async function rerunAnalysis(formData: FormData): Promise<void> {
 
   const pullRequestId = String(formData.get("pullRequestId") ?? "");
   const reportId = String(formData.get("reportId") ?? "");
+  const session = await currentSession();
+  if (!session) {
+    redirect(loginUrl(reportId));
+  }
+  await fetchReport(reportId);
+  await authorizeReportAccess(reportId, session.login);
   const job = await requestManualRerun(pullRequestId);
   redirect(`/reports/${reportId}?rerun_job=${encodeURIComponent(job.id)}`);
 }
@@ -195,6 +223,49 @@ async function loadReportOrThrow(reportId: string) {
     }
     throw error;
   }
+}
+
+async function loadAccessOrForbidden(
+  reportId: string,
+  githubLogin: string
+): Promise<boolean> {
+  try {
+    await authorizeReportAccess(reportId, githubLogin);
+    return true;
+  } catch (error) {
+    if (error instanceof ReportApiError && error.status === 403) {
+      return false;
+    }
+    if (error instanceof ReportApiError && error.status === 404) {
+      notFound();
+    }
+    throw error;
+  }
+}
+
+function renderForbidden() {
+  return (
+    <main className="shell reportShell">
+      <section className="reportHeader">
+        <div>
+          <p className="eyebrow">Access denied</p>
+          <h1>Report unavailable</h1>
+          <p className="muted">
+            Your GitHub account does not have access to this repository.
+          </p>
+        </div>
+        <form action="/auth/logout" method="post">
+          <button className="secondaryAction" type="submit">
+            Sign out
+          </button>
+        </form>
+      </section>
+    </main>
+  );
+}
+
+function loginUrl(reportId: string): string {
+  return `/auth/github/start?return_to=${encodeURIComponent(`/reports/${reportId}`)}`;
 }
 
 function field(
