@@ -1,0 +1,163 @@
+import { AnalysisJobQueuePayload } from "@shipguard/shared";
+import {
+  AnalysisJobExecutionBundle,
+  PullRequestContextRecord,
+  WorkerAnalysisJobRecord,
+  WorkerInstallationRecord,
+  WorkerPullRequestRecord,
+  WorkerRepositoryRecord,
+  WorkerStore
+} from "../persistence/worker-store.port";
+
+interface QueuedJobOptions {
+  retryCount?: number;
+}
+
+export class InMemoryWorkerStore implements WorkerStore {
+  readonly analysisJobs: WorkerAnalysisJobRecord[] = [];
+  readonly repositories: WorkerRepositoryRecord[] = [];
+  readonly pullRequests: WorkerPullRequestRecord[] = [];
+  readonly installations: WorkerInstallationRecord[] = [];
+  readonly contexts: PullRequestContextRecord[] = [];
+
+  static withQueuedJob(options: QueuedJobOptions = {}): InMemoryWorkerStore {
+    const store = new InMemoryWorkerStore();
+    store.installations.push({
+      id: "inst_42",
+      providerInstallationId: 42
+    });
+    store.repositories.push({
+      id: "repo_1001",
+      organizationId: "org_acme",
+      githubInstallationId: "inst_42",
+      providerRepoId: 1001,
+      owner: "acme",
+      name: "billing-service",
+      fullName: "acme/billing-service"
+    });
+    store.pullRequests.push({
+      id: "pr_7",
+      organizationId: "org_acme",
+      repositoryId: "repo_1001",
+      number: 7,
+      title: "Add monthly billing cycle",
+      state: "open",
+      baseBranch: "main",
+      headBranch: "feature/billing-cycle",
+      baseSha: "base123",
+      headSha: "head456"
+    });
+    store.analysisJobs.push({
+      id: "job_7_head456",
+      organizationId: "org_acme",
+      repositoryId: "repo_1001",
+      pullRequestId: "pr_7",
+      status: "queued",
+      headSha: "head456",
+      retryCount: options.retryCount ?? 0
+    });
+    return store;
+  }
+
+  queuePayload(): AnalysisJobQueuePayload {
+    const analysisJob = this.analysisJobs[0];
+    if (!analysisJob) {
+      throw new Error("No analysis job in test store");
+    }
+    return {
+      analysis_job_id: analysisJob.id,
+      organization_id: analysisJob.organizationId,
+      repository_id: analysisJob.repositoryId,
+      pull_request_id: analysisJob.pullRequestId,
+      head_sha: analysisJob.headSha
+    };
+  }
+
+  async getAnalysisJobExecutionBundle(
+    analysisJobId: string
+  ): Promise<AnalysisJobExecutionBundle | null> {
+    const analysisJob = this.analysisJobs.find((job) => job.id === analysisJobId);
+    if (!analysisJob) {
+      return null;
+    }
+    const repository = this.repositories.find(
+      (candidate) => candidate.id === analysisJob.repositoryId
+    );
+    const pullRequest = this.pullRequests.find(
+      (candidate) => candidate.id === analysisJob.pullRequestId
+    );
+    if (!repository || !pullRequest) {
+      return null;
+    }
+    const installation =
+      this.installations.find(
+        (candidate) => candidate.id === repository.githubInstallationId
+      ) ?? null;
+
+    return {
+      analysisJob: { ...analysisJob },
+      repository,
+      pullRequest,
+      installation
+    };
+  }
+
+  async markAnalysisJobRunning(analysisJobId: string): Promise<void> {
+    const analysisJob = this.mustGetJob(analysisJobId);
+    analysisJob.status = "running";
+    analysisJob.startedAt = new Date();
+  }
+
+  async markAnalysisJobRetrying(
+    analysisJobId: string,
+    errorCode: string,
+    errorMessage: string
+  ): Promise<void> {
+    const analysisJob = this.mustGetJob(analysisJobId);
+    analysisJob.status = "retrying";
+    analysisJob.retryCount += 1;
+    analysisJob.errorCode = errorCode;
+    analysisJob.errorMessage = errorMessage;
+  }
+
+  async markAnalysisJobFailed(
+    analysisJobId: string,
+    errorCode: string,
+    errorMessage: string
+  ): Promise<void> {
+    const analysisJob = this.mustGetJob(analysisJobId);
+    analysisJob.status = "failed";
+    analysisJob.errorCode = errorCode;
+    analysisJob.errorMessage = errorMessage;
+    analysisJob.finishedAt = new Date();
+  }
+
+  async markAnalysisJobSucceeded(
+    analysisJobId: string,
+    contextVersion: string
+  ): Promise<void> {
+    const analysisJob = this.mustGetJob(analysisJobId);
+    analysisJob.status = "succeeded";
+    analysisJob.contextVersion = contextVersion;
+    analysisJob.finishedAt = new Date();
+  }
+
+  async savePullRequestContext(context: PullRequestContextRecord): Promise<void> {
+    const index = this.contexts.findIndex(
+      (candidate) => candidate.analysisJobId === context.analysisJobId
+    );
+    if (index === -1) {
+      this.contexts.push(context);
+      return;
+    }
+    this.contexts[index] = context;
+  }
+
+  private mustGetJob(analysisJobId: string): WorkerAnalysisJobRecord {
+    const analysisJob = this.analysisJobs.find((job) => job.id === analysisJobId);
+    if (!analysisJob) {
+      throw new Error(`Analysis job not found: ${analysisJobId}`);
+    }
+    return analysisJob;
+  }
+}

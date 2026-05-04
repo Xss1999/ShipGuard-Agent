@@ -24,6 +24,8 @@ export default tseslint.config(
       "**/node_modules/**",
       "packages/*/dist/**",
       "**/packages/*/dist/**",
+      "packages/*/src/**/*.js",
+      "**/packages/*/src/**/*.js",
       "scripts/*.cjs"
     ]
   },

@@ -8,6 +8,8 @@ node_modules/
 .env.*.local
 dist/
 **/dist/
+packages/*/src/**/*.d.ts
+packages/*/src/**/*.js
 .next/
 **/.next/
 .test-dist/

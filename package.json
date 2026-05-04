@@ -4,9 +4,10 @@
   "private": true,
   "packageManager": "pnpm@10.33.2",
   "scripts": {
-    "build": "tsc -p packages/shared/tsconfig.json && tsc -p apps/api/tsconfig.build.json && pnpm --filter @shipguard/web build",
+    "build": "tsc -p packages/shared/tsconfig.json && tsc -p apps/api/tsconfig.build.json && tsc -p apps/worker/tsconfig.build.json && pnpm --filter @shipguard/web build",
     "dev:api": "pnpm --filter @shipguard/api dev",
     "dev:web": "pnpm --filter @shipguard/web dev",
+    "dev:worker": "pnpm --filter @shipguard/worker dev",
     "lint": "eslint .",
     "prisma:generate": "prisma generate --schema prisma/schema.prisma",
     "prisma:migrate:deploy": "prisma migrate deploy --schema prisma/schema.prisma",

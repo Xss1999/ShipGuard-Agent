@@ -1,12 +1,13 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { GitHubWebhookService } from "./github-webhook.service";
+import { InMemoryAnalysisQueue } from "../testing/in-memory-analysis-queue";
 import { InMemoryShipGuardStore } from "../testing/in-memory-shipguard-store";
 
 describe("GitHubWebhookService", () => {
   it("stores installation events idempotently and syncs repositories", async () => {
     const store = new InMemoryShipGuardStore();
-    const service = new GitHubWebhookService(store);
+    const service = new GitHubWebhookService(store, new InMemoryAnalysisQueue());
     const payload = {
       action: "created",
       installation: {
@@ -48,7 +49,8 @@ describe("GitHubWebhookService", () => {
 
   it("creates a queued analysis job when a pull_request.opened webhook arrives", async () => {
     const store = new InMemoryShipGuardStore();
-    const service = new GitHubWebhookService(store);
+    const queue = new InMemoryAnalysisQueue();
+    const service = new GitHubWebhookService(store, queue);
 
     await service.handle({
       eventType: "pull_request",
@@ -87,5 +89,93 @@ describe("GitHubWebhookService", () => {
     assert.equal(store.analysisJobs.length, 1);
     assert.equal(store.analysisJobs[0]?.status, "queued");
     assert.equal(store.analysisJobs[0]?.headSha, "head456");
+    assert.equal(queue.jobs.length, 1);
+    assert.equal(queue.jobs[0]?.jobId, store.analysisJobs[0]?.id);
+  });
+
+  it("does not enqueue a duplicate delivery", async () => {
+    const store = new InMemoryShipGuardStore();
+    const queue = new InMemoryAnalysisQueue();
+    const service = new GitHubWebhookService(store, queue);
+    const payload = pullRequestPayload("opened", "head456");
+
+    await service.handle({
+      eventType: "pull_request",
+      deliveryId: "delivery-pr-duplicate",
+      action: "opened",
+      payload
+    });
+    await service.handle({
+      eventType: "pull_request",
+      deliveryId: "delivery-pr-duplicate",
+      action: "opened",
+      payload
+    });
+
+    assert.equal(store.webhookEvents.length, 1);
+    assert.equal(store.analysisJobs.length, 1);
+    assert.equal(queue.jobs.length, 1);
+  });
+
+  it("reuses the same PR/head job and cancels older head jobs", async () => {
+    const store = new InMemoryShipGuardStore();
+    const queue = new InMemoryAnalysisQueue();
+    const service = new GitHubWebhookService(store, queue);
+
+    await service.handle({
+      eventType: "pull_request",
+      deliveryId: "delivery-pr-head-1",
+      action: "opened",
+      payload: pullRequestPayload("opened", "head456")
+    });
+    await service.handle({
+      eventType: "pull_request",
+      deliveryId: "delivery-pr-head-2",
+      action: "synchronize",
+      payload: pullRequestPayload("synchronize", "head456")
+    });
+    await service.handle({
+      eventType: "pull_request",
+      deliveryId: "delivery-pr-head-3",
+      action: "synchronize",
+      payload: pullRequestPayload("synchronize", "head789")
+    });
+
+    assert.equal(store.analysisJobs.length, 2);
+    assert.equal(queue.jobs.length, 2);
+    assert.equal(store.analysisJobs[0]?.status, "cancelled");
+    assert.equal(store.analysisJobs[0]?.supersededByJobId, store.analysisJobs[1]?.id);
+    assert.equal(store.analysisJobs[1]?.status, "queued");
+    assert.equal(store.analysisJobs[1]?.headSha, "head789");
   });
 });
+
+function pullRequestPayload(action: string, headSha: string): unknown {
+  return {
+    action,
+    installation: { id: 42 },
+    repository: {
+      id: 1001,
+      full_name: "acme/billing-service",
+      name: "billing-service",
+      owner: { login: "acme" },
+      default_branch: "main",
+      language: "TypeScript"
+    },
+    pull_request: {
+      id: 2002,
+      number: 7,
+      title: "Add monthly billing cycle",
+      body: "",
+      user: { login: "alice" },
+      state: "open",
+      base: { ref: "main", sha: "base123" },
+      head: { ref: "feature/billing-cycle", sha: headSha },
+      changed_files: 3,
+      additions: 120,
+      deletions: 8,
+      created_at: "2026-05-04T01:00:00Z",
+      updated_at: "2026-05-04T01:01:00Z"
+    }
+  };
+}

@@ -1,0 +1,192 @@
+import { PrismaPg } from "@prisma/adapter-pg";
+import { PrismaClient } from "@prisma/client";
+import {
+  AnalysisJobExecutionBundle,
+  PullRequestContextRecord,
+  WorkerStore
+} from "./worker-store.port";
+
+export class PrismaWorkerStore implements WorkerStore {
+  private readonly prisma: PrismaClient;
+
+  constructor() {
+    const connectionString = process.env.DATABASE_URL;
+    if (!connectionString) {
+      throw new Error("DATABASE_URL is required for PrismaWorkerStore");
+    }
+    this.prisma = new PrismaClient({
+      adapter: new PrismaPg({ connectionString })
+    });
+  }
+
+  async connect(): Promise<void> {
+    await this.prisma.$connect();
+  }
+
+  async disconnect(): Promise<void> {
+    await this.prisma.$disconnect();
+  }
+
+  async getAnalysisJobExecutionBundle(
+    analysisJobId: string
+  ): Promise<AnalysisJobExecutionBundle | null> {
+    const analysisJob = await (this.prisma as any).analysisJob.findUnique({
+      where: { id: analysisJobId }
+    });
+    if (!analysisJob) {
+      return null;
+    }
+
+    const [repository, pullRequest] = await Promise.all([
+      (this.prisma as any).repository.findUnique({
+        where: { id: analysisJob.repositoryId }
+      }),
+      (this.prisma as any).pullRequest.findUnique({
+        where: { id: analysisJob.pullRequestId }
+      })
+    ]);
+    if (!repository || !pullRequest) {
+      return null;
+    }
+
+    const installation = repository.githubInstallationId
+      ? await (this.prisma as any).githubInstallation.findUnique({
+          where: { id: repository.githubInstallationId }
+        })
+      : null;
+
+    return {
+      analysisJob: {
+        id: analysisJob.id,
+        organizationId: analysisJob.organizationId,
+        repositoryId: analysisJob.repositoryId,
+        pullRequestId: analysisJob.pullRequestId,
+        status: analysisJob.status,
+        headSha: analysisJob.headSha,
+        retryCount: analysisJob.retryCount,
+        contextVersion: analysisJob.contextVersion,
+        errorCode: analysisJob.errorCode,
+        errorMessage: analysisJob.errorMessage,
+        startedAt: analysisJob.startedAt,
+        finishedAt: analysisJob.finishedAt
+      },
+      repository: {
+        id: repository.id,
+        organizationId: repository.organizationId,
+        githubInstallationId: repository.githubInstallationId,
+        providerRepoId: Number(repository.providerRepoId),
+        owner: repository.owner,
+        name: repository.name,
+        fullName: repository.fullName
+      },
+      pullRequest: {
+        id: pullRequest.id,
+        organizationId: pullRequest.organizationId,
+        repositoryId: pullRequest.repositoryId,
+        number: pullRequest.number,
+        title: pullRequest.title,
+        description: pullRequest.description,
+        state: pullRequest.state,
+        baseBranch: pullRequest.baseBranch,
+        headBranch: pullRequest.headBranch,
+        baseSha: pullRequest.baseSha,
+        headSha: pullRequest.headSha
+      },
+      installation: installation
+        ? {
+            id: installation.id,
+            providerInstallationId: Number(installation.providerInstallationId)
+          }
+        : null
+    };
+  }
+
+  async markAnalysisJobRunning(analysisJobId: string): Promise<void> {
+    await (this.prisma as any).analysisJob.update({
+      where: { id: analysisJobId },
+      data: {
+        status: "running",
+        startedAt: new Date(),
+        errorCode: null,
+        errorMessage: null
+      }
+    });
+  }
+
+  async markAnalysisJobRetrying(
+    analysisJobId: string,
+    errorCode: string,
+    errorMessage: string
+  ): Promise<void> {
+    await (this.prisma as any).analysisJob.update({
+      where: { id: analysisJobId },
+      data: {
+        status: "retrying",
+        retryCount: { increment: 1 },
+        errorCode,
+        errorMessage
+      }
+    });
+  }
+
+  async markAnalysisJobFailed(
+    analysisJobId: string,
+    errorCode: string,
+    errorMessage: string
+  ): Promise<void> {
+    await (this.prisma as any).analysisJob.update({
+      where: { id: analysisJobId },
+      data: {
+        status: "failed",
+        errorCode,
+        errorMessage,
+        finishedAt: new Date()
+      }
+    });
+  }
+
+  async markAnalysisJobSucceeded(
+    analysisJobId: string,
+    contextVersion: string
+  ): Promise<void> {
+    await (this.prisma as any).analysisJob.update({
+      where: { id: analysisJobId },
+      data: {
+        status: "succeeded",
+        contextVersion,
+        finishedAt: new Date()
+      }
+    });
+  }
+
+  async savePullRequestContext(context: PullRequestContextRecord): Promise<void> {
+    await (this.prisma as any).pullRequestContext.upsert({
+      where: { analysisJobId: context.analysisJobId },
+      create: this.toContextData(context),
+      update: this.toContextData(context)
+    });
+  }
+
+  private toContextData(context: PullRequestContextRecord): Record<string, unknown> {
+    return {
+      id: context.id,
+      organizationId: context.organizationId,
+      repositoryId: context.repositoryId,
+      pullRequestId: context.pullRequestId,
+      analysisJobId: context.analysisJobId,
+      headSha: context.headSha,
+      baseSha: context.baseSha,
+      contextVersion: context.contextVersion,
+      prMetadata: context.prMetadata,
+      changedFiles: context.changedFiles,
+      diffChunks: context.diffChunks,
+      checkRuns: context.checkRuns,
+      commitStatuses: context.commitStatuses,
+      unverifiedAreas: context.unverifiedAreas,
+      fetchErrors: context.fetchErrors,
+      isComplete: context.isComplete,
+      fetchedAt: context.fetchedAt
+    };
+  }
+}
+

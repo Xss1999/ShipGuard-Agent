@@ -26,5 +26,10 @@ Test-NetConnection 192.168.85.128 -Port 56379
 
 ## Evidence
 
-- Pending: record sanitized delivery IDs, job IDs, command results, and issues.
-
+- `Test-NetConnection 192.168.85.128 -Port 22`: `TcpTestSucceeded=True`.
+- `Test-NetConnection 192.168.85.128 -Port 55432`: `TcpTestSucceeded=False`.
+- `Test-NetConnection 192.168.85.128 -Port 56379`: `TcpTestSucceeded=False`.
+- No server resources were created or modified.
+- Real GitHub App webhook validation was not run because isolated ShipGuard
+  PostgreSQL/Redis endpoints were not reachable and no live GitHub App secrets
+  are committed in the repository.
