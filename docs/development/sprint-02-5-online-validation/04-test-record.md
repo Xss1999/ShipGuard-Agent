@@ -108,6 +108,17 @@ smoke-signed-20260504-0454|ping||2026-05-04 04:55:54.464+00
 - Re-probe after updating webhook URL/secret still returned the same permissions
   and no subscribed events, so PR E2E remains blocked on GitHub App permissions
   and event subscriptions.
+- Re-probe after updating permissions/events showed the App registration has the
+  expected PR-related permissions and `pull_request` event, but the existing
+  installation has not approved the new permissions yet:
+  - App permissions:
+    `{"checks":"read","contents":"write","metadata":"read","pull_requests":"read","statuses":"read"}`
+  - App events: `pull_request`
+  - Installation permissions:
+    `{"contents":"write","metadata":"read"}`
+  - `GET /repos/Xss1999/ShipGuard-Agent/pulls` with the installation token
+    returned `403 Resource not accessible by integration`; accepted permissions
+    header: `pull_requests=read`.
 
 ## Blockers
 
@@ -117,8 +128,8 @@ smoke-signed-20260504-0454|ping||2026-05-04 04:55:54.464+00
   credentials in this environment; server-side `curl` against the same public
   URL succeeded.
 - Real GitHub App PR E2E remains blocked until the GitHub App webhook URL,
-  webhook events, and repository permissions are updated in GitHub settings and
-  a test repository PR event is triggered.
+  webhook events, and repository permissions are approved for the existing
+  installation, then a test repository PR event is triggered.
 
 ## Build/Deploy Issues Resolved
 
