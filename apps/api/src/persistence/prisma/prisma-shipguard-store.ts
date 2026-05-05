@@ -8,6 +8,9 @@ import {
   InstallationSyncInput,
   ManualAnalysisJobInput,
   ReportAccessContext,
+  ReportFeedbackDto,
+  ReportFeedbackRating,
+  ReportFeedbackSummaryDto,
   PullRequestSyncResult,
   PullRequestSyncInput,
   RepositoryRecord,
@@ -341,6 +344,65 @@ export class PrismaShipGuardStore implements ShipGuardStore {
       headSha: pullRequest.headSha,
       retryCount: 0
     });
+  }
+
+  async createReportFeedback(input: {
+    reportId: string;
+    githubLogin: string;
+    rating: ReportFeedbackRating;
+    comment?: string | null;
+    labels?: string[];
+  }): Promise<ReportFeedbackDto | null> {
+    const report = await (this.prisma as any).analysisReport.findUnique({
+      where: { id: input.reportId }
+    });
+    if (!report) return null;
+
+    const id = stableId("feedback", `${input.reportId}_${input.githubLogin}_${Date.now()}`);
+    const rating = input.rating;
+    const labels = input.labels ?? [];
+
+    await (this.prisma as any).reportFeedback.create({
+      data: {
+        id,
+        organizationId: report.organizationId,
+        repositoryId: report.repositoryId,
+        pullRequestId: report.pullRequestId,
+        analysisReportId: input.reportId,
+        githubLogin: input.githubLogin,
+        rating,
+        comment: input.comment ?? null,
+        labels
+      }
+    });
+
+    return {
+      id,
+      report_id: input.reportId,
+      github_login: input.githubLogin,
+      rating,
+      comment: input.comment ?? null,
+      labels,
+      created_at: new Date().toISOString()
+    };
+  }
+
+  async getReportFeedbackSummary(reportId: string): Promise<ReportFeedbackSummaryDto> {
+    const feedbacks = await (this.prisma as any).reportFeedback.findMany({
+      where: { analysisReportId: reportId }
+    });
+
+    const ratings = { accurate: 0, partially_useful: 0, incorrect: 0 };
+    for (const fb of feedbacks) {
+      if (fb.rating === "accurate") ratings.accurate++;
+      else if (fb.rating === "partially_useful") ratings.partially_useful++;
+      else if (fb.rating === "incorrect") ratings.incorrect++;
+    }
+
+    return {
+      total: feedbacks.length,
+      ratings
+    };
   }
 
   private async upsertRepository(repository: RepositoryRecord): Promise<void> {
