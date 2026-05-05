@@ -52,8 +52,10 @@ describe("AnalysisJobProcessor", () => {
     assert.equal(store.reports[0]?.analysisJobId, store.analysisJobs[0]?.id);
     assert.equal(store.reports[0]?.organizationId, store.analysisJobs[0]?.organizationId);
     assert.equal(store.pullRequests[0]?.latestReportId, store.reports[0]?.id);
-    assert.equal(store.analysisJobs[0]?.promptVersions?.summary, "summary_v1");
+    assert.equal(store.analysisJobs[0]?.promptVersions?.summary, "summary_v2");
     assert.equal(store.analysisJobs[0]?.modelInfo?.model, "deterministic");
+    assert.equal(store.changeGraphs.length, 1);
+    assert.equal(store.changeGraphs[0]?.analysisJobId, store.analysisJobs[0]?.id);
     assert.equal(store.githubCheckRuns.length, 1);
     assert.equal(store.githubCheckRuns[0]?.analysisReportId, store.reports[0]?.id);
     assert.equal(store.githubCheckRuns[0]?.checkRunId, 1234);

@@ -15,3 +15,6 @@ plan, API notes, test evidence, and online validation notes together.
   web page, and manual rerun refresh loop.
 - `sprint-04-5-report-auth-access-control/`: GitHub OAuth, report access
   control, internal API token protection, and repo membership checks.
+- `sprint-05-changegraph-lite-test-impact/`: ChangeGraph Lite engine, file
+  classification, dependency extraction, test mapping, high-risk path matching,
+  recommendation guardrail, enriched evidence pack, and enhanced report UI.

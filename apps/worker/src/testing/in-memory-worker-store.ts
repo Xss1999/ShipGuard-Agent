@@ -2,6 +2,7 @@ import { AnalysisJobQueuePayload } from "@shipguard/shared";
 import {
   AnalysisReportRecord,
   AnalysisJobExecutionBundle,
+  ChangeGraphRecord,
   GithubCheckRunRecord,
   PullRequestContextRecord,
   WorkerAnalysisJobRecord,
@@ -21,6 +22,7 @@ export class InMemoryWorkerStore implements WorkerStore {
   readonly pullRequests: WorkerPullRequestRecord[] = [];
   readonly installations: WorkerInstallationRecord[] = [];
   readonly contexts: PullRequestContextRecord[] = [];
+  readonly changeGraphs: ChangeGraphRecord[] = [];
   readonly reports: AnalysisReportRecord[] = [];
   readonly githubCheckRuns: GithubCheckRunRecord[] = [];
 
@@ -160,6 +162,17 @@ export class InMemoryWorkerStore implements WorkerStore {
       return;
     }
     this.contexts[index] = context;
+  }
+
+  async saveChangeGraph(graph: ChangeGraphRecord): Promise<void> {
+    const index = this.changeGraphs.findIndex(
+      (candidate) => candidate.analysisJobId === graph.analysisJobId
+    );
+    if (index === -1) {
+      this.changeGraphs.push(graph);
+      return;
+    }
+    this.changeGraphs[index] = graph;
   }
 
   async saveAnalysisReport(report: AnalysisReportRecord): Promise<void> {

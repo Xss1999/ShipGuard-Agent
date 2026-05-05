@@ -373,7 +373,19 @@ MVP 使用 PostgreSQL 存储：
 - 索引更新时间；
 - 索引失败率。
 
-## 14. 后续扩展
+## 14. 实现记录 (Sprint 5)
+
+Sprint 5 实现了 ChangeGraph Lite v1：
+
+- **File classification**: 基于 path/status/extension，10 种类别（source/test/docs/config/migration/dependency/ci/deploy/asset/unknown）。
+- **Dependency scan**: 只基于 GitHub patch/diff，不 clone repo；支持 TS/JS import/require/dynamic import()、Python import/from、YAML workflow uses:。
+- **Test matching**: 支持 *.test.*、*.spec.*、`__tests__`、test/、tests/，按 basename / 同目录生成 candidate mappings。
+- **High-risk path matcher**: 4 条内置规则（migrations/db、auth/security、ci/deploy、dependency/config），固定在代码中。
+- **Recommendation guardrail**: 高风险路径变更 + 无测试变更 + 无 CI success → blocker 降级为 merge_with_caution；从不自动升级。
+- **存储**: `pull_request_change_graphs` 表，JSON 列存储所有信号。
+- **UI**: Report Detail 新增 ChangeGraph Lite 区域；GitHub Check 新增简洁 ChangeGraph 信号。
+
+## 15. 后续扩展
 
 - 函数级调用图；
 - API schema 变更检测；

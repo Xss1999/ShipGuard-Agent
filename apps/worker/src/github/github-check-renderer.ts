@@ -70,11 +70,58 @@ export function renderGithubCheckOutput(
       return `- ${type}: ${filePath}`;
     });
 
+  const changeGraph = report.evidencePack.change_graph;
+  const changeGraphLines: string[] = [];
+  if (changeGraph && typeof changeGraph === "object") {
+    const cg = changeGraph as unknown as Record<string, unknown>;
+    const riskSignals = asArray(cg.risk_signals);
+    const highRiskPaths = asArray(cg.high_risk_paths);
+    const testSignals = asArray(cg.test_signals);
+
+    if (highRiskPaths.length > 0) {
+      changeGraphLines.push("### High-Risk Paths");
+      for (const match of highRiskPaths.slice(0, 5)) {
+        changeGraphLines.push(
+          `- \`${stringValue(match.file_path, "unknown")}\`: ${stringValue(match.category, "high-risk")}`
+        );
+      }
+      changeGraphLines.push("");
+    }
+
+    if (riskSignals.length > 0) {
+      changeGraphLines.push("### Risk Signals");
+      const signalCounts = new Map<string, number>();
+      for (const signal of riskSignals) {
+        const s = stringValue(signal.signal, "");
+        signalCounts.set(s, (signalCounts.get(s) ?? 0) + 1);
+      }
+      for (const [signal, count] of signalCounts) {
+        changeGraphLines.push(`- ${signal}: ${count} file(s)`);
+      }
+      changeGraphLines.push("");
+    }
+
+    const sourceWithoutTest = asArray(testSignals).filter(
+      (s) => stringValue(s.signal, "") === "source_without_test"
+    );
+    if (sourceWithoutTest.length > 0) {
+      changeGraphLines.push("### Source Without Tests");
+      for (const s of sourceWithoutTest.slice(0, 3)) {
+        changeGraphLines.push(`- \`${stringValue(s.source_file, "unknown")}\``);
+      }
+      if (sourceWithoutTest.length > 3) {
+        changeGraphLines.push(`- ... and ${sourceWithoutTest.length - 3} more`);
+      }
+      changeGraphLines.push("");
+    }
+  }
+
   const text = truncateMarkdown(
     [
       "## Findings",
       findings.length > 0 ? findings.join("\n") : "No findings reported.",
       "",
+      ...changeGraphLines,
       "## Missing Tests",
       missingTests.length > 0
         ? missingTests.join("\n")
@@ -108,4 +155,10 @@ function truncateMarkdown(value: string): string {
 
 function stringValue(value: unknown, fallback: string): string {
   return typeof value === "string" && value.trim() !== "" ? value : fallback;
+}
+
+function asArray(value: unknown): Record<string, unknown>[] {
+  return Array.isArray(value)
+    ? (value as Record<string, unknown>[])
+    : [];
 }

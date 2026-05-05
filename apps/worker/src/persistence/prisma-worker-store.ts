@@ -3,6 +3,7 @@ import { PrismaClient } from "@prisma/client";
 import {
   AnalysisReportRecord,
   AnalysisJobExecutionBundle,
+  ChangeGraphRecord,
   GithubCheckRunRecord,
   PullRequestContextRecord,
   WorkerStore
@@ -177,6 +178,14 @@ export class PrismaWorkerStore implements WorkerStore {
     });
   }
 
+  async saveChangeGraph(graph: ChangeGraphRecord): Promise<void> {
+    await (this.prisma as any).pullRequestChangeGraph.upsert({
+      where: { analysisJobId: graph.analysisJobId },
+      create: this.toChangeGraphData(graph),
+      update: this.toChangeGraphData(graph)
+    });
+  }
+
   async saveAnalysisReport(report: AnalysisReportRecord): Promise<void> {
     await (this.prisma as any).$transaction(async (tx: any) => {
       await tx.analysisReport.upsert({
@@ -212,6 +221,27 @@ export class PrismaWorkerStore implements WorkerStore {
       create: this.toGithubCheckRunData(record),
       update: this.toGithubCheckRunData(record)
     });
+  }
+
+  private toChangeGraphData(graph: ChangeGraphRecord): Record<string, unknown> {
+    return {
+      id: graph.id,
+      organizationId: graph.organizationId,
+      repositoryId: graph.repositoryId,
+      pullRequestId: graph.pullRequestId,
+      analysisJobId: graph.analysisJobId,
+      headSha: graph.headSha,
+      graphVersion: graph.graphVersion,
+      fileClassifications: graph.fileClassifications,
+      dependencyEdges: graph.dependencyEdges,
+      testMappings: graph.testMappings,
+      highRiskPaths: graph.highRiskPaths,
+      verifiedChecks: graph.verifiedChecks,
+      unverifiedAreas: graph.unverifiedAreas,
+      riskSignals: graph.riskSignals,
+      testSignals: graph.testSignals,
+      generatedAt: graph.generatedAt
+    };
   }
 
   private toContextData(context: PullRequestContextRecord): Record<string, unknown> {

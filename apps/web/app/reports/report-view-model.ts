@@ -2,6 +2,18 @@ import type { AnalysisReportDto } from "@shipguard/shared";
 
 type UnknownRecord = Record<string, unknown>;
 
+export interface ChangeGraphViewModel {
+  fileClassifications: UnknownRecord[];
+  dependencyEdges: UnknownRecord[];
+  testMappings: UnknownRecord[];
+  highRiskPaths: UnknownRecord[];
+  verifiedChecks: UnknownRecord[];
+  unverifiedAreas: UnknownRecord[];
+  riskSignals: UnknownRecord[];
+  testSignals: UnknownRecord[];
+  generatedAt: string;
+}
+
 export interface ReportViewModel {
   reportId: string;
   analysisJobId: string;
@@ -21,6 +33,7 @@ export interface ReportViewModel {
   commitStatuses: UnknownRecord[];
   unverifiedAreas: UnknownRecord[];
   fetchErrors: UnknownRecord[];
+  changeGraph: ChangeGraphViewModel | null;
   modelLabel: string;
   promptLabel: string;
   generatedAt: string;
@@ -55,6 +68,7 @@ export function buildReportViewModel(
     commitStatuses: recordArray(ci.commit_statuses),
     unverifiedAreas: recordArray(evidencePack.unverified_areas),
     fetchErrors: recordArray(evidencePack.fetch_errors),
+    changeGraph: extractChangeGraph(evidencePack),
     modelLabel: modelLabel(modelInfo),
     promptLabel: Object.keys(report.prompt_versions).join(", ") || "n/a",
     generatedAt: report.generated_at
@@ -94,4 +108,23 @@ function stringValue(value: unknown, fallback: string): string {
 
 function numberValue(value: unknown): number | null {
   return typeof value === "number" && Number.isFinite(value) ? value : null;
+}
+
+function extractChangeGraph(
+  evidencePack: UnknownRecord
+): ChangeGraphViewModel | null {
+  const cg = asRecord(evidencePack.change_graph);
+  if (!cg || Object.keys(cg).length === 0) return null;
+
+  return {
+    fileClassifications: recordArray(cg.file_classifications),
+    dependencyEdges: recordArray(cg.dependency_edges),
+    testMappings: recordArray(cg.test_mappings),
+    highRiskPaths: recordArray(cg.high_risk_paths),
+    verifiedChecks: recordArray(cg.verified_checks),
+    unverifiedAreas: recordArray(cg.unverified_areas),
+    riskSignals: recordArray(cg.risk_signals),
+    testSignals: recordArray(cg.test_signals),
+    generatedAt: stringValue(cg.generated_at, "")
+  };
 }
