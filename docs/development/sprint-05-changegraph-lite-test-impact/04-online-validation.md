@@ -1,66 +1,110 @@
 # Sprint 5 Online Validation
 
-## Status: Pending server access
+## Status: Passed
 
-SSH access to `YOUR_SERVER_IP` not configured for this session.
+Validation date: 2026-05-05
 
-## Planned Steps
+Server: `YOUR_SERVER_IP`
 
-### 1. Read-only check
+Scope: only `shipguard_*` containers, network, volumes, database, and `/opt/shipguard/*` files were inspected or modified.
 
-```bash
-ssh root@YOUR_SERVER_IP "docker ps --filter name=shipguard_"
-ssh root@YOUR_SERVER_IP "docker exec shipguard_postgres psql -U shipguard_app -d shipguard_agent -c '\dt'"
-```
+## Read-only Inventory
 
-### 2. Deploy migration
+Initial `shipguard_*` resource check showed:
 
-```bash
-scp prisma/migrations/20260505000000_sprint5_change_graphs/migration.sql root@YOUR_SERVER_IP:/tmp/
-ssh root@YOUR_SERVER_IP "docker exec -i shipguard_postgres psql -U shipguard_app -d shipguard_agent < /tmp/sprint5_changegraphs.sql"
-```
+- Running: `shipguard_api`, `shipguard_worker`, `shipguard_web`, `shipguard_cloudflared`, `shipguard_cloudflared_web`
+- Existing but stopped: `shipguard_postgres`, `shipguard_redis`
+- Network: `shipguard_net`
+- Volumes: `shipguard_postgres_data`, `shipguard_redis_data`
+- Ports in use by ShipGuard: `3001`, `3002`; middleware ports `55432` and `56379` were freed because the middleware containers were stopped
 
-### 3. Rebuild and restart services
+No non-ShipGuard containers, networks, volumes, databases, or system services were changed.
 
-```bash
-# From project root
-docker compose -f deploy/online/docker-compose.online.yml build shipguard_api shipguard_worker shipguard_web
-docker compose -f deploy/online/docker-compose.online.yml up -d shipguard_api shipguard_worker shipguard_web
-```
+## Deployment Record
 
-### 4. Trigger test analysis
+Deployed source from local `dev` commit:
 
-Create or update a PR on the test GitHub App repo that touches:
-- One source file
-- One docs file
-- One high-risk file (e.g., `.github/workflows/*` or `prisma/schema.prisma`)
-- Optionally one matching test file
+- `d993dd0 feat: add changegraph lite test impact`
 
-### 5. Acceptance criteria
+Deployment steps:
 
-- [ ] New analysis job reaches `succeeded`
-- [ ] `pull_request_change_graphs` has one row for the job
-- [ ] Latest report includes `evidence_pack.change_graph`
-- [ ] Report Detail shows ChangeGraph Lite section
-- [ ] GitHub Check remains published with valid conclusion
-- [ ] No duplicate graph/report for same job
-- [ ] No non-ShipGuard resource touched
+1. Uploaded a Git archive of the current source to `/opt/shipguard/app`.
+2. Built `shipguard_app:sprint5-changegraph` from the existing `shipguard_app:online` image plus locally verified build artifacts.
+3. Regenerated Prisma Client inside the image with `pnpm prisma:generate`.
+4. Tagged the image as `shipguard_app:online`.
+5. Started only `shipguard_postgres` and `shipguard_redis` via the ShipGuard compose file.
+6. Ran `pnpm prisma:migrate:deploy` against `shipguard_agent`.
+7. Recreated only `shipguard_api`, `shipguard_worker`, and `shipguard_web`.
 
-### 6. Verification queries
+Migration result:
 
-```sql
-SELECT id, analysis_job_id, graph_version, file_classifications, high_risk_paths
-FROM pull_request_change_graphs
-ORDER BY generated_at DESC LIMIT 5;
+- Applied migration: `20260505000000_sprint5_change_graphs`
+- Second deploy check: no pending migrations
 
-SELECT evidence_pack->'change_graph'->>'version' AS cg_version
-FROM analysis_reports
-WHERE evidence_pack->'change_graph' IS NOT NULL
-ORDER BY generated_at DESC LIMIT 5;
-```
+## Validation Run
 
-## Known Risks
+Target PR:
 
-- Migration must run before new worker code is deployed (otherwise the worker will fail trying to write to a non-existent table).
-- If existing analysis reports don't have `change_graph`, the UI handles the missing field gracefully.
-- Prompt version change from v1 to v2 may produce different LLM outputs; monitor quality.
+- Repository: `Xss1999/ShipGuard-Agent`
+- PR: `#1`
+- PR id: `pr_repo_1227855897_1`
+
+Final manual rerun:
+
+- Job id: `job_pr_repo_1227855897_1_0b7c0b675a6e1267bc8d1787d68aa59eca78c9e0_manual_17667634_3f95_404d_93de_74ecaee0172c`
+- Final status: `succeeded`
+- `context_version`: `pr_context_v1`
+- `error_code`: empty
+- `error_message`: empty
+
+ChangeGraph result:
+
+- Table: `pull_request_change_graphs`
+- `graph_version`: `changegraph_lite_v1`
+- File classifications: `2`
+- High-risk paths: `0`
+- Risk signals: `0`
+
+Report result:
+
+- Report id: `report_161ebbee3a8efebd5a6a9afc`
+- `evidence_pack.change_graph.version`: `changegraph_lite_v1`
+- `pull_requests.latest_report_id` points to this report
+- Internal report API returned `changegraph_lite_v1`
+
+GitHub Check result:
+
+- `github_check_runs.status`: `completed`
+- `github_check_runs.conclusion`: `success`
+- `check_run_id`: present
+- `publish_error`: empty
+
+Web smoke:
+
+- Unauthenticated local web request to `/reports/report_161ebbee3a8efebd5a6a9afc` returned `307`
+- Redirect target: `/auth/github/start?return_to=/reports/report_161ebbee3a8efebd5a6a9afc`
+- This confirms Sprint 4.5 report auth gating remained active after Sprint 5 deploy.
+
+## Issue Found And Fixed During Validation
+
+First online rerun after migration failed with:
+
+- `error_code`: `llm_analysis_error`
+- Error summary: `Cannot read properties of undefined (reading 'upsert')`
+
+Root cause:
+
+- The hotfix image copied the new Prisma schema and worker code, but initially did not regenerate Prisma Client. The deployed worker therefore used a client generated before `pull_request_change_graphs` existed.
+
+Fix:
+
+- Updated the deployment image build to run `pnpm prisma:generate` after copying the new Prisma schema.
+- Rebuilt and retagged only `shipguard_app:*`.
+- Recreated only `shipguard_api`, `shipguard_worker`, and `shipguard_web`.
+- Re-ran validation successfully.
+
+## Notes
+
+- The existing online PR `#1` changed two low-risk files, so the online run did not exercise high-risk guardrail escalation.
+- High-risk path matching and the `safe_to_merge -> merge_with_caution` guardrail are covered by the local unit test suite.
+- No secrets, access tokens, webhook secrets, private keys, or internal API tokens were written to this document.
