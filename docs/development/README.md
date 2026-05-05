@@ -18,3 +18,6 @@ plan, API notes, test evidence, and online validation notes together.
 - `sprint-05-changegraph-lite-test-impact/`: ChangeGraph Lite engine, file
   classification, dependency extraction, test mapping, high-risk path matching,
   recommendation guardrail, enriched evidence pack, and enhanced report UI.
+- `sprint-06-security-feedback-evaluation/`: Prompt injection detection,
+  secret redaction, report feedback API and UI, benchmark v0 evaluation
+  harness, and prompt v3 with injection-aware language.

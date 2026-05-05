@@ -184,6 +184,46 @@ export interface EvidencePackDto {
   unverified_areas: Record<string, unknown>[];
   fetch_errors: Record<string, unknown>[];
   change_graph?: ChangeGraphLiteDto;
+  security?: SecuritySignalsDto;
+}
+
+export interface PromptInjectionSignalDto {
+  detected: boolean;
+  location: string;
+  phrase: string;
+  severity: "low" | "medium" | "high";
+}
+
+export interface SecuritySignalsDto {
+  prompt_injection_signals: PromptInjectionSignalDto[];
+  redaction_applied: boolean;
+}
+
+export type ReportFeedbackRating = "accurate" | "partially_useful" | "incorrect";
+
+export interface ReportFeedbackDto {
+  id: string;
+  report_id: string;
+  github_login: string;
+  rating: ReportFeedbackRating;
+  comment: string | null;
+  labels: string[];
+  created_at: string;
+}
+
+export interface ReportFeedbackSummaryDto {
+  total: number;
+  ratings: {
+    accurate: number;
+    partially_useful: number;
+    incorrect: number;
+  };
+}
+
+export interface CreateReportFeedbackInput {
+  rating: ReportFeedbackRating;
+  comment?: string;
+  labels?: string[];
 }
 
 export interface AnalysisFindingDto {

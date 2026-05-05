@@ -13,7 +13,9 @@ import {
   AnalysisJobRecord,
   GithubCheckRunRecord,
   ManualAnalysisJobInput,
-  ReportAccessContext
+  ReportAccessContext,
+  ReportFeedbackDto,
+  ReportFeedbackSummaryDto
 } from "../persistence/shipguard-store.port";
 import { joinStableId } from "../ids";
 import { randomUUID } from "node:crypto";
@@ -238,6 +240,42 @@ export class InMemoryShipGuardStore implements ShipGuardStore {
     };
 
     return this.upsertAnalysisJob(analysisJob);
+  }
+
+  readonly feedback: ReportFeedbackDto[] = [];
+
+  async createReportFeedback(input: {
+    reportId: string;
+    githubLogin: string;
+    rating: string;
+    comment?: string | null;
+    labels?: string[];
+  }): Promise<ReportFeedbackDto | null> {
+    const report = this.reports.find((r) => r.id === input.reportId);
+    if (!report) return null;
+
+    const fb: ReportFeedbackDto = {
+      id: `feedback_${Date.now()}`,
+      report_id: input.reportId,
+      github_login: input.githubLogin,
+      rating: input.rating as ReportFeedbackDto["rating"],
+      comment: input.comment ?? null,
+      labels: input.labels ?? [],
+      created_at: new Date().toISOString()
+    };
+    this.feedback.push(fb);
+    return fb;
+  }
+
+  async getReportFeedbackSummary(reportId: string): Promise<ReportFeedbackSummaryDto> {
+    const feedbacks = this.feedback.filter((f) => f.report_id === reportId);
+    const ratings = { accurate: 0, partially_useful: 0, incorrect: 0 };
+    for (const fb of feedbacks) {
+      if (fb.rating === "accurate") ratings.accurate++;
+      else if (fb.rating === "partially_useful") ratings.partially_useful++;
+      else if (fb.rating === "incorrect") ratings.incorrect++;
+    }
+    return { total: feedbacks.length, ratings };
   }
 
   private upsert<T extends { id: string }>(collection: T[], record: T): void {

@@ -1,4 +1,9 @@
-import type { AnalysisJobDetailDto, AnalysisReportDto } from "@shipguard/shared";
+import type {
+  AnalysisJobDetailDto,
+  AnalysisReportDto,
+  ReportFeedbackDto,
+  ReportFeedbackSummaryDto
+} from "@shipguard/shared";
 
 interface ApiResponse<T> {
   data: T;
@@ -71,6 +76,38 @@ export async function requestManualRerun(
     }
   );
   return readApiResponse<AnalysisJobDetailDto>(response);
+}
+
+export async function submitFeedback(
+  reportId: string,
+  githubLogin: string,
+  rating: string,
+  comment?: string,
+  labels?: string[]
+): Promise<ReportFeedbackDto> {
+  const response = await fetch(
+    `${apiBaseUrl()}/api/v1/reports/${reportId}/feedback`,
+    {
+      method: "POST",
+      headers: {
+        ...internalHeaders(),
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({ rating, comment, labels, github_login: githubLogin }),
+      cache: "no-store"
+    }
+  );
+  return readApiResponse<ReportFeedbackDto>(response);
+}
+
+export async function fetchFeedbackSummary(
+  reportId: string
+): Promise<ReportFeedbackSummaryDto> {
+  const response = await fetch(
+    `${apiBaseUrl()}/api/v1/reports/${reportId}/feedback-summary`,
+    internalRequestInit()
+  );
+  return readApiResponse<ReportFeedbackSummaryDto>(response);
 }
 
 async function readApiResponse<T>(response: Response): Promise<T> {

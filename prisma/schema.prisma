@@ -23,6 +23,7 @@ model Organization {
   reports       AnalysisReport[]
   checkRuns     GithubCheckRun[]
   changeGraphs  PullRequestChangeGraph[]
+  feedback      ReportFeedback[]
   auditLogs     AuditLog[]
 
   @@map("organizations")
@@ -86,6 +87,7 @@ model Repository {
   reports            AnalysisReport[]
   checkRuns          GithubCheckRun[]
   changeGraphs       PullRequestChangeGraph[]
+  feedback           ReportFeedback[]
 
   @@unique([provider, providerRepoId])
   @@index([organizationId])
@@ -124,6 +126,7 @@ model PullRequest {
   reports      AnalysisReport[]
   checkRuns    GithubCheckRun[]
   changeGraphs PullRequestChangeGraph[]
+  feedback     ReportFeedback[]
 
   @@unique([repositoryId, number])
   @@index([repositoryId])
@@ -243,6 +246,7 @@ model AnalysisReport {
   pullRequest  PullRequest  @relation(fields: [pullRequestId], references: [id])
   analysisJob  AnalysisJob  @relation(fields: [analysisJobId], references: [id])
   checkRun     GithubCheckRun?
+  feedback     ReportFeedback[]
 
   @@index([organizationId])
   @@index([repositoryId, headSha])
@@ -310,6 +314,28 @@ model PullRequestChangeGraph {
   @@index([repositoryId, headSha])
   @@index([pullRequestId, headSha])
   @@map("pull_request_change_graphs")
+}
+
+model ReportFeedback {
+  id               String   @id
+  organizationId   String   @map("organization_id")
+  repositoryId     String   @map("repository_id")
+  pullRequestId    String   @map("pull_request_id")
+  analysisReportId String   @map("analysis_report_id")
+  githubLogin      String   @map("github_login")
+  rating           String
+  comment          String?
+  labels           Json     @default("[]")
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization    @relation(fields: [organizationId], references: [id])
+  repository   Repository      @relation(fields: [repositoryId], references: [id])
+  pullRequest  PullRequest     @relation(fields: [pullRequestId], references: [id])
+  report       AnalysisReport  @relation(fields: [analysisReportId], references: [id])
+
+  @@index([organizationId])
+  @@index([analysisReportId])
+  @@map("report_feedback")
 }
 
 model AuditLog {
