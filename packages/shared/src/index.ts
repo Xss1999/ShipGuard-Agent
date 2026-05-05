@@ -25,6 +25,10 @@ export const EVIDENCE_PACK_VERSION = "evidence_pack_v1" as const;
 
 export type EvidencePackVersion = typeof EVIDENCE_PACK_VERSION;
 
+export const CHANGEGRAPH_LITE_VERSION = "changegraph_lite_v1" as const;
+
+export type ChangeGraphLiteVersion = typeof CHANGEGRAPH_LITE_VERSION;
+
 export const RISK_LEVELS = ["low", "medium", "high", "critical"] as const;
 
 export type RiskLevel = (typeof RISK_LEVELS)[number];
@@ -58,6 +62,83 @@ export const GITHUB_CHECK_CONCLUSIONS = [
 ] as const;
 
 export type GitHubCheckConclusion = (typeof GITHUB_CHECK_CONCLUSIONS)[number];
+
+export type FileCategory =
+  | "source"
+  | "test"
+  | "docs"
+  | "config"
+  | "migration"
+  | "dependency"
+  | "ci"
+  | "deploy"
+  | "asset"
+  | "unknown";
+
+export interface FileClassificationDto {
+  file_path: string;
+  status: string;
+  category: FileCategory;
+}
+
+export interface DependencyEdgeDto {
+  source_file: string;
+  target_file: string;
+  dependency_type: string;
+}
+
+export interface TestMappingDto {
+  source_file: string;
+  test_file: string;
+  mapping_type: "basename_match" | "directory_match" | "import_based";
+}
+
+export interface HighRiskPathMatchDto {
+  rule_id: string;
+  category: string;
+  risk_level: RiskLevel;
+  file_path: string;
+  reason: string;
+}
+
+export interface VerifiedCheckDto {
+  name: string;
+  conclusion: string;
+  source: "check_run" | "commit_status";
+}
+
+export interface UnverifiedAreaDto {
+  type: string;
+  file_path: string;
+  reason: string;
+}
+
+export interface RiskSignalDto {
+  signal: string;
+  category: string;
+  file_path: string;
+  reason: string;
+}
+
+export interface TestSignalDto {
+  signal: string;
+  source_file: string;
+  test_file: string | null;
+  reason: string;
+}
+
+export interface ChangeGraphLiteDto {
+  version: ChangeGraphLiteVersion;
+  file_classifications: FileClassificationDto[];
+  dependency_edges: DependencyEdgeDto[];
+  test_mappings: TestMappingDto[];
+  high_risk_paths: HighRiskPathMatchDto[];
+  verified_checks: VerifiedCheckDto[];
+  unverified_areas: UnverifiedAreaDto[];
+  risk_signals: RiskSignalDto[];
+  test_signals: TestSignalDto[];
+  generated_at: string;
+}
 
 export interface AnalysisJobQueuePayload {
   analysis_job_id: string;
@@ -102,6 +183,7 @@ export interface EvidencePackDto {
   };
   unverified_areas: Record<string, unknown>[];
   fetch_errors: Record<string, unknown>[];
+  change_graph?: ChangeGraphLiteDto;
 }
 
 export interface AnalysisFindingDto {

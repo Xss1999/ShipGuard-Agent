@@ -1,6 +1,7 @@
 import {
   AnalysisJobQueuePayload,
-  PULL_REQUEST_CONTEXT_VERSION
+  PULL_REQUEST_CONTEXT_VERSION,
+  CHANGEGRAPH_LITE_VERSION
 } from "@shipguard/shared";
 import { createHash } from "node:crypto";
 import {
@@ -27,6 +28,11 @@ import {
   checkConclusionForRecommendation,
   renderGithubCheckOutput
 } from "../github/github-check-renderer";
+import {
+  buildChangeGraphLite,
+  applyRecommendationGuardrail,
+  shouldApplyGuardrail
+} from "./changegraph-lite";
 
 export const MAX_ANALYSIS_JOB_ATTEMPTS = 3;
 
@@ -90,10 +96,40 @@ export class AnalysisJobProcessor {
       };
       await this.store.savePullRequestContext(contextRecord);
 
-      const analysisReport = await this.analysisEngine.analyze(
+      const changeGraph = buildChangeGraphLite(contextRecord);
+      await this.store.saveChangeGraph({
+        id: changeGraphId(bundle.analysisJob.id),
+        organizationId: bundle.analysisJob.organizationId,
+        repositoryId: bundle.analysisJob.repositoryId,
+        pullRequestId: bundle.analysisJob.pullRequestId,
+        analysisJobId: bundle.analysisJob.id,
+        headSha: bundle.analysisJob.headSha,
+        graphVersion: CHANGEGRAPH_LITE_VERSION,
+        fileClassifications: changeGraph.file_classifications as unknown as Record<string, unknown>[],
+        dependencyEdges: changeGraph.dependency_edges as unknown as Record<string, unknown>[],
+        testMappings: changeGraph.test_mappings as unknown as Record<string, unknown>[],
+        highRiskPaths: changeGraph.high_risk_paths as unknown as Record<string, unknown>[],
+        verifiedChecks: changeGraph.verified_checks as unknown as Record<string, unknown>[],
+        unverifiedAreas: changeGraph.unverified_areas as unknown as Record<string, unknown>[],
+        riskSignals: changeGraph.risk_signals as unknown as Record<string, unknown>[],
+        testSignals: changeGraph.test_signals as unknown as Record<string, unknown>[],
+        generatedAt: new Date()
+      });
+
+      let analysisReport = await this.analysisEngine.analyze(
         bundle,
-        contextRecord
+        contextRecord,
+        changeGraph
       );
+
+      if (shouldApplyGuardrail(changeGraph, changeGraph.verified_checks)) {
+        analysisReport = {
+          ...analysisReport,
+          recommendation: applyRecommendationGuardrail(
+            analysisReport.recommendation
+          )
+        };
+      }
       await this.store.saveAnalysisReport(analysisReport);
       await this.publishGithubCheck(bundle, analysisReport);
       await this.store.markAnalysisJobSucceeded(
@@ -265,6 +301,13 @@ function isProcessingErrorLike(
 
 function contextId(analysisJobId: string): string {
   return `ctx_${createHash("sha256")
+    .update(analysisJobId)
+    .digest("hex")
+    .slice(0, 24)}`;
+}
+
+function changeGraphId(analysisJobId: string): string {
+  return `cg_${createHash("sha256")
     .update(analysisJobId)
     .digest("hex")
     .slice(0, 24)}`;

@@ -100,6 +100,25 @@ export interface AnalysisReportRecord {
   generatedAt: Date;
 }
 
+export interface ChangeGraphRecord {
+  id: string;
+  organizationId: string;
+  repositoryId: string;
+  pullRequestId: string;
+  analysisJobId: string;
+  headSha: string | null;
+  graphVersion: string;
+  fileClassifications: Record<string, unknown>[];
+  dependencyEdges: Record<string, unknown>[];
+  testMappings: Record<string, unknown>[];
+  highRiskPaths: Record<string, unknown>[];
+  verifiedChecks: Record<string, unknown>[];
+  unverifiedAreas: Record<string, unknown>[];
+  riskSignals: Record<string, unknown>[];
+  testSignals: Record<string, unknown>[];
+  generatedAt: Date;
+}
+
 export interface GithubCheckRunRecord {
   id: string;
   organizationId: string;
@@ -139,6 +158,7 @@ export interface WorkerStore {
     modelInfo: Record<string, unknown>
   ): Promise<void>;
   savePullRequestContext(context: PullRequestContextRecord): Promise<void>;
+  saveChangeGraph(graph: ChangeGraphRecord): Promise<void>;
   saveAnalysisReport(report: AnalysisReportRecord): Promise<void>;
   getGithubCheckRunByReport(
     analysisReportId: string

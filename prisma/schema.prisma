@@ -22,6 +22,7 @@ model Organization {
   prContexts    PullRequestContext[]
   reports       AnalysisReport[]
   checkRuns     GithubCheckRun[]
+  changeGraphs  PullRequestChangeGraph[]
   auditLogs     AuditLog[]
 
   @@map("organizations")
@@ -84,6 +85,7 @@ model Repository {
   prContexts         PullRequestContext[]
   reports            AnalysisReport[]
   checkRuns          GithubCheckRun[]
+  changeGraphs       PullRequestChangeGraph[]
 
   @@unique([provider, providerRepoId])
   @@index([organizationId])
@@ -121,6 +123,7 @@ model PullRequest {
   contexts     PullRequestContext[]
   reports      AnalysisReport[]
   checkRuns    GithubCheckRun[]
+  changeGraphs PullRequestChangeGraph[]
 
   @@unique([repositoryId, number])
   @@index([repositoryId])
@@ -174,6 +177,7 @@ model AnalysisJob {
   context      PullRequestContext?
   report       AnalysisReport?
   checkRuns    GithubCheckRun[]
+  changeGraph  PullRequestChangeGraph?
 
   @@index([pullRequestId, status])
   @@index([pullRequestId, headSha])
@@ -275,6 +279,37 @@ model GithubCheckRun {
   @@index([pullRequestId, headSha])
   @@index([analysisJobId])
   @@map("github_check_runs")
+}
+
+model PullRequestChangeGraph {
+  id                String   @id
+  organizationId    String   @map("organization_id")
+  repositoryId      String   @map("repository_id")
+  pullRequestId     String   @map("pull_request_id")
+  analysisJobId     String   @unique @map("analysis_job_id")
+  headSha           String?  @map("head_sha")
+  graphVersion      String   @map("graph_version")
+  fileClassifications Json  @default("[]") @map("file_classifications")
+  dependencyEdges   Json     @default("[]") @map("dependency_edges")
+  testMappings      Json     @default("[]") @map("test_mappings")
+  highRiskPaths     Json     @default("[]") @map("high_risk_paths")
+  verifiedChecks    Json     @default("[]") @map("verified_checks")
+  unverifiedAreas   Json     @default("[]") @map("unverified_areas")
+  riskSignals       Json     @default("[]") @map("risk_signals")
+  testSignals       Json     @default("[]") @map("test_signals")
+  generatedAt       DateTime @default(now()) @map("generated_at") @db.Timestamptz(6)
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  repository   Repository   @relation(fields: [repositoryId], references: [id])
+  pullRequest  PullRequest  @relation(fields: [pullRequestId], references: [id])
+  analysisJob  AnalysisJob  @relation(fields: [analysisJobId], references: [id])
+
+  @@index([organizationId])
+  @@index([repositoryId, headSha])
+  @@index([pullRequestId, headSha])
+  @@map("pull_request_change_graphs")
 }
 
 model AuditLog {

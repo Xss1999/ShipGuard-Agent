@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import {
   AnalysisFindingDto,
   AnalysisReportDto,
+  ChangeGraphLiteDto,
   EVIDENCE_PACK_VERSION,
   EvidencePackDto,
   EvidencePackVersion,
@@ -51,7 +52,8 @@ export interface ComposeAnalysisReportInput {
 
 export function buildEvidencePackV1(
   bundle: AnalysisJobExecutionBundle,
-  context: PullRequestContextRecord
+  context: PullRequestContextRecord,
+  changeGraph?: ChangeGraphLiteDto
 ): EvidencePackDto {
   return {
     version: EVIDENCE_PACK_VERSION,
@@ -88,7 +90,8 @@ export function buildEvidencePackV1(
       commit_statuses: context.commitStatuses
     },
     unverified_areas: context.unverifiedAreas,
-    fetch_errors: context.fetchErrors
+    fetch_errors: context.fetchErrors,
+    change_graph: changeGraph
   };
 }
 

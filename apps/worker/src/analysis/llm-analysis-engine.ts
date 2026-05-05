@@ -11,12 +11,13 @@ import {
   AnalysisReportRecord,
   PullRequestContextRecord
 } from "../persistence/worker-store.port";
+import { ChangeGraphLiteDto } from "@shipguard/shared";
 import { LlmGateway, LlmGatewayError } from "../llm/llm-gateway";
 
 export const PROMPT_VERSIONS = {
-  summary: "summary_v1",
-  risk_findings: "risk_finding_v1",
-  missing_tests: "missing_test_v1"
+  summary: "summary_v2",
+  risk_findings: "risk_finding_v2",
+  missing_tests: "missing_test_v2"
 } as const;
 
 export class LlmAnalysisError extends Error {
@@ -35,9 +36,10 @@ export class LlmAnalysisEngine {
 
   async analyze(
     bundle: AnalysisJobExecutionBundle,
-    context: PullRequestContextRecord
+    context: PullRequestContextRecord,
+    changeGraph?: ChangeGraphLiteDto
   ): Promise<AnalysisReportRecord> {
-    const evidencePack = buildEvidencePackV1(bundle, context);
+    const evidencePack = buildEvidencePackV1(bundle, context, changeGraph);
     const promptPayload = JSON.stringify(evidencePack);
 
     try {
@@ -111,8 +113,10 @@ function expectRecord(value: unknown, label: string): Record<string, unknown> {
 
 function summarySystemPrompt(): string {
   return [
-    "You are ShipGuard PR Summary agent.",
+    "You are ShipGuard PR Summary agent v2.",
     "Return JSON only with summary, risk_level, and recommendation.",
+    "Use the change_graph section in the evidence pack to assess risk more accurately.",
+    "High-risk path matches in change_graph indicate files that deserve extra scrutiny.",
     "risk_level must be one of low, medium, high, critical.",
     "recommendation must be one of safe_to_merge, merge_with_caution, needs_fix, blocker."
   ].join(" ");
@@ -120,16 +124,22 @@ function summarySystemPrompt(): string {
 
 function riskSystemPrompt(): string {
   return [
-    "You are ShipGuard Risk Finding agent.",
+    "You are ShipGuard Risk Finding agent v2.",
     "Return JSON only with findings array.",
+    "Use change_graph.dependency_edges to trace which files import each other.",
+    "Use change_graph.high_risk_paths to flag risks for security, auth, migrations, and CI changes.",
+    "Use change_graph.risk_signals for structured signals about config changes, missing tests, and module scope.",
     "Each finding must include severity, title, description, file_path, evidence, and recommendation."
   ].join(" ");
 }
 
 function missingTestsSystemPrompt(): string {
   return [
-    "You are ShipGuard Missing Test agent.",
+    "You are ShipGuard Missing Test agent v2.",
     "Return JSON only with missing_tests array.",
+    "Use change_graph.test_mappings to see which tests already cover changed source files.",
+    "Use change_graph.test_signals to find source_without_test entries that need suggestions.",
+    "Use change_graph.file_classifications to distinguish source, test, config, and other file types.",
     "Each item must include area, reason, and suggested_test."
   ].join(" ");
 }

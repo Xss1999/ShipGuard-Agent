@@ -6,7 +6,7 @@ import {
   ReportApiError,
   requestManualRerun
 } from "../report-api";
-import { buildReportViewModel } from "../report-view-model";
+import { buildReportViewModel, ChangeGraphViewModel } from "../report-view-model";
 
 interface ReportPageProps {
   params: Promise<{
@@ -180,6 +180,10 @@ export default async function ReportPage({
             <p className="muted">No external checks were captured.</p>
           )}
 
+          {viewModel.changeGraph ? (
+            <ChangeGraphSection cg={viewModel.changeGraph} />
+          ) : null}
+
           <h2>Unverified Areas</h2>
           {viewModel.unverifiedAreas.length > 0 ? (
             <ul className="compactList">
@@ -286,5 +290,112 @@ function field(
 function formatDate(value: string): string {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString("en-US");
+}
+
+function ChangeGraphSection({
+  cg
+}: {
+  cg: ChangeGraphViewModel;
+}) {
+  const fileCategoryCounts = cg.fileClassifications.reduce<Record<string, number>>(
+    (acc, f) => {
+      const category = field(f, "category", "unknown");
+      acc[category] = (acc[category] ?? 0) + 1;
+      return acc;
+    },
+    {}
+  );
+
+  const highRiskPaths = cg.highRiskPaths;
+  const testMappings = cg.testMappings;
+  const dependencyEdges = cg.dependencyEdges;
+  const sourceWithoutTests = cg.testSignals.filter(
+    (s) => field(s, "signal", "") === "source_without_test"
+  );
+
+  return (
+    <>
+      <h2>ChangeGraph Lite</h2>
+
+      <h3>File Categories</h3>
+      <ul className="compactList">
+        {Object.entries(fileCategoryCounts).map(([cat, count]) => (
+          <li key={cat}>
+            <span>{cat}</span>
+            <strong>{count}</strong>
+          </li>
+        ))}
+      </ul>
+
+      {highRiskPaths.length > 0 ? (
+        <>
+          <h3>High-Risk Paths</h3>
+          <ul className="compactList">
+            {highRiskPaths.map((match, i) => (
+              <li key={`hr-${i}`}>
+                <span>{field(match, "category", "high-risk")}</span>
+                <code>{field(match, "file_path", "unknown")}</code>
+              </li>
+            ))}
+          </ul>
+        </>
+      ) : null}
+
+      {testMappings.length > 0 ? (
+        <>
+          <h3>Test Mappings</h3>
+          <ul className="compactList">
+            {testMappings.slice(0, 10).map((m, i) => (
+              <li key={`tm-${i}`}>
+                <code>{field(m, "source_file", "")}</code>
+                <span>→</span>
+                <code>{field(m, "test_file", "")}</code>
+              </li>
+            ))}
+            {testMappings.length > 10 ? (
+              <li className="muted">... and {testMappings.length - 10} more</li>
+            ) : null}
+          </ul>
+        </>
+      ) : null}
+
+      {dependencyEdges.length > 0 ? (
+        <>
+          <h3>Dependency Hints</h3>
+          <ul className="compactList">
+            {dependencyEdges.slice(0, 10).map((e, i) => (
+              <li key={`de-${i}`}>
+                <code>{field(e, "source_file", "")}</code>
+                <span>→</span>
+                <code>{field(e, "target_file", "")}</code>
+                <small>{field(e, "dependency_type", "")}</small>
+              </li>
+            ))}
+            {dependencyEdges.length > 10 ? (
+              <li className="muted">... and {dependencyEdges.length - 10} more</li>
+            ) : null}
+          </ul>
+        </>
+      ) : null}
+
+      {sourceWithoutTests.length > 0 ? (
+        <>
+          <h3>Source Without Tests</h3>
+          <ul className="compactList">
+            {sourceWithoutTests.slice(0, 5).map((s, i) => (
+              <li key={`swt-${i}`}>
+                <code>{field(s, "source_file", "unknown")}</code>
+              </li>
+            ))}
+            {sourceWithoutTests.length > 5 ? (
+              <li className="muted">
+                ... and {sourceWithoutTests.length - 5} more
+              </li>
+            ) : null}
+          </ul>
+        </>
+      ) : null}
+    </>
+  );
 }
 
