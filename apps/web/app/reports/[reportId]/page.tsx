@@ -3,8 +3,10 @@ import { currentSession } from "../../auth/server-session";
 import {
   authorizeReportAccess,
   fetchReport,
+  fetchFeedbackSummary,
   ReportApiError,
-  requestManualRerun
+  requestManualRerun,
+  submitFeedback
 } from "../report-api";
 import { buildReportViewModel, ChangeGraphViewModel } from "../report-view-model";
 
@@ -35,6 +37,7 @@ export default async function ReportPage({
   }
 
   const viewModel = buildReportViewModel(report);
+  const feedbackSummary = await loadFeedbackSummary(reportId);
 
   return (
     <main className="shell reportShell">
@@ -126,6 +129,43 @@ export default async function ReportPage({
             ) : (
               <p className="muted">No missing test suggestions were reported.</p>
             )}
+          </section>
+
+          <section>
+            <h2>Feedback</h2>
+            {feedbackSummary ? (
+              <p className="muted">
+                {feedbackSummary.total} feedback(s):{" "}
+                {feedbackSummary.ratings.accurate} accurate,{" "}
+                {feedbackSummary.ratings.partially_useful} partially useful,{" "}
+                {feedbackSummary.ratings.incorrect} incorrect
+              </p>
+            ) : null}
+            <form action={submitReportFeedback} className="feedbackForm">
+              <input type="hidden" name="reportId" value={viewModel.reportId} />
+              <div className="feedbackRatingGroup">
+                <label>
+                  <input type="radio" name="rating" value="accurate" required />{" "}
+                  Accurate
+                </label>
+                <label>
+                  <input type="radio" name="rating" value="partially_useful" />{" "}
+                  Partially useful
+                </label>
+                <label>
+                  <input type="radio" name="rating" value="incorrect" /> Incorrect
+                </label>
+              </div>
+              <textarea
+                name="comment"
+                placeholder="Optional comment (max 2000 characters)"
+                maxLength={2000}
+                rows={3}
+              />
+              <button className="primaryAction" type="submit">
+                Submit feedback
+              </button>
+            </form>
           </section>
 
           <section>
@@ -285,6 +325,30 @@ function field(
     return String(value);
   }
   return fallback;
+}
+
+async function loadFeedbackSummary(reportId: string) {
+  try {
+    return await fetchFeedbackSummary(reportId);
+  } catch {
+    return null;
+  }
+}
+
+async function submitReportFeedback(formData: FormData): Promise<void> {
+  "use server";
+
+  const reportId = String(formData.get("reportId") ?? "");
+  const rating = String(formData.get("rating") ?? "");
+  const comment = String(formData.get("comment") ?? "").trim() || undefined;
+  const session = await currentSession();
+  if (!session) {
+    redirect(loginUrl(reportId));
+  }
+
+  await authorizeReportAccess(reportId, session.login);
+  await submitFeedback(reportId, session.login, rating, comment);
+  redirect(`/reports/${reportId}`);
 }
 
 function formatDate(value: string): string {

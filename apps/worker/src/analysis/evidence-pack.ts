@@ -9,7 +9,8 @@ import {
   MERGE_RECOMMENDATIONS,
   MergeRecommendation,
   RISK_LEVELS,
-  RiskLevel
+  RiskLevel,
+  SecuritySignalsDto
 } from "@shipguard/shared";
 import {
   AnalysisJobExecutionBundle,
@@ -53,7 +54,8 @@ export interface ComposeAnalysisReportInput {
 export function buildEvidencePackV1(
   bundle: AnalysisJobExecutionBundle,
   context: PullRequestContextRecord,
-  changeGraph?: ChangeGraphLiteDto
+  changeGraph?: ChangeGraphLiteDto,
+  security?: SecuritySignalsDto
 ): EvidencePackDto {
   return {
     version: EVIDENCE_PACK_VERSION,
@@ -91,6 +93,7 @@ export function buildEvidencePackV1(
     },
     unverified_areas: context.unverifiedAreas,
     fetch_errors: context.fetchErrors,
+    security,
     change_graph: changeGraph
   };
 }
@@ -118,6 +121,22 @@ export function composeAnalysisReport(
     input.missingTestsOutput.missing_tests
   );
 
+  const allowedPaths = buildAllowedPathSet(input.evidencePack);
+  const validationErrors: Record<string, unknown>[] = [];
+
+  const verifiedFindings = findings.filter((finding, index) => {
+    if (finding.file_path === null) return true;
+    if (!allowedPaths.has(finding.file_path)) {
+      validationErrors.push({
+        level: "warning",
+        code: "finding_unknown_file",
+        message: `Finding ${index} references file outside evidence pack: ${finding.file_path}`
+      });
+      return false;
+    }
+    return true;
+  });
+
   return {
     id: reportId(input.analysisJob.id),
     organizationId: input.analysisJob.organizationId,
@@ -129,13 +148,13 @@ export function composeAnalysisReport(
     summary,
     riskLevel,
     recommendation,
-    findings,
+    findings: verifiedFindings,
     missingTests,
     evidencePack: input.evidencePack,
     promptVersions: input.promptVersions,
     modelInfo: input.modelInfo,
     rawOutputs: input.rawOutputs,
-    validationErrors: [],
+    validationErrors,
     generatedAt: new Date()
   };
 }
@@ -248,6 +267,27 @@ function optionalString(value: unknown): string | null {
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function buildAllowedPathSet(evidencePack: EvidencePackDto): Set<string> {
+  const paths = new Set<string>();
+
+  const files = evidencePack.files;
+  if (files?.changed_files) {
+    for (const f of files.changed_files as Record<string, unknown>[]) {
+      const p = String(f.filename ?? f.path ?? "");
+      if (p) paths.add(p);
+    }
+  }
+
+  const cg = evidencePack.change_graph;
+  if (cg?.file_classifications) {
+    for (const fc of cg.file_classifications) {
+      if (fc.file_path) paths.add(fc.file_path);
+    }
+  }
+
+  return paths;
 }
 
 function reportId(analysisJobId: string): string {

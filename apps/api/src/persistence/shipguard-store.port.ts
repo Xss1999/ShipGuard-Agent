@@ -1,3 +1,8 @@
+import type {
+  ReportFeedbackDto,
+  ReportFeedbackRating,
+  ReportFeedbackSummaryDto
+} from "@shipguard/shared";
 import {
   AnalysisFindingDto,
   AnalysisJobStatus,
@@ -10,6 +15,8 @@ import {
   RiskLevel,
   ScmProvider
 } from "@shipguard/shared";
+
+export type { ReportFeedbackDto, ReportFeedbackRating, ReportFeedbackSummaryDto };
 
 export const SHIPGUARD_STORE = Symbol("SHIPGUARD_STORE");
 
@@ -210,4 +217,12 @@ export interface ShipGuardStore {
   ): Promise<GithubCheckRunRecord | null>;
   getReportAccessContext(reportId: string): Promise<ReportAccessContext | null>;
   createManualAnalysisJob(input: ManualAnalysisJobInput): Promise<PullRequestSyncResult | null>;
+  createReportFeedback(input: {
+    reportId: string;
+    githubLogin: string;
+    rating: ReportFeedbackRating;
+    comment?: string | null;
+    labels?: string[];
+  }): Promise<ReportFeedbackDto | null>;
+  getReportFeedbackSummary(reportId: string): Promise<ReportFeedbackSummaryDto>;
 }
