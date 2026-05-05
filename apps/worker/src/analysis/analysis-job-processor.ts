@@ -33,6 +33,11 @@ import {
   applyRecommendationGuardrail,
   shouldApplyGuardrail
 } from "./changegraph-lite";
+import {
+  detectPromptInjection,
+  buildDiffText
+} from "../security/prompt-injection-detector";
+import { redactRecord } from "../security/redaction";
 
 export const MAX_ANALYSIS_JOB_ATTEMPTS = 3;
 
@@ -116,11 +121,37 @@ export class AnalysisJobProcessor {
         generatedAt: new Date()
       });
 
+      const prMetadata = contextRecord.prMetadata as Record<string, unknown>;
+      const injectionSignals = detectPromptInjection({
+        title: typeof prMetadata.title === "string" ? prMetadata.title : null,
+        description: typeof prMetadata.description === "string" ? prMetadata.description : null,
+        diffText: buildDiffText(contextRecord.diffChunks as Record<string, unknown>[])
+      });
+      const securitySignals = {
+        prompt_injection_signals: injectionSignals,
+        redaction_applied: true
+      };
+
       let analysisReport = await this.analysisEngine.analyze(
         bundle,
         contextRecord,
-        changeGraph
+        changeGraph,
+        securitySignals
       );
+
+      analysisReport = {
+        ...analysisReport,
+        rawOutputs: redactRecord(analysisReport.rawOutputs ?? {})
+      };
+
+      if (injectionSignals.length > 0) {
+        analysisReport = {
+          ...analysisReport,
+          recommendation: applyRecommendationGuardrail(
+            analysisReport.recommendation
+          )
+        };
+      }
 
       if (shouldApplyGuardrail(changeGraph, changeGraph.verified_checks)) {
         analysisReport = {
