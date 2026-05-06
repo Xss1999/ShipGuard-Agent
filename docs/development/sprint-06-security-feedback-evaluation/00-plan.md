@@ -23,8 +23,8 @@
 ## 验证
 
 - `npx pnpm@10.33.2 prisma:generate`
-- `npx pnpm@10.33.2 test` (121 pass, 0 fail)
+- `npx pnpm@10.33.2 test` (127 pass, 0 fail)
 - `npx pnpm@10.33.2 typecheck`
 - `npx pnpm@10.33.2 lint`
 - `npx pnpm@10.33.2 build`
-- Benchmark v0: 平均分 4.8/5 (阈值 3.5)
+- Benchmark v0: 平均分 5.0/5 (阈值 3.5)
