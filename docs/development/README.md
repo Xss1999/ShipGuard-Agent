@@ -24,3 +24,6 @@ plan, API notes, test evidence, and online validation notes together.
 - `sprint-07-alpha-readiness-template-rules/`: Built-in template rules,
   repository settings, rule evidence in reports and Checks, health checks,
   alpha metrics, and operator runbook.
+- `sprint-08-private-alpha-launch/`: Private Alpha launch checklist, pilot
+  onboarding, feedback scorecards, online validation record, backup/restore
+  runbook, and incident template.
