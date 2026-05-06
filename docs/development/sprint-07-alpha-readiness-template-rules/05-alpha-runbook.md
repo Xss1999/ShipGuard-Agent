@@ -41,6 +41,21 @@ If the quick tunnel URL changes:
 5. Trigger a PR synchronize event and confirm the Check details URL opens the
    authenticated report.
 
+## Docker Compose Operations
+
+When operating the online compose file, export the online environment or pass it
+explicitly so interpolation values such as `SHIPGUARD_POSTGRES_PASSWORD` are not
+treated as empty:
+
+```bash
+cd /opt/shipguard/app
+docker compose --env-file /opt/shipguard/.env.online \
+  -f deploy/online/docker-compose.online.yml ps
+```
+
+Do not recreate `shipguard_postgres` unless the password and volume plan have
+been checked first.
+
 ## Rollback
 
 1. Identify the previous known-good image tag or Git commit.
