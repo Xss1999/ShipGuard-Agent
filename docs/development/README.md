@@ -21,3 +21,6 @@ plan, API notes, test evidence, and online validation notes together.
 - `sprint-06-security-feedback-evaluation/`: Prompt injection detection,
   secret redaction, report feedback API and UI, benchmark v0 evaluation
   harness, and prompt v3 with injection-aware language.
+- `sprint-07-alpha-readiness-template-rules/`: Built-in template rules,
+  repository settings, rule evidence in reports and Checks, health checks,
+  alpha metrics, and operator runbook.

@@ -37,6 +37,7 @@ export interface WorkerRepositoryRecord {
   name: string;
   fullName: string;
   defaultBranch?: string;
+  settings?: Record<string, unknown>;
 }
 
 export interface WorkerPullRequestRecord {

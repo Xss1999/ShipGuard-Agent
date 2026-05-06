@@ -64,7 +64,20 @@ describe("buildReportViewModel", () => {
           commit_statuses: []
         },
         unverified_areas: [{ type: "missing_patch", file_path: "dist/app.bin" }],
-        fetch_errors: []
+        fetch_errors: [],
+        template_rules: {
+          ruleset_version: "template_rules_v1",
+          enabled_rules: ["migration_rollback_required"],
+          matches: [
+            {
+              rule_id: "migration_rollback_required",
+              severity: "high",
+              file_path: "prisma/migrations/20260506000000_add_table/migration.sql",
+              evidence: "Migration file changed without rollback evidence.",
+              recommendation: "Add rollback plan or explain reversibility."
+            }
+          ]
+        }
       },
       prompt_versions: { summary: "summary_v1" },
       model_info: { provider: "deepseek", model: "deepseek-v4-flash" },
@@ -78,6 +91,11 @@ describe("buildReportViewModel", () => {
     assert.equal(viewModel.changedFiles[0]?.path, "src/billing.ts");
     assert.equal(viewModel.verifiedChecks[0]?.name, "test");
     assert.equal(viewModel.unverifiedAreas[0]?.file_path, "dist/app.bin");
+    assert.equal(viewModel.templateRules?.rulesetVersion, "template_rules_v1");
+    assert.equal(
+      viewModel.templateRules?.matches[0]?.rule_id,
+      "migration_rollback_required"
+    );
     assert.equal(viewModel.modelLabel, "deepseek / deepseek-v4-flash");
   });
 });

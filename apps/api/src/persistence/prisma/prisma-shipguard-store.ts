@@ -1,4 +1,5 @@
 import { Injectable } from "@nestjs/common";
+import { RepositorySettingsDto } from "@shipguard/shared";
 import { randomUUID } from "node:crypto";
 import { joinStableId, stableId } from "../../ids";
 import {
@@ -164,19 +165,33 @@ export class PrismaShipGuardStore implements ShipGuardStore {
       where: { organizationId, isActive: true },
       orderBy: { fullName: "asc" }
     });
-    return repositories.map((repository: any) => ({
-      id: repository.id,
-      organizationId: repository.organizationId,
-      githubInstallationId: repository.githubInstallationId,
-      provider: repository.provider,
-      providerRepoId: Number(repository.providerRepoId),
-      owner: repository.owner,
-      name: repository.name,
-      fullName: repository.fullName,
-      defaultBranch: repository.defaultBranch,
-      primaryLanguage: repository.primaryLanguage,
-      isActive: repository.isActive
-    }));
+    return repositories.map((repository: any) =>
+      this.toRepositoryRecord(repository)
+    );
+  }
+
+  async getRepository(repositoryId: string): Promise<RepositoryRecord | null> {
+    const repository = await (this.prisma as any).repository.findUnique({
+      where: { id: repositoryId }
+    });
+    return repository ? this.toRepositoryRecord(repository) : null;
+  }
+
+  async updateRepositorySettings(
+    repositoryId: string,
+    settings: RepositorySettingsDto
+  ): Promise<RepositoryRecord | null> {
+    const existing = await (this.prisma as any).repository.findUnique({
+      where: { id: repositoryId }
+    });
+    if (!existing) {
+      return null;
+    }
+    const repository = await (this.prisma as any).repository.update({
+      where: { id: repositoryId },
+      data: { settings }
+    });
+    return this.toRepositoryRecord(repository);
   }
 
   async listPullRequestsByRepository(repositoryId: string): Promise<any[]> {
@@ -405,6 +420,55 @@ export class PrismaShipGuardStore implements ShipGuardStore {
     };
   }
 
+  async getAlphaMetrics(since: Date) {
+    const [jobs, checkPublishFailures, feedbacks] = await Promise.all([
+      (this.prisma as any).analysisJob.findMany({
+        where: { createdAt: { gte: since } },
+        select: { status: true }
+      }),
+      (this.prisma as any).githubCheckRun.count({
+        where: {
+          status: "publish_failed",
+          createdAt: { gte: since }
+        }
+      }),
+      (this.prisma as any).reportFeedback.findMany({
+        where: { createdAt: { gte: since } },
+        select: { rating: true }
+      })
+    ]);
+
+    const succeeded = jobs.filter((job: any) => job.status === "succeeded").length;
+    const failed = jobs.filter((job: any) => job.status === "failed").length;
+    const running = jobs.filter((job: any) => job.status === "running").length;
+    const queued = jobs.filter((job: any) => job.status === "queued").length;
+    const ratings = { accurate: 0, partially_useful: 0, incorrect: 0 };
+    for (const feedback of feedbacks) {
+      if (feedback.rating === "accurate") ratings.accurate += 1;
+      if (feedback.rating === "partially_useful") ratings.partially_useful += 1;
+      if (feedback.rating === "incorrect") ratings.incorrect += 1;
+    }
+
+    return {
+      windowHours: 24,
+      jobs: {
+        total: jobs.length,
+        succeeded,
+        failed,
+        running,
+        queued,
+        successRate: jobs.length === 0 ? 0 : succeeded / jobs.length
+      },
+      githubChecks: {
+        publishFailed: checkPublishFailures
+      },
+      feedback: {
+        total: feedbacks.length,
+        ratings
+      }
+    };
+  }
+
   private async upsertRepository(repository: RepositoryRecord): Promise<void> {
     await (this.prisma as any).repository.upsert({
       where: {
@@ -437,6 +501,23 @@ export class PrismaShipGuardStore implements ShipGuardStore {
         isActive: repository.isActive
       }
     });
+  }
+
+  private toRepositoryRecord(repository: any): RepositoryRecord {
+    return {
+      id: repository.id,
+      organizationId: repository.organizationId,
+      githubInstallationId: repository.githubInstallationId,
+      provider: repository.provider,
+      providerRepoId: Number(repository.providerRepoId),
+      owner: repository.owner,
+      name: repository.name,
+      fullName: repository.fullName,
+      defaultBranch: repository.defaultBranch,
+      primaryLanguage: repository.primaryLanguage,
+      isActive: repository.isActive,
+      settings: repository.settings
+    };
   }
 
   private async upsertAnalysisJob(

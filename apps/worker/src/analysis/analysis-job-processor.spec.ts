@@ -62,6 +62,67 @@ describe("AnalysisJobProcessor", () => {
     assert.equal(store.githubCheckRuns[0]?.detailsUrl, "https://shipguard.local/reports/" + store.reports[0]?.id);
   });
 
+  it("adds template rule matches to the evidence pack and raises recommendation floor", async () => {
+    const store = InMemoryWorkerStore.withQueuedJob();
+    const processor = new AnalysisJobProcessor(
+      store,
+      {
+        async fetchPullRequestContext() {
+          return {
+            prMetadata: {
+              number: 7,
+              title: "Add migration",
+              description: "Creates invoice table"
+            },
+            changedFiles: [
+              {
+                filename: "prisma/migrations/20260506000000_add_invoice/migration.sql",
+                status: "added"
+              }
+            ],
+            diffChunks: [
+              {
+                file_path: "prisma/migrations/20260506000000_add_invoice/migration.sql",
+                patch: "+CREATE TABLE invoices (id TEXT PRIMARY KEY);"
+              }
+            ],
+            checkRuns: [],
+            commitStatuses: [],
+            unverifiedAreas: [],
+            fetchErrors: []
+          };
+        }
+      },
+      new LlmAnalysisEngine(new DeterministicLlmGateway()),
+      {
+        async publish(input) {
+          return {
+            checkRunId: 4567,
+            status: "completed",
+            conclusion: input.conclusion
+          };
+        }
+      }
+    );
+
+    await processor.process(store.queuePayload());
+
+    const report = store.reports[0];
+    assert.ok(report);
+    assert.equal(report.recommendation, "needs_fix");
+    assert.equal(store.githubCheckRuns[0]?.conclusion, "neutral");
+    assert.equal(
+      report.evidencePack.template_rules?.matches[0]?.rule_id,
+      "migration_rollback_required"
+    );
+    assert.equal(
+      report.findings.some((finding) =>
+        finding.title.includes("Migration rollback required")
+      ),
+      true
+    );
+  });
+
   it("records retrying for retryable GitHub failures", async () => {
     const store = InMemoryWorkerStore.withQueuedJob();
     const processor = new AnalysisJobProcessor(

@@ -131,6 +131,36 @@ export default async function ReportPage({
             )}
           </section>
 
+          {viewModel.templateRules ? (
+            <section>
+              <h2>Template Rules</h2>
+              {viewModel.templateRules.matches.length > 0 ? (
+                <div className="stack">
+                  {viewModel.templateRules.matches.map((match, index) => (
+                    <article
+                      className="findingItem"
+                      key={`${field(match, "rule_id", "rule")}-${index}`}
+                    >
+                      <div className="itemHeader">
+                        <strong>{field(match, "rule_id", "template rule")}</strong>
+                        <span>{field(match, "severity", "medium")}</span>
+                      </div>
+                      <p>{field(match, "evidence", "Rule matched.")}</p>
+                      <code className="inlineCode">
+                        {field(match, "file_path", "unknown")}
+                      </code>
+                      <p className="muted">
+                        {field(match, "recommendation", "Review this rule match.")}
+                      </p>
+                    </article>
+                  ))}
+                </div>
+              ) : (
+                <p className="muted">No template rules matched.</p>
+              )}
+            </section>
+          ) : null}
+
           <section>
             <h2>Feedback</h2>
             {feedbackSummary ? (
@@ -202,6 +232,12 @@ export default async function ReportPage({
             <dd>{viewModel.promptLabel}</dd>
             <dt>Schema</dt>
             <dd>{report.evidence_pack_version}</dd>
+            {viewModel.templateRules ? (
+              <>
+                <dt>Ruleset</dt>
+                <dd>{viewModel.templateRules.rulesetVersion}</dd>
+              </>
+            ) : null}
           </dl>
 
           <h2>Verified Checks</h2>
