@@ -75,7 +75,20 @@ describe("GitHub Check renderer", () => {
             commit_statuses: []
           },
           unverified_areas: [],
-          fetch_errors: []
+          fetch_errors: [],
+          template_rules: {
+            ruleset_version: "template_rules_v1",
+            enabled_rules: ["migration_rollback_required"],
+            matches: [
+              {
+                rule_id: "migration_rollback_required",
+                severity: "high",
+                file_path: "prisma/migrations/20260506000000_add_table/migration.sql",
+                evidence: "Migration file changed without rollback evidence.",
+                recommendation: "Add rollback plan or explain reversibility."
+              }
+            ]
+          }
         },
         promptVersions: { summary: "summary_v1" },
         modelInfo: { provider: "mock" },
@@ -92,6 +105,8 @@ describe("GitHub Check renderer", () => {
     assert.match(output.summary, /merge_with_caution/);
     assert.match(output.text, /Billing path changed/);
     assert.match(output.text, /Add monthly billing regression coverage/);
+    assert.match(output.text, /Template Rule Matches/);
+    assert.match(output.text, /migration_rollback_required/);
     assert.match(output.text, /https:\/\/shipguard.example\/reports\/report_1/);
     assert.ok(output.summary.length <= 60000);
     assert.ok(output.text.length <= 60000);

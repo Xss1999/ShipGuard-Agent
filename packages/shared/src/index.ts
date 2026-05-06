@@ -29,6 +29,10 @@ export const CHANGEGRAPH_LITE_VERSION = "changegraph_lite_v1" as const;
 
 export type ChangeGraphLiteVersion = typeof CHANGEGRAPH_LITE_VERSION;
 
+export const TEMPLATE_RULESET_VERSION = "template_rules_v1" as const;
+
+export type TemplateRulesetVersion = typeof TEMPLATE_RULESET_VERSION;
+
 export const RISK_LEVELS = ["low", "medium", "high", "critical"] as const;
 
 export type RiskLevel = (typeof RISK_LEVELS)[number];
@@ -140,6 +144,151 @@ export interface ChangeGraphLiteDto {
   generated_at: string;
 }
 
+export const TEMPLATE_RULE_IDS = [
+  "migration_rollback_required",
+  "auth_security_requires_tests",
+  "dependency_manifest_requires_lockfile",
+  "ci_deploy_change_requires_successful_check"
+] as const;
+
+export type TemplateRuleId = (typeof TEMPLATE_RULE_IDS)[number];
+
+export interface RepositoryRiskPathDto {
+  id: string;
+  name: string;
+  patterns: string[];
+  severity: RiskLevel;
+  enabled: boolean;
+}
+
+export interface RepositorySettingsDto {
+  auto_analyze_pr: boolean;
+  publish_pr_comment: boolean;
+  fail_check_on_high_risk: boolean;
+  ruleset_version: TemplateRulesetVersion;
+  enabled_template_rules: Record<TemplateRuleId, boolean>;
+  risk_paths: RepositoryRiskPathDto[];
+}
+
+export interface TemplateRuleDto {
+  id: TemplateRuleId;
+  name: string;
+  severity: RiskLevel;
+  enabled: boolean;
+  description: string;
+  scope: Record<string, unknown>;
+  source: "builtin";
+  ruleset_version: TemplateRulesetVersion;
+}
+
+export interface TemplateRuleMatchDto {
+  rule_id: TemplateRuleId;
+  severity: RiskLevel;
+  file_path: string;
+  evidence: string;
+  recommendation: string;
+}
+
+export interface TemplateRulesEvidenceDto {
+  ruleset_version: TemplateRulesetVersion;
+  enabled_rules: TemplateRuleId[];
+  matches: TemplateRuleMatchDto[];
+}
+
+export const DEFAULT_ENABLED_TEMPLATE_RULES: Record<TemplateRuleId, boolean> = {
+  migration_rollback_required: true,
+  auth_security_requires_tests: true,
+  dependency_manifest_requires_lockfile: true,
+  ci_deploy_change_requires_successful_check: true
+};
+
+export const DEFAULT_REPOSITORY_SETTINGS: RepositorySettingsDto = {
+  auto_analyze_pr: true,
+  publish_pr_comment: false,
+  fail_check_on_high_risk: false,
+  ruleset_version: TEMPLATE_RULESET_VERSION,
+  enabled_template_rules: { ...DEFAULT_ENABLED_TEMPLATE_RULES },
+  risk_paths: []
+};
+
+export const BUILTIN_TEMPLATE_RULES: Omit<TemplateRuleDto, "enabled">[] = [
+  {
+    id: "migration_rollback_required",
+    name: "Migration rollback required",
+    severity: "high",
+    description:
+      "Database migrations must include rollback evidence or a rollback plan.",
+    scope: { categories: ["migration"] },
+    source: "builtin",
+    ruleset_version: TEMPLATE_RULESET_VERSION
+  },
+  {
+    id: "auth_security_requires_tests",
+    name: "Auth/security changes require tests",
+    severity: "high",
+    description:
+      "Auth, permission, middleware, or security changes must include related tests.",
+    scope: { high_risk_categories: ["auth/security"] },
+    source: "builtin",
+    ruleset_version: TEMPLATE_RULESET_VERSION
+  },
+  {
+    id: "dependency_manifest_requires_lockfile",
+    name: "Dependency manifest requires lockfile",
+    severity: "medium",
+    description:
+      "Package manifest changes must include the matching lockfile update.",
+    scope: { paths: ["package.json"] },
+    source: "builtin",
+    ruleset_version: TEMPLATE_RULESET_VERSION
+  },
+  {
+    id: "ci_deploy_change_requires_successful_check",
+    name: "CI/deploy changes require successful checks",
+    severity: "medium",
+    description:
+      "CI or deployment configuration changes should have a successful external check.",
+    scope: { high_risk_categories: ["ci/deploy"] },
+    source: "builtin",
+    ruleset_version: TEMPLATE_RULESET_VERSION
+  }
+];
+
+export function normalizeRepositorySettings(
+  value: unknown
+): RepositorySettingsDto {
+  const record = asRecord(value);
+  if (record.publish_pr_comment === true) {
+    throw new Error("publish_pr_comment is not supported in Sprint 7");
+  }
+
+  return {
+    auto_analyze_pr: booleanValue(
+      record.auto_analyze_pr,
+      DEFAULT_REPOSITORY_SETTINGS.auto_analyze_pr
+    ),
+    publish_pr_comment: false,
+    fail_check_on_high_risk: booleanValue(
+      record.fail_check_on_high_risk,
+      DEFAULT_REPOSITORY_SETTINGS.fail_check_on_high_risk
+    ),
+    ruleset_version: TEMPLATE_RULESET_VERSION,
+    enabled_template_rules: normalizeEnabledTemplateRules(
+      record.enabled_template_rules
+    ),
+    risk_paths: normalizeRiskPaths(record.risk_paths)
+  };
+}
+
+export function templateRulesForSettings(
+  settings: RepositorySettingsDto
+): TemplateRuleDto[] {
+  return BUILTIN_TEMPLATE_RULES.map((rule) => ({
+    ...rule,
+    enabled: settings.enabled_template_rules[rule.id]
+  }));
+}
+
 export interface AnalysisJobQueuePayload {
   analysis_job_id: string;
   organization_id: string;
@@ -185,6 +334,7 @@ export interface EvidencePackDto {
   fetch_errors: Record<string, unknown>[];
   change_graph?: ChangeGraphLiteDto;
   security?: SecuritySignalsDto;
+  template_rules?: TemplateRulesEvidenceDto;
 }
 
 export interface PromptInjectionSignalDto {
@@ -316,4 +466,72 @@ export interface AnalysisJobDetailDto {
   error_code: string | null;
   error_message: string | null;
   context_version: string | null;
+}
+
+function normalizeEnabledTemplateRules(
+  value: unknown
+): Record<TemplateRuleId, boolean> {
+  const record = asRecord(value);
+  return {
+    migration_rollback_required: booleanValue(
+      record.migration_rollback_required,
+      DEFAULT_ENABLED_TEMPLATE_RULES.migration_rollback_required
+    ),
+    auth_security_requires_tests: booleanValue(
+      record.auth_security_requires_tests,
+      DEFAULT_ENABLED_TEMPLATE_RULES.auth_security_requires_tests
+    ),
+    dependency_manifest_requires_lockfile: booleanValue(
+      record.dependency_manifest_requires_lockfile,
+      DEFAULT_ENABLED_TEMPLATE_RULES.dependency_manifest_requires_lockfile
+    ),
+    ci_deploy_change_requires_successful_check: booleanValue(
+      record.ci_deploy_change_requires_successful_check,
+      DEFAULT_ENABLED_TEMPLATE_RULES.ci_deploy_change_requires_successful_check
+    )
+  };
+}
+
+function normalizeRiskPaths(value: unknown): RepositoryRiskPathDto[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return value.map((item, index) => {
+    const record = asRecord(item);
+    const severity = stringValue(record.severity, "medium");
+    if (!RISK_LEVELS.includes(severity as RiskLevel)) {
+      throw new Error(`risk_paths[${index}].severity is invalid`);
+    }
+    const patterns = Array.isArray(record.patterns)
+      ? record.patterns.filter((pattern): pattern is string =>
+          typeof pattern === "string" && pattern.trim() !== ""
+        )
+      : [];
+    if (patterns.length === 0) {
+      throw new Error(`risk_paths[${index}].patterns must include a pattern`);
+    }
+    return {
+      id: stringValue(record.id, `risk_path_${index + 1}`),
+      name: stringValue(record.name, stringValue(record.id, "Custom risk path")),
+      patterns,
+      severity: severity as RiskLevel,
+      enabled: booleanValue(record.enabled, true)
+    };
+  });
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value)
+    ? (value as Record<string, unknown>)
+    : {};
+}
+
+function booleanValue(value: unknown, fallback: boolean): boolean {
+  return typeof value === "boolean" ? value : fallback;
+}
+
+function stringValue(value: unknown, fallback: string): string {
+  return typeof value === "string" && value.trim() !== ""
+    ? value.trim()
+    : fallback;
 }

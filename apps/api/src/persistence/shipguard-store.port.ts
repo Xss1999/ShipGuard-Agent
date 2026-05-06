@@ -1,7 +1,8 @@
 import type {
   ReportFeedbackDto,
   ReportFeedbackRating,
-  ReportFeedbackSummaryDto
+  ReportFeedbackSummaryDto,
+  RepositorySettingsDto
 } from "@shipguard/shared";
 import {
   AnalysisFindingDto,
@@ -50,6 +51,7 @@ export interface RepositoryRecord {
   defaultBranch: string;
   primaryLanguage?: string | null;
   isActive: boolean;
+  settings?: Record<string, unknown> | RepositorySettingsDto;
 }
 
 export interface PullRequestRecord {
@@ -191,6 +193,22 @@ export interface ReportAccessContext {
   installation: GitHubInstallationRecord;
 }
 
+export interface AlphaMetricsRecord {
+  windowHours: number;
+  jobs: {
+    total: number;
+    succeeded: number;
+    failed: number;
+    running: number;
+    queued: number;
+    successRate: number;
+  };
+  githubChecks: {
+    publishFailed: number;
+  };
+  feedback: ReportFeedbackSummaryDto;
+}
+
 export interface ShipGuardStore {
   createWebhookEventIfNew(
     event: WebhookEventRecord
@@ -202,6 +220,11 @@ export interface ShipGuardStore {
   appendAuditLog(record: AuditLogRecord): Promise<void>;
   listOrganizations(): Promise<OrganizationRecord[]>;
   listRepositoriesByOrganization(organizationId: string): Promise<RepositoryRecord[]>;
+  getRepository(repositoryId: string): Promise<RepositoryRecord | null>;
+  updateRepositorySettings(
+    repositoryId: string,
+    settings: RepositorySettingsDto
+  ): Promise<RepositoryRecord | null>;
   listPullRequestsByRepository(repositoryId: string): Promise<PullRequestRecord[]>;
   getPullRequest(pullRequestId: string): Promise<PullRequestRecord | null>;
   getAnalysisJob(analysisJobId: string): Promise<AnalysisJobRecord | null>;
@@ -225,4 +248,5 @@ export interface ShipGuardStore {
     labels?: string[];
   }): Promise<ReportFeedbackDto | null>;
   getReportFeedbackSummary(reportId: string): Promise<ReportFeedbackSummaryDto>;
+  getAlphaMetrics(since: Date): Promise<AlphaMetricsRecord>;
 }

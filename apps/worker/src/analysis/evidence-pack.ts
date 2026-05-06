@@ -10,7 +10,9 @@ import {
   MergeRecommendation,
   RISK_LEVELS,
   RiskLevel,
-  SecuritySignalsDto
+  SecuritySignalsDto,
+  TemplateRulesEvidenceDto,
+  BUILTIN_TEMPLATE_RULES
 } from "@shipguard/shared";
 import {
   AnalysisJobExecutionBundle,
@@ -55,7 +57,8 @@ export function buildEvidencePackV1(
   bundle: AnalysisJobExecutionBundle,
   context: PullRequestContextRecord,
   changeGraph?: ChangeGraphLiteDto,
-  security?: SecuritySignalsDto
+  security?: SecuritySignalsDto,
+  templateRules?: TemplateRulesEvidenceDto
 ): EvidencePackDto {
   return {
     version: EVIDENCE_PACK_VERSION,
@@ -94,7 +97,8 @@ export function buildEvidencePackV1(
     unverified_areas: context.unverifiedAreas,
     fetch_errors: context.fetchErrors,
     security,
-    change_graph: changeGraph
+    change_graph: changeGraph,
+    template_rules: templateRules
   };
 }
 
@@ -136,6 +140,11 @@ export function composeAnalysisReport(
     }
     return true;
   });
+  const templateRuleFindings = templateRuleMatchesToFindings(
+    input.evidencePack.template_rules,
+    allowedPaths,
+    validationErrors
+  );
 
   return {
     id: reportId(input.analysisJob.id),
@@ -148,7 +157,7 @@ export function composeAnalysisReport(
     summary,
     riskLevel,
     recommendation,
-    findings: verifiedFindings,
+    findings: [...templateRuleFindings, ...verifiedFindings],
     missingTests,
     evidencePack: input.evidencePack,
     promptVersions: input.promptVersions,
@@ -157,6 +166,38 @@ export function composeAnalysisReport(
     validationErrors,
     generatedAt: new Date()
   };
+}
+
+function templateRuleMatchesToFindings(
+  templateRules: TemplateRulesEvidenceDto | undefined,
+  allowedPaths: Set<string>,
+  validationErrors: Record<string, unknown>[]
+): AnalysisFindingDto[] {
+  if (!templateRules) {
+    return [];
+  }
+
+  return templateRules.matches.flatMap((match, index) => {
+    if (!allowedPaths.has(match.file_path)) {
+      validationErrors.push({
+        level: "warning",
+        code: "template_rule_unknown_file",
+        message: `Template rule match ${index} references file outside evidence pack: ${match.file_path}`
+      });
+      return [];
+    }
+    const rule = BUILTIN_TEMPLATE_RULES.find((item) => item.id === match.rule_id);
+    return [
+      {
+        severity: match.severity,
+        title: rule?.name ?? match.rule_id,
+        description: match.evidence,
+        file_path: match.file_path,
+        evidence: match.evidence,
+        recommendation: match.recommendation
+      }
+    ];
+  });
 }
 
 export function toAnalysisReportDto(

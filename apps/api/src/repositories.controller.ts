@@ -1,4 +1,18 @@
-import { Controller, Get, Inject, Param, Req } from "@nestjs/common";
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Get,
+  Inject,
+  NotFoundException,
+  Param,
+  Patch,
+  Req
+} from "@nestjs/common";
+import {
+  normalizeRepositorySettings,
+  templateRulesForSettings
+} from "@shipguard/shared";
 import { Request } from "express";
 import { apiOk } from "./common/api-response";
 import {
@@ -6,11 +20,11 @@ import {
   ShipGuardStore
 } from "./persistence/shipguard-store.port";
 
-@Controller("/api/v1/orgs/:orgId/repositories")
+@Controller()
 export class RepositoriesController {
   constructor(@Inject(SHIPGUARD_STORE) private readonly store: ShipGuardStore) {}
 
-  @Get()
+  @Get("/api/v1/orgs/:orgId/repositories")
   async list(
     @Param("orgId") organizationId: string,
     @Req() request: Request
@@ -32,6 +46,78 @@ export class RepositoriesController {
       })),
       request
     );
+  }
+
+  @Get("/api/v1/repositories/:repoId/settings")
+  async getSettings(
+    @Param("repoId") repositoryId: string,
+    @Req() request: Request
+  ): Promise<unknown> {
+    const repository = await this.store.getRepository(repositoryId);
+    if (!repository) {
+      throw new NotFoundException("Repository not found");
+    }
+    return apiOk(normalizeRepositorySettings(repository.settings ?? {}), request);
+  }
+
+  @Patch("/api/v1/repositories/:repoId/settings")
+  async updateSettings(
+    @Param("repoId") repositoryId: string,
+    @Body() body: unknown,
+    @Req() request: Request
+  ): Promise<unknown> {
+    const repository = await this.store.getRepository(repositoryId);
+    if (!repository) {
+      throw new NotFoundException("Repository not found");
+    }
+
+    const merged = {
+      ...(repository.settings ?? {}),
+      ...(typeof body === "object" && body !== null ? body : {})
+    };
+    let settings;
+    try {
+      settings = normalizeRepositorySettings(merged);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Invalid settings";
+      throw new BadRequestException(message);
+    }
+
+    const updated = await this.store.updateRepositorySettings(
+      repositoryId,
+      settings
+    );
+    if (!updated) {
+      throw new NotFoundException("Repository not found");
+    }
+
+    await this.store.appendAuditLog({
+      organizationId: updated.organizationId,
+      actorType: "internal",
+      action: "repository_settings_updated",
+      resourceType: "repository",
+      resourceId: updated.id,
+      metadata: {
+        ruleset_version: settings.ruleset_version,
+        enabled_template_rules: settings.enabled_template_rules,
+        risk_paths_count: settings.risk_paths.length
+      }
+    });
+
+    return apiOk(settings, request);
+  }
+
+  @Get("/api/v1/repositories/:repoId/rules")
+  async listRules(
+    @Param("repoId") repositoryId: string,
+    @Req() request: Request
+  ): Promise<unknown> {
+    const repository = await this.store.getRepository(repositoryId);
+    if (!repository) {
+      throw new NotFoundException("Repository not found");
+    }
+    const settings = normalizeRepositorySettings(repository.settings ?? {});
+    return apiOk(templateRulesForSettings(settings), request);
   }
 }
 

@@ -1,7 +1,8 @@
 import {
   GITHUB_CHECK_NAME,
   GitHubCheckConclusion,
-  MergeRecommendation
+  MergeRecommendation,
+  RiskLevel
 } from "@shipguard/shared";
 import { AnalysisReportRecord } from "../persistence/worker-store.port";
 
@@ -14,8 +15,15 @@ export interface GithubCheckOutput {
 }
 
 export function checkConclusionForRecommendation(
-  recommendation: MergeRecommendation
+  recommendation: MergeRecommendation,
+  options: { failOnHighRisk?: boolean; riskLevel?: RiskLevel } = {}
 ): GitHubCheckConclusion {
+  if (
+    options.failOnHighRisk &&
+    (options.riskLevel === "high" || options.riskLevel === "critical")
+  ) {
+    return "failure";
+  }
   if (recommendation === "safe_to_merge") {
     return "success";
   }
@@ -55,6 +63,15 @@ export function renderGithubCheckOutput(
   );
   const missingTests = report.missingTests.slice(0, 5).map((missingTest, index) =>
     `${index + 1}. **${missingTest.area}**: ${missingTest.suggested_test}`
+  );
+  const templateRuleMatches = report.evidencePack.template_rules?.matches ?? [];
+  const templateRuleLines = templateRuleMatches.slice(0, 5).map((match, index) =>
+    [
+      `${index + 1}. **${match.rule_id}** (${match.severity})`,
+      `   - File: \`${match.file_path}\``,
+      `   - ${match.evidence}`,
+      `   - Recommendation: ${match.recommendation}`
+    ].join("\n")
   );
 
   const checkRuns = report.evidencePack.ci.check_runs.slice(0, 8).map((check) => {
@@ -122,6 +139,11 @@ export function renderGithubCheckOutput(
       findings.length > 0 ? findings.join("\n") : "No findings reported.",
       "",
       ...changeGraphLines,
+      "## Template Rule Matches",
+      templateRuleLines.length > 0
+        ? templateRuleLines.join("\n")
+        : "No template rules matched.",
+      "",
       "## Missing Tests",
       missingTests.length > 0
         ? missingTests.join("\n")

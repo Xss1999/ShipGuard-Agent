@@ -157,6 +157,16 @@ describe("ShipGuard Sprint 1 API", () => {
       });
   });
 
+  it("exposes healthz without internal token", async () => {
+    await request(app.getHttpServer())
+      .get("/healthz")
+      .expect(200)
+      .expect(({ body }) => {
+        assert.equal(body.data.status, "ok");
+        assert.equal(body.data.service, "shipguard_api");
+      });
+  });
+
   it("lists PRs, exposes analysis jobs, and creates one active manual rerun", async () => {
     const payload = JSON.stringify({
       action: "opened",
@@ -450,6 +460,193 @@ describe("ShipGuard Sprint 1 API", () => {
       .expect(404)
       .expect(({ body }) => {
         assert.equal(body.error.code, "not_found");
+      });
+  });
+
+  it("reads and updates repository settings and lists template rules", async () => {
+    store.organizations.push({
+      id: "org_acme",
+      name: "acme",
+      slug: "acme"
+    });
+    store.repositories.push({
+      id: "repo_1001",
+      organizationId: "org_acme",
+      provider: "github",
+      providerRepoId: 1001,
+      owner: "acme",
+      name: "billing-service",
+      fullName: "acme/billing-service",
+      defaultBranch: "main",
+      isActive: true,
+      settings: {}
+    });
+
+    await request(app.getHttpServer())
+      .get("/api/v1/repositories/repo_1001/settings")
+      .expect(401);
+
+    await request(app.getHttpServer())
+      .get("/api/v1/repositories/repo_1001/settings")
+      .set("X-ShipGuard-Internal-Token", INTERNAL_TOKEN)
+      .expect(200)
+      .expect(({ body }) => {
+        assert.equal(body.data.auto_analyze_pr, true);
+        assert.equal(body.data.publish_pr_comment, false);
+        assert.equal(body.data.ruleset_version, "template_rules_v1");
+        assert.equal(
+          body.data.enabled_template_rules.migration_rollback_required,
+          true
+        );
+      });
+
+    await request(app.getHttpServer())
+      .patch("/api/v1/repositories/repo_1001/settings")
+      .set("X-ShipGuard-Internal-Token", INTERNAL_TOKEN)
+      .send({ publish_pr_comment: true })
+      .expect(400)
+      .expect(({ body }) => {
+        assert.equal(body.error.code, "validation_error");
+      });
+
+    await request(app.getHttpServer())
+      .patch("/api/v1/repositories/repo_1001/settings")
+      .set("X-ShipGuard-Internal-Token", INTERNAL_TOKEN)
+      .send({
+        enabled_template_rules: {
+          migration_rollback_required: false
+        },
+        risk_paths: [
+          {
+            id: "risk_billing",
+            name: "Billing",
+            patterns: ["services/billing/**"],
+            severity: "high",
+            enabled: true
+          }
+        ]
+      })
+      .expect(200)
+      .expect(({ body }) => {
+        assert.equal(
+          body.data.enabled_template_rules.migration_rollback_required,
+          false
+        );
+        assert.equal(body.data.risk_paths[0].id, "risk_billing");
+      });
+
+    await request(app.getHttpServer())
+      .get("/api/v1/repositories/repo_1001/rules")
+      .set("X-ShipGuard-Internal-Token", INTERNAL_TOKEN)
+      .expect(200)
+      .expect(({ body }) => {
+        const migrationRule = body.data.find(
+          (rule: { id: string }) => rule.id === "migration_rollback_required"
+        );
+        assert.equal(migrationRule.enabled, false);
+        assert.equal(migrationRule.source, "builtin");
+        assert.equal(migrationRule.ruleset_version, "template_rules_v1");
+      });
+  });
+
+  it("returns alpha metrics through the internal API only", async () => {
+    store.organizations.push({
+      id: "org_acme",
+      name: "acme",
+      slug: "acme"
+    });
+    store.repositories.push({
+      id: "repo_1001",
+      organizationId: "org_acme",
+      provider: "github",
+      providerRepoId: 1001,
+      owner: "acme",
+      name: "billing-service",
+      fullName: "acme/billing-service",
+      defaultBranch: "main",
+      isActive: true
+    });
+    store.pullRequests.push({
+      id: "pr_7",
+      organizationId: "org_acme",
+      repositoryId: "repo_1001",
+      provider: "github",
+      providerPrId: 2002,
+      number: 7,
+      title: "Add billing",
+      state: "open",
+      baseBranch: "main",
+      headBranch: "feature/billing"
+    });
+    store.analysisJobs.push(
+      {
+        id: "job_succeeded",
+        organizationId: "org_acme",
+        repositoryId: "repo_1001",
+        pullRequestId: "pr_7",
+        triggerType: "manual",
+        mode: "full",
+        status: "succeeded",
+        priority: 100,
+        retryCount: 0,
+        createdAt: new Date()
+      },
+      {
+        id: "job_failed",
+        organizationId: "org_acme",
+        repositoryId: "repo_1001",
+        pullRequestId: "pr_7",
+        triggerType: "manual",
+        mode: "full",
+        status: "failed",
+        priority: 100,
+        retryCount: 0,
+        errorCode: "github_check_forbidden",
+        createdAt: new Date()
+      }
+    );
+    store.githubCheckRuns.push({
+      id: "check_1",
+      organizationId: "org_acme",
+      repositoryId: "repo_1001",
+      pullRequestId: "pr_7",
+      analysisJobId: "job_failed",
+      analysisReportId: "report_1",
+      headSha: "head456",
+      checkRunId: null,
+      status: "publish_failed",
+      conclusion: null,
+      detailsUrl: "https://shipguard.example/reports/report_1",
+      publishError: "Checks permission is read-only",
+      retryCount: 0,
+      publishedAt: null
+    });
+    store.feedback.push({
+      id: "feedback_1",
+      report_id: "report_1",
+      github_login: "alice",
+      rating: "accurate",
+      comment: null,
+      labels: [],
+      created_at: new Date().toISOString()
+    });
+
+    await request(app.getHttpServer())
+      .get("/api/v1/ops/alpha-metrics")
+      .expect(401);
+
+    await request(app.getHttpServer())
+      .get("/api/v1/ops/alpha-metrics")
+      .set("X-ShipGuard-Internal-Token", INTERNAL_TOKEN)
+      .expect(200)
+      .expect(({ body }) => {
+        assert.equal(body.data.window_hours, 24);
+        assert.equal(body.data.jobs.total, 2);
+        assert.equal(body.data.jobs.succeeded, 1);
+        assert.equal(body.data.jobs.failed, 1);
+        assert.equal(body.data.jobs.success_rate, 0.5);
+        assert.equal(body.data.github_checks.publish_failed, 1);
+        assert.equal(body.data.feedback.total, 1);
       });
   });
 });

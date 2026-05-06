@@ -1,7 +1,8 @@
 import {
   AnalysisJobQueuePayload,
   PULL_REQUEST_CONTEXT_VERSION,
-  CHANGEGRAPH_LITE_VERSION
+  CHANGEGRAPH_LITE_VERSION,
+  normalizeRepositorySettings
 } from "@shipguard/shared";
 import { createHash } from "node:crypto";
 import {
@@ -38,6 +39,10 @@ import {
   buildDiffText
 } from "../security/prompt-injection-detector";
 import { redactRecord } from "../security/redaction";
+import {
+  applyTemplateRuleRecommendationFloor,
+  evaluateTemplateRules
+} from "./template-rules";
 
 export const MAX_ANALYSIS_JOB_ATTEMPTS = 3;
 
@@ -131,12 +136,21 @@ export class AnalysisJobProcessor {
         prompt_injection_signals: injectionSignals,
         redaction_applied: true
       };
+      const repositorySettings = normalizeRepositorySettings(
+        bundle.repository.settings ?? {}
+      );
+      const templateRules = evaluateTemplateRules({
+        settings: repositorySettings,
+        context: contextRecord,
+        changeGraph
+      });
 
       let analysisReport = await this.analysisEngine.analyze(
         bundle,
         contextRecord,
         changeGraph,
-        securitySignals
+        securitySignals,
+        templateRules
       );
 
       analysisReport = {
@@ -161,6 +175,13 @@ export class AnalysisJobProcessor {
           )
         };
       }
+      analysisReport = {
+        ...analysisReport,
+        recommendation: applyTemplateRuleRecommendationFloor(
+          analysisReport.recommendation,
+          templateRules.matches
+        )
+      };
       await this.store.saveAnalysisReport(analysisReport);
       await this.publishGithubCheck(bundle, analysisReport);
       await this.store.markAnalysisJobSucceeded(
@@ -217,7 +238,12 @@ export class AnalysisJobProcessor {
         headSha: report.headSha ?? bundle.analysisJob.headSha ?? "",
         reportId: report.id,
         detailsUrl,
-        conclusion: checkConclusionForRecommendation(report.recommendation),
+        conclusion: checkConclusionForRecommendation(report.recommendation, {
+          failOnHighRisk: normalizeRepositorySettings(
+            bundle.repository.settings ?? {}
+          ).fail_check_on_high_risk,
+          riskLevel: report.riskLevel
+        }),
         output: renderGithubCheckOutput(report, detailsUrl),
         existingCheckRunId: existing?.checkRunId ?? null
       });

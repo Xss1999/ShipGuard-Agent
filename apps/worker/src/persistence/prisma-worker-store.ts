@@ -83,7 +83,8 @@ export class PrismaWorkerStore implements WorkerStore {
         owner: repository.owner,
         name: repository.name,
         fullName: repository.fullName,
-        defaultBranch: repository.defaultBranch
+        defaultBranch: repository.defaultBranch,
+        settings: repository.settings
       },
       pullRequest: {
         id: pullRequest.id,

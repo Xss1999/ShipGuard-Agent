@@ -3,7 +3,9 @@ import { ApiExceptionFilter } from "./common/api-exception.filter";
 import { AnalysisJobsController } from "./analysis-jobs.controller";
 import { ReportAccessController } from "./authz/report-access.controller";
 import { ReportFeedbackController } from "./report-feedback.controller";
+import { HealthController } from "./health.controller";
 import { OrganizationsController } from "./organizations.controller";
+import { OpsController } from "./ops.controller";
 import { PullRequestsController } from "./pull-requests.controller";
 import { RepositoriesController } from "./repositories.controller";
 import {
@@ -26,7 +28,9 @@ import { APP_FILTER, APP_GUARD } from "@nestjs/core";
 @Module({
   controllers: [
     GitHubWebhookController,
+    HealthController,
     OrganizationsController,
+    OpsController,
     RepositoriesController,
     PullRequestsController,
     AnalysisJobsController,

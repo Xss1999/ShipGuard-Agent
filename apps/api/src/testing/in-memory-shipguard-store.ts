@@ -17,6 +17,7 @@ import {
   ReportFeedbackDto,
   ReportFeedbackSummaryDto
 } from "../persistence/shipguard-store.port";
+import { RepositorySettingsDto } from "@shipguard/shared";
 import { joinStableId } from "../ids";
 import { randomUUID } from "node:crypto";
 
@@ -97,6 +98,24 @@ export class InMemoryShipGuardStore implements ShipGuardStore {
     return this.repositories
       .filter((repository) => repository.organizationId === organizationId)
       .sort((a, b) => a.fullName.localeCompare(b.fullName));
+  }
+
+  async getRepository(repositoryId: string): Promise<RepositoryRecord | null> {
+    return this.repositories.find((repository) => repository.id === repositoryId) ?? null;
+  }
+
+  async updateRepositorySettings(
+    repositoryId: string,
+    settings: RepositorySettingsDto
+  ): Promise<RepositoryRecord | null> {
+    const repository = this.repositories.find(
+      (candidate) => candidate.id === repositoryId
+    );
+    if (!repository) {
+      return null;
+    }
+    repository.settings = settings;
+    return repository;
   }
 
   async listPullRequestsByRepository(
@@ -276,6 +295,41 @@ export class InMemoryShipGuardStore implements ShipGuardStore {
       else if (fb.rating === "incorrect") ratings.incorrect++;
     }
     return { total: feedbacks.length, ratings };
+  }
+
+  async getAlphaMetrics(since: Date) {
+    const jobs = this.analysisJobs.filter(
+      (job) => !job.createdAt || job.createdAt >= since
+    );
+    const succeeded = jobs.filter((job) => job.status === "succeeded").length;
+    const failed = jobs.filter((job) => job.status === "failed").length;
+    const running = jobs.filter((job) => job.status === "running").length;
+    const queued = jobs.filter((job) => job.status === "queued").length;
+    const publishFailed = this.githubCheckRuns.filter(
+      (checkRun) => checkRun.status === "publish_failed"
+    ).length;
+    const feedback = await this.getReportFeedbackSummary("");
+    feedback.total = this.feedback.length;
+    feedback.ratings = { accurate: 0, partially_useful: 0, incorrect: 0 };
+    for (const fb of this.feedback) {
+      feedback.ratings[fb.rating] += 1;
+    }
+
+    return {
+      windowHours: 24,
+      jobs: {
+        total: jobs.length,
+        succeeded,
+        failed,
+        running,
+        queued,
+        successRate: jobs.length === 0 ? 0 : succeeded / jobs.length
+      },
+      githubChecks: {
+        publishFailed
+      },
+      feedback
+    };
   }
 
   private upsert<T extends { id: string }>(collection: T[], record: T): void {

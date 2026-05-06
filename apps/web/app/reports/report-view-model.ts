@@ -14,6 +14,12 @@ export interface ChangeGraphViewModel {
   generatedAt: string;
 }
 
+export interface TemplateRulesViewModel {
+  rulesetVersion: string;
+  enabledRules: string[];
+  matches: UnknownRecord[];
+}
+
 export interface ReportViewModel {
   reportId: string;
   analysisJobId: string;
@@ -34,6 +40,7 @@ export interface ReportViewModel {
   unverifiedAreas: UnknownRecord[];
   fetchErrors: UnknownRecord[];
   changeGraph: ChangeGraphViewModel | null;
+  templateRules: TemplateRulesViewModel | null;
   modelLabel: string;
   promptLabel: string;
   generatedAt: string;
@@ -69,9 +76,23 @@ export function buildReportViewModel(
     unverifiedAreas: recordArray(evidencePack.unverified_areas),
     fetchErrors: recordArray(evidencePack.fetch_errors),
     changeGraph: extractChangeGraph(evidencePack),
+    templateRules: extractTemplateRules(evidencePack),
     modelLabel: modelLabel(modelInfo),
     promptLabel: Object.keys(report.prompt_versions).join(", ") || "n/a",
     generatedAt: report.generated_at
+  };
+}
+
+function extractTemplateRules(
+  evidencePack: UnknownRecord
+): TemplateRulesViewModel | null {
+  const templateRules = asRecord(evidencePack.template_rules);
+  if (Object.keys(templateRules).length === 0) return null;
+
+  return {
+    rulesetVersion: stringValue(templateRules.ruleset_version, "n/a"),
+    enabledRules: stringArray(templateRules.enabled_rules),
+    matches: recordArray(templateRules.matches)
   };
 }
 
@@ -104,6 +125,12 @@ function recordArray(value: unknown): UnknownRecord[] {
 
 function stringValue(value: unknown, fallback: string): string {
   return typeof value === "string" && value.trim() !== "" ? value : fallback;
+}
+
+function stringArray(value: unknown): string[] {
+  return Array.isArray(value)
+    ? value.filter((item): item is string => typeof item === "string")
+    : [];
 }
 
 function numberValue(value: unknown): number | null {
