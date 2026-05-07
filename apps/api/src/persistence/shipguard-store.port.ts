@@ -1,7 +1,11 @@
 import type {
   ReportFeedbackDto,
+  ReportFeedbackLabel,
   ReportFeedbackRating,
   ReportFeedbackSummaryDto,
+  PilotFeedbackSummaryDto,
+  PilotPrItemDto,
+  PilotSummaryDto,
   RepositorySettingsDto
 } from "@shipguard/shared";
 import {
@@ -17,7 +21,15 @@ import {
   ScmProvider
 } from "@shipguard/shared";
 
-export type { ReportFeedbackDto, ReportFeedbackRating, ReportFeedbackSummaryDto };
+export type {
+  PilotFeedbackSummaryDto,
+  PilotPrItemDto,
+  PilotSummaryDto,
+  ReportFeedbackDto,
+  ReportFeedbackLabel,
+  ReportFeedbackRating,
+  ReportFeedbackSummaryDto
+};
 
 export const SHIPGUARD_STORE = Symbol("SHIPGUARD_STORE");
 
@@ -245,8 +257,11 @@ export interface ShipGuardStore {
     githubLogin: string;
     rating: ReportFeedbackRating;
     comment?: string | null;
-    labels?: string[];
+    labels?: ReportFeedbackLabel[];
   }): Promise<ReportFeedbackDto | null>;
   getReportFeedbackSummary(reportId: string): Promise<ReportFeedbackSummaryDto>;
   getAlphaMetrics(since: Date): Promise<AlphaMetricsRecord>;
+  getPilotPullRequests(since: Date): Promise<PilotPrItemDto[]>;
+  getPilotFeedbackSummary(since: Date): Promise<PilotFeedbackSummaryDto>;
+  getPilotSummary(since: Date): Promise<PilotSummaryDto>;
 }

@@ -13,8 +13,12 @@ import {
   AnalysisJobRecord,
   GithubCheckRunRecord,
   ManualAnalysisJobInput,
+  PilotFeedbackSummaryDto,
+  PilotPrItemDto,
+  PilotSummaryDto,
   ReportAccessContext,
   ReportFeedbackDto,
+  ReportFeedbackLabel,
   ReportFeedbackSummaryDto
 } from "../persistence/shipguard-store.port";
 import { RepositorySettingsDto } from "@shipguard/shared";
@@ -268,7 +272,7 @@ export class InMemoryShipGuardStore implements ShipGuardStore {
     githubLogin: string;
     rating: string;
     comment?: string | null;
-    labels?: string[];
+    labels?: ReportFeedbackLabel[];
   }): Promise<ReportFeedbackDto | null> {
     const report = this.reports.find((r) => r.id === input.reportId);
     if (!report) return null;
@@ -316,7 +320,7 @@ export class InMemoryShipGuardStore implements ShipGuardStore {
     }
 
     return {
-      windowHours: 24,
+      windowHours: hoursSince(since),
       jobs: {
         total: jobs.length,
         succeeded,
@@ -327,6 +331,127 @@ export class InMemoryShipGuardStore implements ShipGuardStore {
       },
       githubChecks: {
         publishFailed
+      },
+      feedback
+    };
+  }
+
+  async getPilotPullRequests(since: Date): Promise<PilotPrItemDto[]> {
+    const prs = this.pullRequests.filter(
+      (pullRequest) => !pullRequest.updatedAt || pullRequest.updatedAt >= since
+    );
+
+    return prs
+      .map((pullRequest): PilotPrItemDto | null => {
+        const repository = this.repositories.find(
+          (candidate) => candidate.id === pullRequest.repositoryId
+        );
+        if (!repository) {
+          return null;
+        }
+
+        const latestJob = this.analysisJobs
+          .filter((job) => job.pullRequestId === pullRequest.id)
+          .sort((a, b) => recordTime(b) - recordTime(a))[0];
+        const latestReport = this.latestReportForPullRequest(pullRequest);
+        const checkRun = latestReport
+          ? this.githubCheckRuns.find(
+              (candidate) => candidate.analysisReportId === latestReport.id
+            ) ?? null
+          : null;
+        const feedbackSummary = latestReport
+          ? this.feedbackSummaryForReport(latestReport.id)
+          : {
+              total: 0,
+              ratings: { accurate: 0, partially_useful: 0, incorrect: 0 },
+              labels: emptyFeedbackLabelCounts()
+            };
+
+        return {
+          repository: {
+            id: repository.id,
+            full_name: repository.fullName
+          },
+          pull_request: {
+            id: pullRequest.id,
+            number: pullRequest.number,
+            title: pullRequest.title,
+            state: pullRequest.state,
+            author: pullRequest.authorLogin ?? null,
+            head_sha: pullRequest.headSha ?? null,
+            updated_at: pullRequest.updatedAt?.toISOString() ?? null
+          },
+          latest_job: latestJob
+            ? {
+                id: latestJob.id,
+                status: latestJob.status,
+                error_code: latestJob.errorCode ?? null,
+                error_message: latestJob.errorMessage ?? null
+              }
+            : null,
+          latest_report: latestReport
+            ? {
+                id: latestReport.id,
+                risk_level: latestReport.riskLevel,
+                recommendation: latestReport.recommendation,
+                generated_at: latestReport.generatedAt.toISOString()
+              }
+            : null,
+          github_check: checkRun
+            ? {
+                check_run_id: checkRun.checkRunId,
+                status: checkRun.status,
+                conclusion: checkRun.conclusion,
+                details_url: checkRun.detailsUrl ?? null,
+                publish_error: checkRun.publishError
+              }
+            : null,
+          feedback: {
+            total: feedbackSummary.total,
+            ratings: feedbackSummary.ratings,
+            has_feedback: feedbackSummary.total > 0,
+            labels: feedbackSummary.labels
+          }
+        };
+      })
+      .filter((item): item is PilotPrItemDto => item !== null)
+      .sort(
+        (a, b) =>
+          new Date(b.pull_request.updated_at ?? 0).getTime() -
+          new Date(a.pull_request.updated_at ?? 0).getTime()
+      );
+  }
+
+  async getPilotFeedbackSummary(
+    since: Date
+  ): Promise<PilotFeedbackSummaryDto> {
+    return this.buildPilotFeedbackSummary(since);
+  }
+
+  async getPilotSummary(since: Date): Promise<PilotSummaryDto> {
+    const [prs, alphaMetrics, feedback] = await Promise.all([
+      this.getPilotPullRequests(since),
+      this.getAlphaMetrics(since),
+      this.getPilotFeedbackSummary(since)
+    ]);
+
+    return {
+      window_hours: hoursSince(since),
+      prs: {
+        total: prs.length,
+        with_reports: prs.filter((pr) => pr.latest_report !== null).length,
+        with_feedback: prs.filter((pr) => pr.feedback.has_feedback).length
+      },
+      jobs: {
+        total: alphaMetrics.jobs.total,
+        succeeded: alphaMetrics.jobs.succeeded,
+        failed: alphaMetrics.jobs.failed,
+        running: alphaMetrics.jobs.running,
+        queued: alphaMetrics.jobs.queued,
+        success_rate: alphaMetrics.jobs.successRate
+      },
+      github_checks: {
+        publish_failed: alphaMetrics.githubChecks.publishFailed
       },
       feedback
     };
@@ -397,4 +522,123 @@ export class InMemoryShipGuardStore implements ShipGuardStore {
       latestRiskLevel: latestReport?.riskLevel ?? null
     };
   }
+
+  private latestReportForPullRequest(
+    pullRequest: PullRequestRecord
+  ): AnalysisReportRecord | null {
+    if (pullRequest.latestReportId) {
+      const report =
+        this.reports.find((candidate) => candidate.id === pullRequest.latestReportId) ??
+        null;
+      if (report) {
+        return report;
+      }
+    }
+
+    return (
+      this.reports
+        .filter((report) => report.pullRequestId === pullRequest.id)
+        .sort((a, b) => b.generatedAt.getTime() - a.generatedAt.getTime())[0] ??
+      null
+    );
+  }
+
+  private feedbackSummaryForReport(reportId: string) {
+    const labels = emptyFeedbackLabelCounts();
+    const ratings = { accurate: 0, partially_useful: 0, incorrect: 0 };
+    const feedbacks = this.feedback.filter((entry) => entry.report_id === reportId);
+    for (const entry of feedbacks) {
+      ratings[entry.rating] += 1;
+      for (const label of entry.labels) {
+        labels[label] += 1;
+      }
+    }
+    return {
+      total: feedbacks.length,
+      ratings,
+      labels
+    };
+  }
+
+  private buildPilotFeedbackSummary(since: Date): PilotFeedbackSummaryDto {
+    const reports = this.reports.filter((report) => report.generatedAt >= since);
+    const reportIds = new Set(reports.map((report) => report.id));
+    const feedbacks = this.feedback.filter(
+      (entry) =>
+        reportIds.has(entry.report_id) && new Date(entry.created_at).getTime() >= since.getTime()
+    );
+    const reportsWithFeedback = new Set(feedbacks.map((entry) => entry.report_id));
+    const ratings = { accurate: 0, partially_useful: 0, incorrect: 0 };
+    const labels = emptyFeedbackLabelCounts();
+    let scoreTotal = 0;
+
+    for (const entry of feedbacks) {
+      ratings[entry.rating] += 1;
+      scoreTotal += feedbackScore(entry.rating);
+      for (const label of entry.labels) {
+        labels[label] += 1;
+      }
+    }
+
+    const highRiskReports = reports.filter(
+      (report) => report.riskLevel === "high" || report.riskLevel === "critical"
+    );
+    const acceptedHighRiskReports = highRiskReports.filter((report) =>
+      feedbacks.some(
+        (entry) =>
+          entry.report_id === report.id &&
+          (entry.rating === "accurate" || entry.rating === "partially_useful")
+      )
+    );
+    const suggestionReports = reports.filter((report) => report.missingTests.length > 0);
+
+    return {
+      total_reports: reports.length,
+      reports_with_feedback: reportsWithFeedback.size,
+      feedback_coverage_rate:
+        reports.length === 0 ? 0 : reportsWithFeedback.size / reports.length,
+      total_feedback: feedbacks.length,
+      ratings,
+      average_human_score:
+        feedbacks.length === 0
+          ? null
+          : Number((scoreTotal / feedbacks.length).toFixed(2)),
+      labels,
+      high_risk_report_count: highRiskReports.length,
+      high_risk_accepted_count: acceptedHighRiskReports.length,
+      high_risk_finding_acceptance_rate:
+        highRiskReports.length === 0
+          ? 0
+          : acceptedHighRiskReports.length / highRiskReports.length,
+      suggestion_report_count: suggestionReports.length,
+      adopted_suggestion_count: labels.adopted_suggestion,
+      suggestion_adoption_rate:
+        suggestionReports.length === 0
+          ? 0
+          : labels.adopted_suggestion / suggestionReports.length
+    };
+  }
+}
+
+function emptyFeedbackLabelCounts(): Record<ReportFeedbackLabel, number> {
+  return {
+    false_positive: 0,
+    missed_risk: 0,
+    useful_missing_test: 0,
+    adopted_suggestion: 0
+  };
+}
+
+function feedbackScore(rating: ReportFeedbackDto["rating"]): number {
+  if (rating === "accurate") return 5;
+  if (rating === "partially_useful") return 3;
+  return 1;
+}
+
+function recordTime(record: { updatedAt?: Date | null; createdAt?: Date | null }): number {
+  return (record.updatedAt ?? record.createdAt ?? new Date(0)).getTime();
+}
+
+function hoursSince(since: Date): number {
+  return Math.max(1, Math.round((Date.now() - since.getTime()) / (60 * 60 * 1000)));
 }

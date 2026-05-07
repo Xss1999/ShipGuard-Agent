@@ -11,6 +11,8 @@ import {
 import { Request } from "express";
 import { apiOk } from "./common/api-response";
 import {
+  REPORT_FEEDBACK_LABELS,
+  ReportFeedbackLabel,
   ReportFeedbackRating
 } from "@shipguard/shared";
 
@@ -48,7 +50,7 @@ export class ReportFeedbackController {
     }
 
     const comment = body.comment?.slice(0, 2000) ?? null;
-    const labels = (body.labels ?? []).slice(0, 10);
+    const labels = normalizeLabels(body.labels);
     const githubLogin = body.github_login ?? "anonymous";
 
     const report = await this.store.getAnalysisReport(reportId);
@@ -97,4 +99,17 @@ export class ReportFeedbackController {
     const summary = await this.store.getReportFeedbackSummary(reportId);
     return apiOk(summary, request);
   }
+}
+
+function normalizeLabels(value: unknown): ReportFeedbackLabel[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  const allowed = new Set<string>(REPORT_FEEDBACK_LABELS);
+  return value
+    .filter(
+      (label): label is ReportFeedbackLabel =>
+        typeof label === "string" && allowed.has(label)
+    )
+    .slice(0, 10);
 }

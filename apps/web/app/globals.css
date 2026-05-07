@@ -116,7 +116,8 @@ h2 {
 
 .statusGrid article,
 .reportMain,
-.sidePanel {
+.sidePanel,
+.opsPanel {
   border: 1px solid var(--line);
   border-radius: 8px;
   background: var(--panel);
@@ -267,6 +268,109 @@ h2 {
   font-size: 12px;
 }
 
+.feedbackForm {
+  display: grid;
+  gap: 12px;
+}
+
+.feedbackRatingGroup,
+.feedbackLabelGrid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px 16px;
+}
+
+.feedbackLabelGrid label {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #ffffff;
+  padding: 8px 10px;
+}
+
+.feedbackForm textarea {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  color: var(--ink);
+  font: inherit;
+  padding: 10px;
+  resize: vertical;
+}
+
+.opsMetricGrid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin-top: 24px;
+}
+
+.opsMetricGrid article {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  display: grid;
+  gap: 8px;
+  padding: 16px;
+}
+
+.opsMetricGrid span,
+.opsPanelHeader span,
+.opsTable small {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.opsMetricGrid strong {
+  font-size: 26px;
+}
+
+.opsPanel {
+  margin-top: 16px;
+}
+
+.opsPanelHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.opsTableWrap {
+  overflow-x: auto;
+}
+
+.opsTable {
+  border-collapse: collapse;
+  width: 100%;
+}
+
+.opsTable th,
+.opsTable td {
+  border-top: 1px solid var(--line);
+  padding: 12px 10px;
+  text-align: left;
+  vertical-align: top;
+}
+
+.opsTable td {
+  min-width: 150px;
+}
+
+.opsTable td:first-child {
+  min-width: 280px;
+}
+
+.opsTable td,
+.opsTable td > * {
+  display: grid;
+  gap: 4px;
+}
+
+.opsTable code {
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
 dt {
   color: var(--muted);
   font-size: 13px;
@@ -290,6 +394,7 @@ dd {
   }
 
   .statusGrid,
+  .opsMetricGrid,
   .reportLayout {
     grid-template-columns: 1fr;
   }

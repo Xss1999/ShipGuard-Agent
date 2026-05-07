@@ -351,13 +351,22 @@ export interface SecuritySignalsDto {
 
 export type ReportFeedbackRating = "accurate" | "partially_useful" | "incorrect";
 
+export const REPORT_FEEDBACK_LABELS = [
+  "false_positive",
+  "missed_risk",
+  "useful_missing_test",
+  "adopted_suggestion"
+] as const;
+
+export type ReportFeedbackLabel = (typeof REPORT_FEEDBACK_LABELS)[number];
+
 export interface ReportFeedbackDto {
   id: string;
   report_id: string;
   github_login: string;
   rating: ReportFeedbackRating;
   comment: string | null;
-  labels: string[];
+  labels: ReportFeedbackLabel[];
   created_at: string;
 }
 
@@ -373,7 +382,83 @@ export interface ReportFeedbackSummaryDto {
 export interface CreateReportFeedbackInput {
   rating: ReportFeedbackRating;
   comment?: string;
-  labels?: string[];
+  labels?: ReportFeedbackLabel[];
+}
+
+export interface PilotPrItemDto {
+  repository: {
+    id: string;
+    full_name: string;
+  };
+  pull_request: {
+    id: string;
+    number: number;
+    title: string;
+    state: string;
+    author: string | null;
+    head_sha: string | null;
+    updated_at: string | null;
+  };
+  latest_job: {
+    id: string;
+    status: AnalysisJobStatus;
+    error_code: string | null;
+    error_message: string | null;
+  } | null;
+  latest_report: {
+    id: string;
+    risk_level: RiskLevel;
+    recommendation: MergeRecommendation;
+    generated_at: string;
+  } | null;
+  github_check: {
+    check_run_id: number | null;
+    status: GitHubCheckStatus;
+    conclusion: GitHubCheckConclusion | null;
+    details_url: string | null;
+    publish_error: string | null;
+  } | null;
+  feedback: ReportFeedbackSummaryDto & {
+    has_feedback: boolean;
+    labels: Record<ReportFeedbackLabel, number>;
+  };
+}
+
+export interface PilotFeedbackSummaryDto {
+  total_reports: number;
+  reports_with_feedback: number;
+  feedback_coverage_rate: number;
+  total_feedback: number;
+  ratings: ReportFeedbackSummaryDto["ratings"];
+  average_human_score: number | null;
+  labels: Record<ReportFeedbackLabel, number>;
+  high_risk_report_count: number;
+  high_risk_accepted_count: number;
+  high_risk_finding_acceptance_rate: number;
+  suggestion_report_count: number;
+  adopted_suggestion_count: number;
+  suggestion_adoption_rate: number;
+}
+
+export interface PilotSummaryDto {
+  window_hours: number;
+  prs: {
+    total: number;
+    with_reports: number;
+    with_feedback: number;
+  };
+  jobs: {
+    total: number;
+    succeeded: number;
+    failed: number;
+    running: number;
+    queued: number;
+    success_rate: number;
+  };
+  github_checks: {
+    publish_failed: number;
+  };
+  feedback: PilotFeedbackSummaryDto;
 }
 
 export interface AnalysisFindingDto {

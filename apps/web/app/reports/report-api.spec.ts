@@ -1,6 +1,11 @@
 import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
-import { authorizeReportAccess, fetchReport, requestManualRerun } from "./report-api";
+import {
+  authorizeReportAccess,
+  fetchReport,
+  requestManualRerun,
+  submitFeedback
+} from "./report-api";
 
 describe("Report API client", () => {
   const originalFetch = globalThis.fetch;
@@ -44,5 +49,41 @@ describe("Report API client", () => {
         "internal_secret"
       );
     }
+  });
+
+  it("submits feedback labels with the internal API token", async () => {
+    process.env.SHIPGUARD_INTERNAL_API_TOKEN = "internal_secret";
+    let captured: { url: string; init?: RequestInit } | null = null;
+    globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      captured = { url: String(url), init };
+      return new Response(
+        JSON.stringify({
+          data: {
+            id: "feedback_1",
+            report_id: "report_1",
+            github_login: "alice",
+            rating: "accurate",
+            comment: null,
+            labels: ["adopted_suggestion"],
+            created_at: "2026-05-07T00:00:00.000Z"
+          }
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    }) as typeof fetch;
+
+    await submitFeedback("report_1", "alice", "accurate", undefined, [
+      "adopted_suggestion"
+    ]);
+
+    assert.ok(captured);
+    const call = captured as { url: string; init?: RequestInit };
+    assert.equal(
+      new Headers(call.init?.headers).get("X-ShipGuard-Internal-Token"),
+      "internal_secret"
+    );
+    assert.deepEqual(JSON.parse(String(call.init?.body)).labels, [
+      "adopted_suggestion"
+    ]);
   });
 });

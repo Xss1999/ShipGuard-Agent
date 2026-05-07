@@ -10,6 +10,13 @@ import {
 } from "../report-api";
 import { buildReportViewModel, ChangeGraphViewModel } from "../report-view-model";
 
+const REPORT_FEEDBACK_LABEL_VALUES = [
+  "false_positive",
+  "missed_risk",
+  "useful_missing_test",
+  "adopted_suggestion"
+] as const;
+
 interface ReportPageProps {
   params: Promise<{
     reportId: string;
@@ -185,6 +192,14 @@ export default async function ReportPage({
                 <label>
                   <input type="radio" name="rating" value="incorrect" /> Incorrect
                 </label>
+              </div>
+              <div className="feedbackLabelGrid">
+                {REPORT_FEEDBACK_LABEL_VALUES.map((label) => (
+                  <label key={label}>
+                    <input type="checkbox" name="labels" value={label} />{" "}
+                    {formatFeedbackLabel(label)}
+                  </label>
+                ))}
               </div>
               <textarea
                 name="comment"
@@ -377,14 +392,27 @@ async function submitReportFeedback(formData: FormData): Promise<void> {
   const reportId = String(formData.get("reportId") ?? "");
   const rating = String(formData.get("rating") ?? "");
   const comment = String(formData.get("comment") ?? "").trim() || undefined;
+  const labels = formData
+    .getAll("labels")
+    .map((label) => String(label))
+    .filter((label) =>
+      (REPORT_FEEDBACK_LABEL_VALUES as readonly string[]).includes(label)
+    );
   const session = await currentSession();
   if (!session) {
     redirect(loginUrl(reportId));
   }
 
   await authorizeReportAccess(reportId, session.login);
-  await submitFeedback(reportId, session.login, rating, comment);
+  await submitFeedback(reportId, session.login, rating, comment, labels);
   redirect(`/reports/${reportId}`);
+}
+
+function formatFeedbackLabel(label: string): string {
+  return label
+    .split("_")
+    .map((word) => word.charAt(0).toUpperCase() + word.slice(1))
+    .join(" ");
 }
 
 function formatDate(value: string): string {

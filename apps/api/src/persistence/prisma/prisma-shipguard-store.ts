@@ -1,5 +1,11 @@
 import { Injectable } from "@nestjs/common";
 import { RepositorySettingsDto } from "@shipguard/shared";
+import type {
+  PilotFeedbackSummaryDto,
+  PilotPrItemDto,
+  PilotSummaryDto,
+  ReportFeedbackLabel
+} from "@shipguard/shared";
 import { randomUUID } from "node:crypto";
 import { joinStableId, stableId } from "../../ids";
 import {
@@ -366,7 +372,7 @@ export class PrismaShipGuardStore implements ShipGuardStore {
     githubLogin: string;
     rating: ReportFeedbackRating;
     comment?: string | null;
-    labels?: string[];
+    labels?: ReportFeedbackLabel[];
   }): Promise<ReportFeedbackDto | null> {
     const report = await (this.prisma as any).analysisReport.findUnique({
       where: { id: input.reportId }
@@ -450,7 +456,7 @@ export class PrismaShipGuardStore implements ShipGuardStore {
     }
 
     return {
-      windowHours: 24,
+      windowHours: windowHoursSince(since),
       jobs: {
         total: jobs.length,
         succeeded,
@@ -466,6 +472,186 @@ export class PrismaShipGuardStore implements ShipGuardStore {
         total: feedbacks.length,
         ratings
       }
+    };
+  }
+
+  async getPilotPullRequests(since: Date): Promise<PilotPrItemDto[]> {
+    const pullRequests = await (this.prisma as any).pullRequest.findMany({
+      where: { updatedAt: { gte: since } },
+      orderBy: { updatedAt: "desc" }
+    });
+    if (pullRequests.length === 0) {
+      return [];
+    }
+
+    const pullRequestIds = pullRequests.map((pullRequest: any) => pullRequest.id);
+    const repositoryIds = [
+      ...new Set<string>(
+        pullRequests.map((pullRequest: any) => pullRequest.repositoryId)
+      )
+    ];
+    const [repositories, jobs, reports] = await Promise.all([
+      (this.prisma as any).repository.findMany({
+        where: { id: { in: repositoryIds } }
+      }),
+      (this.prisma as any).analysisJob.findMany({
+        where: { pullRequestId: { in: pullRequestIds } },
+        orderBy: { createdAt: "desc" }
+      }),
+      (this.prisma as any).analysisReport.findMany({
+        where: { pullRequestId: { in: pullRequestIds } },
+        orderBy: { generatedAt: "desc" }
+      })
+    ]);
+
+    const repositoriesById = new Map<string, any>(
+      repositories.map((repository: any) => [repository.id, repository])
+    );
+    const jobsByPullRequestId = groupBy(jobs, "pullRequestId");
+    const reportsByPullRequestId = groupBy(reports, "pullRequestId");
+    const reportIds = reports.map((report: any) => report.id);
+    const [checkRuns, feedbacks] = await Promise.all([
+      reportIds.length > 0
+        ? (this.prisma as any).githubCheckRun.findMany({
+            where: { analysisReportId: { in: reportIds } }
+          })
+        : [],
+      reportIds.length > 0
+        ? (this.prisma as any).reportFeedback.findMany({
+            where: { analysisReportId: { in: reportIds } }
+          })
+        : []
+    ]);
+    const checkRunsByReportId = new Map<string, any>(
+      checkRuns.map((checkRun: any) => [checkRun.analysisReportId, checkRun])
+    );
+    const feedbacksByReportId = groupBy(feedbacks, "analysisReportId");
+
+    return pullRequests.flatMap((pullRequest: any) => {
+      const repository = repositoriesById.get(pullRequest.repositoryId);
+      if (!repository) {
+        return [];
+      }
+      const latestReport = latestReportForPullRequest(
+        pullRequest,
+        reportsByPullRequestId.get(pullRequest.id) ?? []
+      );
+      const latestJob = (jobsByPullRequestId.get(pullRequest.id) ?? [])[0] ?? null;
+      const checkRun = latestReport
+        ? checkRunsByReportId.get(latestReport.id) ?? null
+        : null;
+      const feedbackSummary = summarizeFeedback(
+        latestReport ? feedbacksByReportId.get(latestReport.id) ?? [] : []
+      );
+
+      return [
+        {
+          repository: {
+            id: repository.id,
+            full_name: repository.fullName
+          },
+          pull_request: {
+            id: pullRequest.id,
+            number: pullRequest.number,
+            title: pullRequest.title,
+            state: pullRequest.state,
+            author: pullRequest.authorLogin ?? null,
+            head_sha: pullRequest.headSha ?? null,
+            updated_at: pullRequest.updatedAt?.toISOString?.() ?? null
+          },
+          latest_job: latestJob
+            ? {
+                id: latestJob.id,
+                status: latestJob.status,
+                error_code: latestJob.errorCode ?? null,
+                error_message: latestJob.errorMessage ?? null
+              }
+            : null,
+          latest_report: latestReport
+            ? {
+                id: latestReport.id,
+                risk_level: latestReport.riskLevel,
+                recommendation: latestReport.recommendation,
+                generated_at: latestReport.generatedAt.toISOString()
+              }
+            : null,
+          github_check: checkRun
+            ? {
+                check_run_id:
+                  checkRun.checkRunId === null ? null : Number(checkRun.checkRunId),
+                status: checkRun.status,
+                conclusion: checkRun.conclusion,
+                details_url: checkRun.detailsUrl,
+                publish_error: checkRun.publishError
+              }
+            : null,
+          feedback: {
+            total: feedbackSummary.total,
+            ratings: feedbackSummary.ratings,
+            has_feedback: feedbackSummary.total > 0,
+            labels: feedbackSummary.labels
+          }
+        }
+      ];
+    });
+  }
+
+  async getPilotFeedbackSummary(
+    since: Date
+  ): Promise<PilotFeedbackSummaryDto> {
+    const reports = await (this.prisma as any).analysisReport.findMany({
+      where: { generatedAt: { gte: since } },
+      select: {
+        id: true,
+        riskLevel: true,
+        missingTests: true
+      }
+    });
+    const reportIds = reports.map((report: any) => report.id);
+    const feedbacks =
+      reportIds.length > 0
+        ? await (this.prisma as any).reportFeedback.findMany({
+            where: {
+              analysisReportId: { in: reportIds },
+              createdAt: { gte: since }
+            },
+            select: {
+              analysisReportId: true,
+              rating: true,
+              labels: true
+            }
+          })
+        : [];
+
+    return buildPilotFeedbackSummary(reports, feedbacks);
+  }
+
+  async getPilotSummary(since: Date): Promise<PilotSummaryDto> {
+    const [prs, alphaMetrics, feedback] = await Promise.all([
+      this.getPilotPullRequests(since),
+      this.getAlphaMetrics(since),
+      this.getPilotFeedbackSummary(since)
+    ]);
+
+    return {
+      window_hours: windowHoursSince(since),
+      prs: {
+        total: prs.length,
+        with_reports: prs.filter((pr) => pr.latest_report !== null).length,
+        with_feedback: prs.filter((pr) => pr.feedback.has_feedback).length
+      },
+      jobs: {
+        total: alphaMetrics.jobs.total,
+        succeeded: alphaMetrics.jobs.succeeded,
+        failed: alphaMetrics.jobs.failed,
+        running: alphaMetrics.jobs.running,
+        queued: alphaMetrics.jobs.queued,
+        success_rate: alphaMetrics.jobs.successRate
+      },
+      github_checks: {
+        publish_failed: alphaMetrics.githubChecks.publishFailed
+      },
+      feedback
     };
   }
 
@@ -696,5 +882,147 @@ export class PrismaShipGuardStore implements ShipGuardStore {
       publishedAt: checkRun.publishedAt
     };
   }
+}
+
+function groupBy<T extends Record<string, unknown>>(
+  records: T[],
+  key: keyof T
+): Map<string, T[]> {
+  const grouped = new Map<string, T[]>();
+  for (const record of records) {
+    const value = record[key];
+    if (typeof value !== "string") {
+      continue;
+    }
+    grouped.set(value, [...(grouped.get(value) ?? []), record]);
+  }
+  return grouped;
+}
+
+function latestReportForPullRequest(
+  pullRequest: any,
+  reports: any[]
+): any | null {
+  if (pullRequest.latestReportId) {
+    const latest = reports.find((report) => report.id === pullRequest.latestReportId);
+    if (latest) {
+      return latest;
+    }
+  }
+  return reports[0] ?? null;
+}
+
+function summarizeFeedback(feedbacks: any[]): {
+  total: number;
+  ratings: { accurate: number; partially_useful: number; incorrect: number };
+  labels: Record<ReportFeedbackLabel, number>;
+} {
+  const ratings = { accurate: 0, partially_useful: 0, incorrect: 0 };
+  const labels = emptyFeedbackLabelCounts();
+  for (const feedback of feedbacks) {
+    if (feedback.rating === "accurate") ratings.accurate += 1;
+    if (feedback.rating === "partially_useful") ratings.partially_useful += 1;
+    if (feedback.rating === "incorrect") ratings.incorrect += 1;
+    for (const label of normalizeFeedbackLabels(feedback.labels)) {
+      labels[label] += 1;
+    }
+  }
+  return {
+    total: feedbacks.length,
+    ratings,
+    labels
+  };
+}
+
+function buildPilotFeedbackSummary(
+  reports: any[],
+  feedbacks: any[]
+): PilotFeedbackSummaryDto {
+  const reportsWithFeedback = new Set<string>();
+  const ratings = { accurate: 0, partially_useful: 0, incorrect: 0 };
+  const labels = emptyFeedbackLabelCounts();
+  let scoreTotal = 0;
+
+  for (const feedback of feedbacks) {
+    reportsWithFeedback.add(feedback.analysisReportId);
+    if (feedback.rating === "accurate") ratings.accurate += 1;
+    if (feedback.rating === "partially_useful") ratings.partially_useful += 1;
+    if (feedback.rating === "incorrect") ratings.incorrect += 1;
+    scoreTotal += feedbackScore(feedback.rating);
+    for (const label of normalizeFeedbackLabels(feedback.labels)) {
+      labels[label] += 1;
+    }
+  }
+
+  const highRiskReports = reports.filter(
+    (report) => report.riskLevel === "high" || report.riskLevel === "critical"
+  );
+  const acceptedHighRiskReports = highRiskReports.filter((report) =>
+    feedbacks.some(
+      (feedback) =>
+        feedback.analysisReportId === report.id &&
+        (feedback.rating === "accurate" || feedback.rating === "partially_useful")
+    )
+  );
+  const suggestionReports = reports.filter(
+    (report) => Array.isArray(report.missingTests) && report.missingTests.length > 0
+  );
+
+  return {
+    total_reports: reports.length,
+    reports_with_feedback: reportsWithFeedback.size,
+    feedback_coverage_rate:
+      reports.length === 0 ? 0 : reportsWithFeedback.size / reports.length,
+    total_feedback: feedbacks.length,
+    ratings,
+    average_human_score:
+      feedbacks.length === 0
+        ? null
+        : Number((scoreTotal / feedbacks.length).toFixed(2)),
+    labels,
+    high_risk_report_count: highRiskReports.length,
+    high_risk_accepted_count: acceptedHighRiskReports.length,
+    high_risk_finding_acceptance_rate:
+      highRiskReports.length === 0
+        ? 0
+        : acceptedHighRiskReports.length / highRiskReports.length,
+    suggestion_report_count: suggestionReports.length,
+    adopted_suggestion_count: labels.adopted_suggestion,
+    suggestion_adoption_rate:
+      suggestionReports.length === 0
+        ? 0
+        : labels.adopted_suggestion / suggestionReports.length
+  };
+}
+
+function emptyFeedbackLabelCounts(): Record<ReportFeedbackLabel, number> {
+  return {
+    false_positive: 0,
+    missed_risk: 0,
+    useful_missing_test: 0,
+    adopted_suggestion: 0
+  };
+}
+
+function normalizeFeedbackLabels(value: unknown): ReportFeedbackLabel[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return value.filter((label): label is ReportFeedbackLabel =>
+    label === "false_positive" ||
+    label === "missed_risk" ||
+    label === "useful_missing_test" ||
+    label === "adopted_suggestion"
+  );
+}
+
+function feedbackScore(rating: string): number {
+  if (rating === "accurate") return 5;
+  if (rating === "partially_useful") return 3;
+  return 1;
+}
+
+function windowHoursSince(since: Date): number {
+  return Math.max(1, Math.round((Date.now() - since.getTime()) / (60 * 60 * 1000)));
 }
 

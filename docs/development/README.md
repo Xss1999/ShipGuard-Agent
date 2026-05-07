@@ -31,3 +31,5 @@ plan, API notes, test evidence, and online validation notes together.
   PR run records, backup/restore proof, alpha metrics, and go/no-go review.
   Friendly-team usage tutorial:
   `sprint-08-5-alpha-pilot-operations/06-friendly-team-usage-guide.md`.
+- `sprint-08-6-alpha-feedback-loop/`: Alpha pilot feedback loop, internal pilot
+  operations view, feedback metrics contract, and online validation notes.

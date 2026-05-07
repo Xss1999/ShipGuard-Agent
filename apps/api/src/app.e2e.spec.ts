@@ -412,6 +412,22 @@ describe("ShipGuard Sprint 1 API", () => {
       });
 
     await request(app.getHttpServer())
+      .post("/api/v1/reports/report_job_7_head456/feedback")
+      .set("X-ShipGuard-Internal-Token", INTERNAL_TOKEN)
+      .send({
+        github_login: "alice",
+        rating: "partially_useful",
+        labels: ["false_positive", "unknown_label", "adopted_suggestion"]
+      })
+      .expect(201)
+      .expect(({ body }) => {
+        assert.deepEqual(body.data.labels, [
+          "false_positive",
+          "adopted_suggestion"
+        ]);
+      });
+
+    await request(app.getHttpServer())
       .post("/api/v1/authz/report-access")
       .set("X-ShipGuard-Internal-Token", INTERNAL_TOKEN)
       .send({
@@ -647,6 +663,200 @@ describe("ShipGuard Sprint 1 API", () => {
         assert.equal(body.data.jobs.success_rate, 0.5);
         assert.equal(body.data.github_checks.publish_failed, 1);
         assert.equal(body.data.feedback.total, 1);
+      });
+  });
+
+  it("returns pilot PR and feedback summaries through the internal API only", async () => {
+    const now = new Date();
+    store.organizations.push({
+      id: "org_acme",
+      name: "acme",
+      slug: "acme"
+    });
+    store.repositories.push({
+      id: "repo_1001",
+      organizationId: "org_acme",
+      provider: "github",
+      providerRepoId: 1001,
+      owner: "acme",
+      name: "billing-service",
+      fullName: "acme/billing-service",
+      defaultBranch: "main",
+      isActive: true
+    });
+    store.pullRequests.push(
+      {
+        id: "pr_7",
+        organizationId: "org_acme",
+        repositoryId: "repo_1001",
+        provider: "github",
+        providerPrId: 2002,
+        number: 7,
+        title: "Add auth migration",
+        state: "open",
+        baseBranch: "main",
+        headBranch: "feature/auth-migration",
+        headSha: "head456",
+        latestReportId: "report_7",
+        updatedAt: now
+      },
+      {
+        id: "pr_8",
+        organizationId: "org_acme",
+        repositoryId: "repo_1001",
+        provider: "github",
+        providerPrId: 2003,
+        number: 8,
+        title: "Docs update",
+        state: "open",
+        baseBranch: "main",
+        headBranch: "docs/update",
+        headSha: "head789",
+        updatedAt: now
+      }
+    );
+    store.analysisJobs.push(
+      {
+        id: "job_7",
+        organizationId: "org_acme",
+        repositoryId: "repo_1001",
+        pullRequestId: "pr_7",
+        triggerType: "webhook",
+        mode: "full",
+        status: "succeeded",
+        priority: 100,
+        headSha: "head456",
+        retryCount: 0,
+        createdAt: now
+      },
+      {
+        id: "job_8_failed",
+        organizationId: "org_acme",
+        repositoryId: "repo_1001",
+        pullRequestId: "pr_8",
+        triggerType: "webhook",
+        mode: "full",
+        status: "failed",
+        priority: 100,
+        headSha: "head789",
+        retryCount: 0,
+        errorCode: "github_rate_limit",
+        createdAt: now
+      }
+    );
+    store.reports.push({
+      id: "report_7",
+      organizationId: "org_acme",
+      repositoryId: "repo_1001",
+      pullRequestId: "pr_7",
+      analysisJobId: "job_7",
+      headSha: "head456",
+      evidencePackVersion: EVIDENCE_PACK_VERSION,
+      summary: "Auth migration without rollback.",
+      riskLevel: "high",
+      recommendation: "needs_fix",
+      findings: [],
+      missingTests: [
+        {
+          area: "Rollback",
+          reason: "Migration has no rollback plan.",
+          suggested_test: "Add rollback validation."
+        }
+      ],
+      evidencePack: { version: EVIDENCE_PACK_VERSION },
+      promptVersions: {},
+      modelInfo: {},
+      rawOutputs: {},
+      validationErrors: [],
+      generatedAt: now
+    });
+    store.githubCheckRuns.push({
+      id: "check_7",
+      organizationId: "org_acme",
+      repositoryId: "repo_1001",
+      pullRequestId: "pr_7",
+      analysisJobId: "job_7",
+      analysisReportId: "report_7",
+      headSha: "head456",
+      checkRunId: 4321,
+      status: "completed",
+      conclusion: "failure",
+      detailsUrl: "https://shipguard.example/reports/report_7",
+      publishError: null,
+      retryCount: 0,
+      publishedAt: now
+    });
+    store.feedback.push(
+      {
+        id: "feedback_1",
+        report_id: "report_7",
+        github_login: "alice",
+        rating: "accurate",
+        comment: null,
+        labels: ["useful_missing_test", "adopted_suggestion"],
+        created_at: now.toISOString()
+      },
+      {
+        id: "feedback_2",
+        report_id: "report_7",
+        github_login: "bob",
+        rating: "partially_useful",
+        comment: "Good catch",
+        labels: ["missed_risk"],
+        created_at: now.toISOString()
+      }
+    );
+
+    await request(app.getHttpServer())
+      .get("/api/v1/ops/pilot-prs")
+      .expect(401);
+
+    await request(app.getHttpServer())
+      .get("/api/v1/ops/pilot-prs?window_hours=invalid")
+      .set("X-ShipGuard-Internal-Token", INTERNAL_TOKEN)
+      .expect(200)
+      .expect(({ body }) => {
+        assert.equal(body.data.window_hours, 168);
+        assert.equal(body.data.items.length, 2);
+        const pr7 = body.data.items.find(
+          (item: { pull_request: { id: string } }) =>
+            item.pull_request.id === "pr_7"
+        );
+        assert.equal(pr7.repository.full_name, "acme/billing-service");
+        assert.equal(pr7.latest_job.status, "succeeded");
+        assert.equal(pr7.latest_report.recommendation, "needs_fix");
+        assert.equal(pr7.github_check.conclusion, "failure");
+        assert.equal(pr7.feedback.has_feedback, true);
+        assert.equal(pr7.feedback.labels.adopted_suggestion, 1);
+      });
+
+    await request(app.getHttpServer())
+      .get("/api/v1/ops/pilot-feedback?window_hours=168")
+      .set("X-ShipGuard-Internal-Token", INTERNAL_TOKEN)
+      .expect(200)
+      .expect(({ body }) => {
+        assert.equal(body.data.total_reports, 1);
+        assert.equal(body.data.reports_with_feedback, 1);
+        assert.equal(body.data.feedback_coverage_rate, 1);
+        assert.equal(body.data.ratings.accurate, 1);
+        assert.equal(body.data.ratings.partially_useful, 1);
+        assert.equal(body.data.average_human_score, 4);
+        assert.equal(body.data.labels.useful_missing_test, 1);
+        assert.equal(body.data.high_risk_finding_acceptance_rate, 1);
+        assert.equal(body.data.suggestion_adoption_rate, 1);
+      });
+
+    await request(app.getHttpServer())
+      .get("/api/v1/ops/pilot-summary?window_hours=168")
+      .set("X-ShipGuard-Internal-Token", INTERNAL_TOKEN)
+      .expect(200)
+      .expect(({ body }) => {
+        assert.equal(body.data.prs.total, 2);
+        assert.equal(body.data.prs.with_reports, 1);
+        assert.equal(body.data.prs.with_feedback, 1);
+        assert.equal(body.data.jobs.total, 2);
+        assert.equal(body.data.jobs.success_rate, 0.5);
+        assert.equal(body.data.feedback.total_feedback, 2);
       });
   });
 });
