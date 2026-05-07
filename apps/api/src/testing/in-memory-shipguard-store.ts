@@ -1,6 +1,9 @@
 import {
+  AgentPatchRecord,
+  AgentTaskRecord,
   AnalysisReportRecord,
   AuditLogRecord,
+  CreateAgentTaskPersistenceInput,
   GitHubInstallationRecord,
   InstallationSyncInput,
   OrganizationRecord,
@@ -12,6 +15,7 @@ import {
   WebhookEventRecord,
   AnalysisJobRecord,
   GithubCheckRunRecord,
+  SandboxRunRecord,
   ManualAnalysisJobInput,
   PilotFeedbackSummaryDto,
   PilotPrItemDto,
@@ -31,6 +35,12 @@ const TERMINAL_JOB_STATUSES = new Set([
   "cancelled"
 ]);
 
+const ACTIVE_AGENT_TASK_STATUSES = new Set([
+  "queued",
+  "running",
+  "completed"
+]);
+
 export class InMemoryShipGuardStore implements ShipGuardStore {
   readonly organizations: OrganizationRecord[] = [];
   readonly installations: GitHubInstallationRecord[] = [];
@@ -39,6 +49,9 @@ export class InMemoryShipGuardStore implements ShipGuardStore {
   readonly analysisJobs: AnalysisJobRecord[] = [];
   readonly reports: AnalysisReportRecord[] = [];
   readonly githubCheckRuns: GithubCheckRunRecord[] = [];
+  readonly agentTasks: AgentTaskRecord[] = [];
+  readonly agentPatches: AgentPatchRecord[] = [];
+  readonly sandboxRuns: SandboxRunRecord[] = [];
   readonly webhookEvents: WebhookEventRecord[] = [];
   readonly auditLogs: AuditLogRecord[] = [];
 
@@ -457,6 +470,89 @@ export class InMemoryShipGuardStore implements ShipGuardStore {
     };
   }
 
+  async createAgentTask(input: CreateAgentTaskPersistenceInput): Promise<{
+    task: AgentTaskRecord;
+    created: boolean;
+  } | null> {
+    const report = this.reports.find((candidate) => candidate.id === input.reportId);
+    if (!report) {
+      return null;
+    }
+
+    const existing = this.agentTasks.find(
+      (task) =>
+        task.analysisReportId === input.reportId &&
+        task.taskType === input.taskType &&
+        task.headSha === report.headSha &&
+        ACTIVE_AGENT_TASK_STATUSES.has(task.status) &&
+        jsonStable(task.source) === jsonStable(input.source)
+    );
+    if (existing) {
+      return {
+        task: this.attachAgentTaskDetails(existing),
+        created: false
+      };
+    }
+
+    const task: AgentTaskRecord = {
+      id: joinStableId("agent_task", [
+        report.id,
+        input.taskType,
+        report.headSha ?? "unknown",
+        randomUUID()
+      ]),
+      organizationId: report.organizationId,
+      repositoryId: report.repositoryId,
+      pullRequestId: report.pullRequestId,
+      analysisReportId: report.id,
+      provider: "opencode_cli",
+      status: "queued",
+      taskType: input.taskType,
+      source: input.source,
+      instructions: input.instructions,
+      headSha: report.headSha,
+      createdAt: new Date(),
+      updatedAt: new Date(),
+      patch: null,
+      sandboxRun: null
+    };
+    this.agentTasks.push(task);
+    return {
+      task,
+      created: true
+    };
+  }
+
+  async getAgentTask(taskId: string): Promise<AgentTaskRecord | null> {
+    const task = this.agentTasks.find((candidate) => candidate.id === taskId);
+    return task ? this.attachAgentTaskDetails(task) : null;
+  }
+
+  async listAgentTasksByReport(reportId: string): Promise<AgentTaskRecord[]> {
+    return this.agentTasks
+      .filter((task) => task.analysisReportId === reportId)
+      .map((task) => this.attachAgentTaskDetails(task))
+      .sort((a, b) => recordTime(b) - recordTime(a));
+  }
+
+  async cancelAgentTask(taskId: string): Promise<AgentTaskRecord | null> {
+    return this.transitionAgentTask(taskId, "cancelled", {
+      cancelledAt: new Date()
+    });
+  }
+
+  async approveAgentTask(taskId: string): Promise<AgentTaskRecord | null> {
+    return this.transitionAgentTask(taskId, "approved", {
+      approvedAt: new Date()
+    });
+  }
+
+  async rejectAgentTask(taskId: string): Promise<AgentTaskRecord | null> {
+    return this.transitionAgentTask(taskId, "rejected", {
+      rejectedAt: new Date()
+    });
+  }
+
   private upsert<T extends { id: string }>(collection: T[], record: T): void {
     const index = collection.findIndex((candidate) => candidate.id === record.id);
     if (index === -1) {
@@ -618,6 +714,35 @@ export class InMemoryShipGuardStore implements ShipGuardStore {
           : labels.adopted_suggestion / suggestionReports.length
     };
   }
+
+  private transitionAgentTask(
+    taskId: string,
+    status: AgentTaskRecord["status"],
+    dates: Partial<AgentTaskRecord>
+  ): AgentTaskRecord | null {
+    const task = this.agentTasks.find((candidate) => candidate.id === taskId);
+    if (!task) {
+      return null;
+    }
+    task.status = status;
+    task.updatedAt = new Date();
+    Object.assign(task, dates);
+    return this.attachAgentTaskDetails(task);
+  }
+
+  private attachAgentTaskDetails(task: AgentTaskRecord): AgentTaskRecord {
+    return {
+      ...task,
+      patch:
+        this.agentPatches.find(
+          (patch) => patch.agentTaskId === task.id
+        ) ?? task.patch ?? null,
+      sandboxRun:
+        this.sandboxRuns.find(
+          (sandboxRun) => sandboxRun.agentTaskId === task.id
+        ) ?? task.sandboxRun ?? null
+    };
+  }
 }
 
 function emptyFeedbackLabelCounts(): Record<ReportFeedbackLabel, number> {
@@ -641,4 +766,17 @@ function recordTime(record: { updatedAt?: Date | null; createdAt?: Date | null }
 
 function hoursSince(since: Date): number {
   return Math.max(1, Math.round((Date.now() - since.getTime()) / (60 * 60 * 1000)));
+}
+
+function jsonStable(value: unknown): string {
+  if (Array.isArray(value)) {
+    return `[${value.map(jsonStable).join(",")}]`;
+  }
+  if (value && typeof value === "object") {
+    return `{${Object.entries(value as Record<string, unknown>)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([key, item]) => `${JSON.stringify(key)}:${jsonStable(item)}`)
+      .join(",")}}`;
+  }
+  return JSON.stringify(value);
 }

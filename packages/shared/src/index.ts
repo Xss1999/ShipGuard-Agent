@@ -17,6 +17,8 @@ export const GITHUB_CHECK_NAME = "ShipGuard Review" as const;
 
 export const ANALYSIS_QUEUE_NAME = "shipguard.analysis" as const;
 
+export const AGENT_TASK_QUEUE_NAME = "shipguard.agent_tasks" as const;
+
 export const PULL_REQUEST_CONTEXT_VERSION = "pr_context_v1" as const;
 
 export type PullRequestContextVersion = typeof PULL_REQUEST_CONTEXT_VERSION;
@@ -459,6 +461,96 @@ export interface PilotSummaryDto {
     publish_failed: number;
   };
   feedback: PilotFeedbackSummaryDto;
+}
+
+export const EXTERNAL_AGENT_PROVIDERS = ["opencode_cli"] as const;
+
+export type ExternalAgentProvider = (typeof EXTERNAL_AGENT_PROVIDERS)[number];
+
+export const AGENT_TASK_TYPES = [
+  "add_test",
+  "implement_fix",
+  "docs_update",
+  "refactor",
+  "dependency_update"
+] as const;
+
+export type AgentTaskType = (typeof AGENT_TASK_TYPES)[number];
+
+export const AGENT_TASK_STATUSES = [
+  "queued",
+  "running",
+  "completed",
+  "verification_failed",
+  "failed",
+  "cancelled",
+  "approved",
+  "rejected"
+] as const;
+
+export type AgentTaskStatus = (typeof AGENT_TASK_STATUSES)[number];
+
+export interface AgentPatchDto {
+  id: string;
+  agent_task_id: string;
+  changed_files: string[];
+  tests_added: string[];
+  tests_run: string[];
+  explanation: string;
+  confidence: number | null;
+  known_limitations: string[];
+  patch: string;
+  created_at: string | null;
+}
+
+export interface SandboxRunDto {
+  id: string;
+  status: "passed" | "failed";
+  policy: Record<string, unknown>;
+  steps: Array<{
+    name: string;
+    status: "passed" | "failed" | "skipped";
+    message: string | null;
+  }>;
+  created_at: string | null;
+}
+
+export interface AgentTaskDto {
+  id: string;
+  provider: ExternalAgentProvider;
+  status: AgentTaskStatus;
+  task_type: AgentTaskType;
+  report_id: string;
+  pull_request_id: string;
+  repository_id: string;
+  head_sha: string | null;
+  source: Record<string, unknown>;
+  instructions: string;
+  patch: AgentPatchDto | null;
+  verification: SandboxRunDto | null;
+  error_code: string | null;
+  error_message: string | null;
+  approved_at: string | null;
+  rejected_at: string | null;
+  cancelled_at: string | null;
+  created_at: string | null;
+  updated_at: string | null;
+}
+
+export interface CreateAgentTaskInput {
+  report_id: string;
+  task_type: AgentTaskType;
+  source: Record<string, unknown>;
+  instructions?: string;
+}
+
+export interface AgentTaskQueuePayload {
+  agent_task_id: string;
+  organization_id: string;
+  repository_id: string;
+  pull_request_id: string;
+  report_id: string;
+  head_sha: string | null;
 }
 
 export interface AnalysisFindingDto {

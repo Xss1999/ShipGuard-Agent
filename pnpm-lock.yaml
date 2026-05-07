@@ -43,6 +43,34 @@ importers:
         specifier: 8.49.0
         version: 8.49.0(eslint@9.39.2(jiti@2.6.1))(typescript@5.9.3)
 
+  apps/agent-runner:
+    dependencies:
+      '@octokit/app':
+        specifier: 16.1.2
+        version: 16.1.2
+      '@prisma/adapter-pg':
+        specifier: 7.8.0
+        version: 7.8.0
+      '@prisma/client':
+        specifier: 7.8.0
+        version: 7.8.0(prisma@7.8.0(@types/react-dom@19.2.3(@types/react@19.2.7))(@types/react@19.2.7)(react-dom@19.2.5(react@19.2.5))(react@19.2.5)(typescript@5.9.3))(typescript@5.9.3)
+      '@shipguard/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
+      bullmq:
+        specifier: 5.66.0
+        version: 5.66.0
+      ioredis:
+        specifier: 5.8.2
+        version: 5.8.2
+      pg:
+        specifier: 8.20.0
+        version: 8.20.0
+    devDependencies:
+      '@types/pg':
+        specifier: 8.20.0
+        version: 8.20.0
+
   apps/api:
     dependencies:
       '@nestjs/common':

@@ -1,0 +1,181 @@
+import { PrismaPg } from "@prisma/adapter-pg";
+import { PrismaClient } from "@prisma/client";
+import {
+  AgentActionLogRecord,
+  AgentPatchRecord,
+  AgentRunnerStore,
+  AgentRunnerTaskRecord,
+  SandboxRunRecord
+} from "../ports";
+
+export class PrismaAgentRunnerStore implements AgentRunnerStore {
+  private readonly prisma: PrismaClient;
+
+  constructor() {
+    const connectionString = process.env.DATABASE_URL;
+    if (!connectionString) {
+      throw new Error("DATABASE_URL is required for PrismaAgentRunnerStore");
+    }
+    this.prisma = new PrismaClient({
+      adapter: new PrismaPg({ connectionString })
+    });
+  }
+
+  async connect(): Promise<void> {
+    await this.prisma.$connect();
+  }
+
+  async disconnect(): Promise<void> {
+    await this.prisma.$disconnect();
+  }
+
+  async getTask(taskId: string): Promise<AgentRunnerTaskRecord | null> {
+    const task = await (this.prisma as any).agentTask.findUnique({
+      where: { id: taskId },
+      include: { repository: { include: { githubInstallation: true } } }
+    });
+    if (!task?.repository) {
+      return null;
+    }
+
+    return {
+      id: task.id,
+      organizationId: task.organizationId,
+      repositoryId: task.repositoryId,
+      pullRequestId: task.pullRequestId,
+      reportId: task.analysisReportId,
+      provider: task.provider,
+      status: task.status,
+      taskType: task.taskType,
+      headSha: task.headSha,
+      providerInstallationId: task.repository.githubInstallation
+        ? Number(task.repository.githubInstallation.providerInstallationId)
+        : null,
+      repositoryFullName: task.repository.fullName,
+      source: task.source ?? {},
+      instructions: task.instructions
+    };
+  }
+
+  async markTaskRunning(taskId: string): Promise<void> {
+    await this.updateTask(taskId, {
+      status: "running",
+      errorCode: null,
+      errorMessage: null
+    });
+  }
+
+  async markTaskCompleted(taskId: string): Promise<void> {
+    await this.updateTask(taskId, { status: "completed" });
+  }
+
+  async markTaskVerificationFailed(taskId: string, message: string): Promise<void> {
+    await this.updateTask(taskId, {
+      status: "verification_failed",
+      errorCode: "verification_failed",
+      errorMessage: message
+    });
+  }
+
+  async markTaskFailed(
+    taskId: string,
+    errorCode: string,
+    errorMessage: string
+  ): Promise<void> {
+    await this.updateTask(taskId, {
+      status: "failed",
+      errorCode,
+      errorMessage
+    });
+  }
+
+  async savePatch(record: AgentPatchRecord): Promise<void> {
+    const task = await this.requireTask(record.agentTaskId);
+    await (this.prisma as any).agentPatch.upsert({
+      where: { agentTaskId: record.agentTaskId },
+      create: {
+        id: record.id,
+        organizationId: task.organizationId,
+        repositoryId: task.repositoryId,
+        pullRequestId: task.pullRequestId,
+        analysisReportId: task.reportId,
+        agentTaskId: record.agentTaskId,
+        patchText: record.patchText,
+        changedFiles: record.changedFiles,
+        testsAdded: record.testsAdded,
+        testsRun: record.testsRun,
+        explanation: record.explanation,
+        confidence: record.confidence,
+        knownLimitations: record.knownLimitations
+      },
+      update: {
+        patchText: record.patchText,
+        changedFiles: record.changedFiles,
+        testsAdded: record.testsAdded,
+        testsRun: record.testsRun,
+        explanation: record.explanation,
+        confidence: record.confidence,
+        knownLimitations: record.knownLimitations
+      }
+    });
+  }
+
+  async saveActionLog(record: AgentActionLogRecord): Promise<void> {
+    const task = await this.requireTask(record.agentTaskId);
+    await (this.prisma as any).agentActionLog.create({
+      data: {
+        id: record.id,
+        organizationId: task.organizationId,
+        repositoryId: task.repositoryId,
+        pullRequestId: task.pullRequestId,
+        agentTaskId: record.agentTaskId,
+        command: record.command,
+        stdout: record.stdout,
+        stderr: record.stderr,
+        exitCode: record.exitCode,
+        durationMs: record.durationMs
+      }
+    });
+  }
+
+  async saveSandboxRun(record: SandboxRunRecord): Promise<void> {
+    const task = await this.requireTask(record.agentTaskId);
+    await (this.prisma as any).sandboxRun.upsert({
+      where: { agentTaskId: record.agentTaskId },
+      create: {
+        id: record.id,
+        organizationId: task.organizationId,
+        repositoryId: task.repositoryId,
+        pullRequestId: task.pullRequestId,
+        analysisReportId: task.reportId,
+        agentTaskId: record.agentTaskId,
+        status: record.status,
+        policy: record.policy,
+        verificationSteps: record.verificationSteps
+      },
+      update: {
+        status: record.status,
+        policy: record.policy,
+        verificationSteps: record.verificationSteps
+      }
+    });
+  }
+
+  private async requireTask(taskId: string): Promise<AgentRunnerTaskRecord> {
+    const task = await this.getTask(taskId);
+    if (!task) {
+      throw new Error(`Agent task ${taskId} not found`);
+    }
+    return task;
+  }
+
+  private async updateTask(
+    taskId: string,
+    data: Record<string, unknown>
+  ): Promise<void> {
+    await (this.prisma as any).agentTask.update({
+      where: { id: taskId },
+      data
+    });
+  }
+}

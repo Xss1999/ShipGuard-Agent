@@ -15,16 +15,21 @@ model Organization {
   updatedAt DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
   deletedAt DateTime? @map("deleted_at") @db.Timestamptz(6)
 
-  installations GithubInstallation[]
-  repositories  Repository[]
-  pullRequests  PullRequest[]
-  analysisJobs  AnalysisJob[]
-  prContexts    PullRequestContext[]
-  reports       AnalysisReport[]
-  checkRuns     GithubCheckRun[]
-  changeGraphs  PullRequestChangeGraph[]
-  feedback      ReportFeedback[]
-  auditLogs     AuditLog[]
+  installations   GithubInstallation[]
+  repositories    Repository[]
+  pullRequests    PullRequest[]
+  analysisJobs    AnalysisJob[]
+  prContexts      PullRequestContext[]
+  reports         AnalysisReport[]
+  checkRuns       GithubCheckRun[]
+  changeGraphs    PullRequestChangeGraph[]
+  feedback        ReportFeedback[]
+  externalAgents  ExternalAgent[]
+  agentTasks      AgentTask[]
+  agentPatches    AgentPatch[]
+  agentActionLogs AgentActionLog[]
+  sandboxRuns     SandboxRun[]
+  auditLogs       AuditLog[]
 
   @@map("organizations")
 }
@@ -79,8 +84,8 @@ model Repository {
   createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt            DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  organization       Organization        @relation(fields: [organizationId], references: [id])
-  githubInstallation GithubInstallation? @relation(fields: [githubInstallationId], references: [id])
+  organization       Organization             @relation(fields: [organizationId], references: [id])
+  githubInstallation GithubInstallation?      @relation(fields: [githubInstallationId], references: [id])
   pullRequests       PullRequest[]
   analysisJobs       AnalysisJob[]
   prContexts         PullRequestContext[]
@@ -88,6 +93,10 @@ model Repository {
   checkRuns          GithubCheckRun[]
   changeGraphs       PullRequestChangeGraph[]
   feedback           ReportFeedback[]
+  agentTasks         AgentTask[]
+  agentPatches       AgentPatch[]
+  agentActionLogs    AgentActionLog[]
+  sandboxRuns        SandboxRun[]
 
   @@unique([provider, providerRepoId])
   @@index([organizationId])
@@ -119,14 +128,18 @@ model PullRequest {
   createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  organization Organization  @relation(fields: [organizationId], references: [id])
-  repository   Repository    @relation(fields: [repositoryId], references: [id])
-  analysisJobs AnalysisJob[]
-  contexts     PullRequestContext[]
-  reports      AnalysisReport[]
-  checkRuns    GithubCheckRun[]
-  changeGraphs PullRequestChangeGraph[]
-  feedback     ReportFeedback[]
+  organization    Organization             @relation(fields: [organizationId], references: [id])
+  repository      Repository               @relation(fields: [repositoryId], references: [id])
+  analysisJobs    AnalysisJob[]
+  contexts        PullRequestContext[]
+  reports         AnalysisReport[]
+  checkRuns       GithubCheckRun[]
+  changeGraphs    PullRequestChangeGraph[]
+  feedback        ReportFeedback[]
+  agentTasks      AgentTask[]
+  agentPatches    AgentPatch[]
+  agentActionLogs AgentActionLog[]
+  sandboxRuns     SandboxRun[]
 
   @@unique([repositoryId, number])
   @@index([repositoryId])
@@ -174,9 +187,9 @@ model AnalysisJob {
   createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt           DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  organization Organization @relation(fields: [organizationId], references: [id])
-  repository   Repository   @relation(fields: [repositoryId], references: [id])
-  pullRequest  PullRequest  @relation(fields: [pullRequestId], references: [id])
+  organization Organization            @relation(fields: [organizationId], references: [id])
+  repository   Repository              @relation(fields: [repositoryId], references: [id])
+  pullRequest  PullRequest             @relation(fields: [pullRequestId], references: [id])
   context      PullRequestContext?
   report       AnalysisReport?
   checkRuns    GithubCheckRun[]
@@ -241,12 +254,15 @@ model AnalysisReport {
   createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt           DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  organization Organization @relation(fields: [organizationId], references: [id])
-  repository   Repository   @relation(fields: [repositoryId], references: [id])
-  pullRequest  PullRequest  @relation(fields: [pullRequestId], references: [id])
-  analysisJob  AnalysisJob  @relation(fields: [analysisJobId], references: [id])
+  organization Organization     @relation(fields: [organizationId], references: [id])
+  repository   Repository       @relation(fields: [repositoryId], references: [id])
+  pullRequest  PullRequest      @relation(fields: [pullRequestId], references: [id])
+  analysisJob  AnalysisJob      @relation(fields: [analysisJobId], references: [id])
   checkRun     GithubCheckRun?
   feedback     ReportFeedback[]
+  agentTasks   AgentTask[]
+  agentPatches AgentPatch[]
+  sandboxRuns  SandboxRun[]
 
   @@index([organizationId])
   @@index([repositoryId, headSha])
@@ -286,24 +302,24 @@ model GithubCheckRun {
 }
 
 model PullRequestChangeGraph {
-  id                String   @id
-  organizationId    String   @map("organization_id")
-  repositoryId      String   @map("repository_id")
-  pullRequestId     String   @map("pull_request_id")
-  analysisJobId     String   @unique @map("analysis_job_id")
-  headSha           String?  @map("head_sha")
-  graphVersion      String   @map("graph_version")
-  fileClassifications Json  @default("[]") @map("file_classifications")
-  dependencyEdges   Json     @default("[]") @map("dependency_edges")
-  testMappings      Json     @default("[]") @map("test_mappings")
-  highRiskPaths     Json     @default("[]") @map("high_risk_paths")
-  verifiedChecks    Json     @default("[]") @map("verified_checks")
-  unverifiedAreas   Json     @default("[]") @map("unverified_areas")
-  riskSignals       Json     @default("[]") @map("risk_signals")
-  testSignals       Json     @default("[]") @map("test_signals")
-  generatedAt       DateTime @default(now()) @map("generated_at") @db.Timestamptz(6)
-  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+  id                  String   @id
+  organizationId      String   @map("organization_id")
+  repositoryId        String   @map("repository_id")
+  pullRequestId       String   @map("pull_request_id")
+  analysisJobId       String   @unique @map("analysis_job_id")
+  headSha             String?  @map("head_sha")
+  graphVersion        String   @map("graph_version")
+  fileClassifications Json     @default("[]") @map("file_classifications")
+  dependencyEdges     Json     @default("[]") @map("dependency_edges")
+  testMappings        Json     @default("[]") @map("test_mappings")
+  highRiskPaths       Json     @default("[]") @map("high_risk_paths")
+  verifiedChecks      Json     @default("[]") @map("verified_checks")
+  unverifiedAreas     Json     @default("[]") @map("unverified_areas")
+  riskSignals         Json     @default("[]") @map("risk_signals")
+  testSignals         Json     @default("[]") @map("test_signals")
+  generatedAt         DateTime @default(now()) @map("generated_at") @db.Timestamptz(6)
+  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   organization Organization @relation(fields: [organizationId], references: [id])
   repository   Repository   @relation(fields: [repositoryId], references: [id])
@@ -328,14 +344,143 @@ model ReportFeedback {
   labels           Json     @default("[]")
   createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  organization Organization    @relation(fields: [organizationId], references: [id])
-  repository   Repository      @relation(fields: [repositoryId], references: [id])
-  pullRequest  PullRequest     @relation(fields: [pullRequestId], references: [id])
-  report       AnalysisReport  @relation(fields: [analysisReportId], references: [id])
+  organization Organization   @relation(fields: [organizationId], references: [id])
+  repository   Repository     @relation(fields: [repositoryId], references: [id])
+  pullRequest  PullRequest    @relation(fields: [pullRequestId], references: [id])
+  report       AnalysisReport @relation(fields: [analysisReportId], references: [id])
 
   @@index([organizationId])
   @@index([analysisReportId])
   @@map("report_feedback")
+}
+
+model ExternalAgent {
+  id                String   @id
+  organizationId    String   @map("organization_id")
+  provider          String
+  displayName       String   @map("display_name")
+  enabled           Boolean  @default(false)
+  command           String
+  model             String?
+  maxRuntimeSeconds Int      @default(900) @map("max_runtime_seconds")
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  tasks        AgentTask[]
+
+  @@unique([organizationId, provider])
+  @@index([organizationId])
+  @@map("external_agents")
+}
+
+model AgentTask {
+  id               String    @id
+  organizationId   String    @map("organization_id")
+  repositoryId     String    @map("repository_id")
+  pullRequestId    String    @map("pull_request_id")
+  analysisReportId String    @map("analysis_report_id")
+  externalAgentId  String?   @map("external_agent_id")
+  provider         String
+  status           String
+  taskType         String    @map("task_type")
+  source           Json      @default("{}")
+  instructions     String
+  headSha          String?   @map("head_sha")
+  errorCode        String?   @map("error_code")
+  errorMessage     String?   @map("error_message")
+  approvedAt       DateTime? @map("approved_at") @db.Timestamptz(6)
+  rejectedAt       DateTime? @map("rejected_at") @db.Timestamptz(6)
+  cancelledAt      DateTime? @map("cancelled_at") @db.Timestamptz(6)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization   Organization     @relation(fields: [organizationId], references: [id])
+  repository     Repository       @relation(fields: [repositoryId], references: [id])
+  pullRequest    PullRequest      @relation(fields: [pullRequestId], references: [id])
+  analysisReport AnalysisReport   @relation(fields: [analysisReportId], references: [id])
+  externalAgent  ExternalAgent?   @relation(fields: [externalAgentId], references: [id])
+  patch          AgentPatch?
+  actionLogs     AgentActionLog[]
+  sandboxRun     SandboxRun?
+
+  @@index([organizationId])
+  @@index([analysisReportId])
+  @@index([pullRequestId, headSha])
+  @@map("agent_tasks")
+}
+
+model AgentPatch {
+  id               String   @id
+  organizationId   String   @map("organization_id")
+  repositoryId     String   @map("repository_id")
+  pullRequestId    String   @map("pull_request_id")
+  analysisReportId String   @map("analysis_report_id")
+  agentTaskId      String   @unique @map("agent_task_id")
+  patchText        String   @map("patch_text")
+  changedFiles     Json     @default("[]") @map("changed_files")
+  testsAdded       Json     @default("[]") @map("tests_added")
+  testsRun         Json     @default("[]") @map("tests_run")
+  explanation      String
+  confidence       Float?
+  knownLimitations Json     @default("[]") @map("known_limitations")
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization   Organization   @relation(fields: [organizationId], references: [id])
+  repository     Repository     @relation(fields: [repositoryId], references: [id])
+  pullRequest    PullRequest    @relation(fields: [pullRequestId], references: [id])
+  analysisReport AnalysisReport @relation(fields: [analysisReportId], references: [id])
+  agentTask      AgentTask      @relation(fields: [agentTaskId], references: [id])
+
+  @@index([organizationId])
+  @@index([analysisReportId])
+  @@map("agent_patches")
+}
+
+model AgentActionLog {
+  id             String   @id
+  organizationId String   @map("organization_id")
+  repositoryId   String   @map("repository_id")
+  pullRequestId  String   @map("pull_request_id")
+  agentTaskId    String   @map("agent_task_id")
+  command        String
+  stdout         String
+  stderr         String
+  exitCode       Int?     @map("exit_code")
+  durationMs     Int      @map("duration_ms")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  repository   Repository   @relation(fields: [repositoryId], references: [id])
+  pullRequest  PullRequest  @relation(fields: [pullRequestId], references: [id])
+  agentTask    AgentTask    @relation(fields: [agentTaskId], references: [id])
+
+  @@index([organizationId])
+  @@index([agentTaskId])
+  @@map("agent_action_logs")
+}
+
+model SandboxRun {
+  id                String   @id
+  organizationId    String   @map("organization_id")
+  repositoryId      String   @map("repository_id")
+  pullRequestId     String   @map("pull_request_id")
+  analysisReportId  String   @map("analysis_report_id")
+  agentTaskId       String   @unique @map("agent_task_id")
+  status            String
+  policy            Json     @default("{}")
+  verificationSteps Json     @default("[]") @map("verification_steps")
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization   Organization   @relation(fields: [organizationId], references: [id])
+  repository     Repository     @relation(fields: [repositoryId], references: [id])
+  pullRequest    PullRequest    @relation(fields: [pullRequestId], references: [id])
+  analysisReport AnalysisReport @relation(fields: [analysisReportId], references: [id])
+  agentTask      AgentTask      @relation(fields: [agentTaskId], references: [id])
+
+  @@index([organizationId])
+  @@index([analysisReportId])
+  @@map("sandbox_runs")
 }
 
 model AuditLog {

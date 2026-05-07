@@ -9,8 +9,11 @@ import type {
 import { randomUUID } from "node:crypto";
 import { joinStableId, stableId } from "../../ids";
 import {
+  AgentPatchRecord,
+  AgentTaskRecord,
   AnalysisReportRecord,
   AuditLogRecord,
+  CreateAgentTaskPersistenceInput,
   GithubCheckRunRecord,
   InstallationSyncInput,
   ManualAnalysisJobInput,
@@ -21,12 +24,14 @@ import {
   PullRequestSyncResult,
   PullRequestSyncInput,
   RepositoryRecord,
+  SandboxRunRecord,
   ShipGuardStore,
   WebhookEventRecord
 } from "../shipguard-store.port";
 import { PrismaService } from "./prisma.service";
 
 const TERMINAL_JOB_STATUSES = ["succeeded", "failed", "cancelled"];
+const ACTIVE_AGENT_TASK_STATUSES = ["queued", "running", "completed"];
 
 @Injectable()
 export class PrismaShipGuardStore implements ShipGuardStore {
@@ -655,6 +660,128 @@ export class PrismaShipGuardStore implements ShipGuardStore {
     };
   }
 
+  async createAgentTask(input: CreateAgentTaskPersistenceInput): Promise<{
+    task: AgentTaskRecord;
+    created: boolean;
+  } | null> {
+    const report = await (this.prisma as any).analysisReport.findUnique({
+      where: { id: input.reportId }
+    });
+    if (!report) {
+      return null;
+    }
+
+    const candidates = await (this.prisma as any).agentTask.findMany({
+      where: {
+        analysisReportId: input.reportId,
+        taskType: input.taskType,
+        headSha: report.headSha,
+        status: { in: ACTIVE_AGENT_TASK_STATUSES }
+      },
+      include: { patch: true, sandboxRun: true },
+      orderBy: { createdAt: "desc" }
+    });
+    const existing = candidates.find(
+      (candidate: any) => jsonStable(candidate.source) === jsonStable(input.source)
+    );
+    if (existing) {
+      return {
+        task: this.toAgentTaskRecord(existing),
+        created: false
+      };
+    }
+
+    const externalAgent = await (this.prisma as any).externalAgent.upsert({
+      where: {
+        organizationId_provider: {
+          organizationId: report.organizationId,
+          provider: "opencode_cli"
+        }
+      },
+      create: {
+        id: stableId("agent", `${report.organizationId}_opencode_cli`),
+        organizationId: report.organizationId,
+        provider: "opencode_cli",
+        displayName: "OpenCode CLI",
+        enabled: process.env.OPENCODE_ENABLED === "true",
+        command: process.env.OPENCODE_COMMAND ?? "opencode",
+        model: process.env.OPENCODE_MODEL ?? null,
+        maxRuntimeSeconds: Number(process.env.OPENCODE_MAX_RUNTIME_SECONDS ?? 900)
+      },
+      update: {
+        command: process.env.OPENCODE_COMMAND ?? "opencode",
+        model: process.env.OPENCODE_MODEL ?? null,
+        maxRuntimeSeconds: Number(process.env.OPENCODE_MAX_RUNTIME_SECONDS ?? 900)
+      }
+    });
+
+    const task = await (this.prisma as any).agentTask.create({
+      data: {
+        id: joinStableId("agent_task", [
+          report.id,
+          input.taskType,
+          report.headSha ?? "unknown",
+          randomUUID()
+        ]),
+        organizationId: report.organizationId,
+        repositoryId: report.repositoryId,
+        pullRequestId: report.pullRequestId,
+        analysisReportId: report.id,
+        externalAgentId: externalAgent.id,
+        provider: "opencode_cli",
+        status: "queued",
+        taskType: input.taskType,
+        source: input.source,
+        instructions: input.instructions,
+        headSha: report.headSha
+      },
+      include: { patch: true, sandboxRun: true }
+    });
+
+    return {
+      task: this.toAgentTaskRecord(task),
+      created: true
+    };
+  }
+
+  async getAgentTask(taskId: string): Promise<AgentTaskRecord | null> {
+    const task = await (this.prisma as any).agentTask.findUnique({
+      where: { id: taskId },
+      include: { patch: true, sandboxRun: true }
+    });
+    return task ? this.toAgentTaskRecord(task) : null;
+  }
+
+  async listAgentTasksByReport(reportId: string): Promise<AgentTaskRecord[]> {
+    const tasks = await (this.prisma as any).agentTask.findMany({
+      where: { analysisReportId: reportId },
+      include: { patch: true, sandboxRun: true },
+      orderBy: { createdAt: "desc" }
+    });
+    return tasks.map((task: any) => this.toAgentTaskRecord(task));
+  }
+
+  async cancelAgentTask(taskId: string): Promise<AgentTaskRecord | null> {
+    return this.transitionAgentTask(taskId, {
+      status: "cancelled",
+      cancelledAt: new Date()
+    });
+  }
+
+  async approveAgentTask(taskId: string): Promise<AgentTaskRecord | null> {
+    return this.transitionAgentTask(taskId, {
+      status: "approved",
+      approvedAt: new Date()
+    });
+  }
+
+  async rejectAgentTask(taskId: string): Promise<AgentTaskRecord | null> {
+    return this.transitionAgentTask(taskId, {
+      status: "rejected",
+      rejectedAt: new Date()
+    });
+  }
+
   private async upsertRepository(repository: RepositoryRecord): Promise<void> {
     await (this.prisma as any).repository.upsert({
       where: {
@@ -882,6 +1009,50 @@ export class PrismaShipGuardStore implements ShipGuardStore {
       publishedAt: checkRun.publishedAt
     };
   }
+
+  private async transitionAgentTask(
+    taskId: string,
+    data: Record<string, unknown>
+  ): Promise<AgentTaskRecord | null> {
+    const existing = await (this.prisma as any).agentTask.findUnique({
+      where: { id: taskId }
+    });
+    if (!existing) {
+      return null;
+    }
+    const task = await (this.prisma as any).agentTask.update({
+      where: { id: taskId },
+      data,
+      include: { patch: true, sandboxRun: true }
+    });
+    return this.toAgentTaskRecord(task);
+  }
+
+  private toAgentTaskRecord(task: any): AgentTaskRecord {
+    return {
+      id: task.id,
+      organizationId: task.organizationId,
+      repositoryId: task.repositoryId,
+      pullRequestId: task.pullRequestId,
+      analysisReportId: task.analysisReportId,
+      externalAgentId: task.externalAgentId,
+      provider: task.provider,
+      status: task.status,
+      taskType: task.taskType,
+      source: task.source ?? {},
+      instructions: task.instructions,
+      headSha: task.headSha,
+      errorCode: task.errorCode,
+      errorMessage: task.errorMessage,
+      approvedAt: task.approvedAt,
+      rejectedAt: task.rejectedAt,
+      cancelledAt: task.cancelledAt,
+      createdAt: task.createdAt,
+      updatedAt: task.updatedAt,
+      patch: task.patch ? toAgentPatchRecord(task.patch) : null,
+      sandboxRun: task.sandboxRun ? toSandboxRunRecord(task.sandboxRun) : null
+    };
+  }
 }
 
 function groupBy<T extends Record<string, unknown>>(
@@ -1024,5 +1195,61 @@ function feedbackScore(rating: string): number {
 
 function windowHoursSince(since: Date): number {
   return Math.max(1, Math.round((Date.now() - since.getTime()) / (60 * 60 * 1000)));
+}
+
+function toAgentPatchRecord(patch: any): AgentPatchRecord {
+  return {
+    id: patch.id,
+    organizationId: patch.organizationId,
+    repositoryId: patch.repositoryId,
+    pullRequestId: patch.pullRequestId,
+    analysisReportId: patch.analysisReportId,
+    agentTaskId: patch.agentTaskId,
+    patchText: patch.patchText,
+    changedFiles: normalizeStringArray(patch.changedFiles),
+    testsAdded: normalizeStringArray(patch.testsAdded),
+    testsRun: normalizeStringArray(patch.testsRun),
+    explanation: patch.explanation,
+    confidence: patch.confidence,
+    knownLimitations: normalizeStringArray(patch.knownLimitations),
+    createdAt: patch.createdAt
+  };
+}
+
+function toSandboxRunRecord(sandboxRun: any): SandboxRunRecord {
+  return {
+    id: sandboxRun.id,
+    organizationId: sandboxRun.organizationId,
+    repositoryId: sandboxRun.repositoryId,
+    pullRequestId: sandboxRun.pullRequestId,
+    analysisReportId: sandboxRun.analysisReportId,
+    agentTaskId: sandboxRun.agentTaskId,
+    status: sandboxRun.status,
+    policy: sandboxRun.policy ?? {},
+    verificationSteps: Array.isArray(sandboxRun.verificationSteps)
+      ? sandboxRun.verificationSteps
+      : [],
+    createdAt: sandboxRun.createdAt
+  };
+}
+
+function normalizeStringArray(value: unknown): string[] {
+  if (!Array.isArray(value)) {
+    return [];
+  }
+  return value.filter((entry): entry is string => typeof entry === "string");
+}
+
+function jsonStable(value: unknown): string {
+  if (Array.isArray(value)) {
+    return `[${value.map(jsonStable).join(",")}]`;
+  }
+  if (value && typeof value === "object") {
+    return `{${Object.entries(value as Record<string, unknown>)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([key, item]) => `${JSON.stringify(key)}:${jsonStable(item)}`)
+      .join(",")}}`;
+  }
+  return JSON.stringify(value);
 }
 

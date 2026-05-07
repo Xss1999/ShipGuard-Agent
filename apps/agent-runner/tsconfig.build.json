@@ -1,0 +1,11 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "baseUrl": "../..",
+    "paths": {
+      "@shipguard/shared": ["packages/shared/dist/index.d.ts"],
+      "@shipguard/shared/*": ["packages/shared/dist/*"]
+    }
+  },
+  "exclude": ["src/**/*.spec.ts", "src/testing/**"]
+}

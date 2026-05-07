@@ -1,5 +1,6 @@
 import { Module } from "@nestjs/common";
 import { ApiExceptionFilter } from "./common/api-exception.filter";
+import { AgentTasksController } from "./agent-tasks.controller";
 import { AnalysisJobsController } from "./analysis-jobs.controller";
 import { ReportAccessController } from "./authz/report-access.controller";
 import { ReportFeedbackController } from "./report-feedback.controller";
@@ -21,7 +22,9 @@ import { PrismaShipGuardStore } from "./persistence/prisma/prisma-shipguard-stor
 import { PrismaService } from "./persistence/prisma/prisma.service";
 import { SHIPGUARD_STORE } from "./persistence/shipguard-store.port";
 import { ANALYSIS_QUEUE } from "./queues/analysis-queue.port";
+import { AGENT_TASK_QUEUE } from "./queues/agent-task-queue.port";
 import { BullMqAnalysisQueue } from "./queues/bullmq-analysis-queue";
+import { BullMqAgentTaskQueue } from "./queues/bullmq-agent-task-queue";
 import { GitHubWebhookController } from "./webhooks/github-webhook.controller";
 import { APP_FILTER, APP_GUARD } from "@nestjs/core";
 
@@ -34,6 +37,7 @@ import { APP_FILTER, APP_GUARD } from "@nestjs/core";
     RepositoriesController,
     PullRequestsController,
     AnalysisJobsController,
+    AgentTasksController,
     ReportAccessController,
     ReportFeedbackController
   ],
@@ -41,6 +45,7 @@ import { APP_FILTER, APP_GUARD } from "@nestjs/core";
     PrismaService,
     PrismaShipGuardStore,
     BullMqAnalysisQueue,
+    BullMqAgentTaskQueue,
     {
       provide: SHIPGUARD_STORE,
       useExisting: PrismaShipGuardStore
@@ -48,6 +53,10 @@ import { APP_FILTER, APP_GUARD } from "@nestjs/core";
     {
       provide: ANALYSIS_QUEUE,
       useExisting: BullMqAnalysisQueue
+    },
+    {
+      provide: AGENT_TASK_QUEUE,
+      useExisting: BullMqAgentTaskQueue
     },
     {
       provide: GITHUB_REPO_PERMISSION_CHECKER,

@@ -2,7 +2,11 @@ import { afterEach, describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   authorizeReportAccess,
+  approveAgentTask,
+  createAgentTask,
+  fetchReportAgentTasks,
   fetchReport,
+  rejectAgentTask,
   requestManualRerun,
   submitFeedback
 } from "./report-api";
@@ -85,5 +89,67 @@ describe("Report API client", () => {
     assert.deepEqual(JSON.parse(String(call.init?.body)).labels, [
       "adopted_suggestion"
     ]);
+  });
+
+  it("creates, lists, and transitions agent tasks with the internal API token", async () => {
+    process.env.SHIPGUARD_INTERNAL_API_TOKEN = "internal_secret";
+    const calls: Array<{ url: string; init?: RequestInit }> = [];
+    globalThis.fetch = (async (url: string | URL | Request, init?: RequestInit) => {
+      calls.push({ url: String(url), init });
+      return new Response(
+        JSON.stringify({
+          data: String(url).includes("/agent-tasks/report_1")
+            ? []
+            : {
+                id: "agent_task_1",
+                provider: "opencode_cli",
+                status: String(url).includes("/approve")
+                  ? "approved"
+                  : String(url).includes("/reject")
+                    ? "rejected"
+                    : "queued",
+                task_type: "add_test",
+                report_id: "report_1",
+                pull_request_id: "pr_1",
+                repository_id: "repo_1",
+                head_sha: "abc",
+                source: { type: "missing_test", index: 0 },
+                instructions: "Generate a test.",
+                patch: null,
+                verification: null,
+                error_code: null,
+                error_message: null,
+                approved_at: null,
+                rejected_at: null,
+                cancelled_at: null,
+                created_at: null,
+                updated_at: null
+              }
+        }),
+        { status: 200, headers: { "Content-Type": "application/json" } }
+      );
+    }) as typeof fetch;
+
+    await createAgentTask({
+      reportId: "report_1",
+      taskType: "add_test",
+      source: { type: "missing_test", index: 0 },
+      instructions: "Generate a test."
+    });
+    await fetchReportAgentTasks("report_1");
+    await approveAgentTask("agent_task_1");
+    await rejectAgentTask("agent_task_1");
+
+    assert.equal(calls.length, 4);
+    for (const call of calls) {
+      assert.equal(
+        new Headers(call.init?.headers).get("X-ShipGuard-Internal-Token"),
+        "internal_secret"
+      );
+    }
+    assert.equal(
+      JSON.parse(String(calls[0]?.init?.body)).task_type,
+      "add_test"
+    );
   });
 });

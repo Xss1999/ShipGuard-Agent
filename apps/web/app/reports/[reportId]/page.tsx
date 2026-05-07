@@ -2,12 +2,17 @@ import { notFound, redirect } from "next/navigation";
 import { currentSession } from "../../auth/server-session";
 import {
   authorizeReportAccess,
+  approveAgentTask,
+  createAgentTask,
+  fetchReportAgentTasks,
   fetchReport,
   fetchFeedbackSummary,
   ReportApiError,
+  rejectAgentTask,
   requestManualRerun,
   submitFeedback
 } from "../report-api";
+import type { AgentTaskDto, AgentTaskType } from "@shipguard/shared";
 import { buildReportViewModel, ChangeGraphViewModel } from "../report-view-model";
 
 const REPORT_FEEDBACK_LABEL_VALUES = [
@@ -23,6 +28,8 @@ interface ReportPageProps {
   }>;
   searchParams?: Promise<{
     rerun_job?: string;
+    agent_task?: string;
+    agent_task_transition?: string;
   }>;
 }
 
@@ -45,6 +52,7 @@ export default async function ReportPage({
 
   const viewModel = buildReportViewModel(report);
   const feedbackSummary = await loadFeedbackSummary(reportId);
+  const agentTasks = await loadAgentTasks(reportId);
 
   return (
     <main className="shell reportShell">
@@ -89,6 +97,14 @@ export default async function ReportPage({
         <p className="notice">Queued manual analysis job {query.rerun_job}.</p>
       ) : null}
 
+      {query.agent_task ? (
+        <p className="notice">Queued agent task {query.agent_task}.</p>
+      ) : null}
+
+      {query.agent_task_transition ? (
+        <p className="notice">Updated agent task {query.agent_task_transition}.</p>
+      ) : null}
+
       <section className="reportLayout">
         <div className="reportMain">
           <section>
@@ -113,6 +129,20 @@ export default async function ReportPage({
                     {finding.recommendation ? (
                       <p className="muted">{finding.recommendation}</p>
                     ) : null}
+                    <form action={requestAgentTask} className="inlineForm">
+                      <input type="hidden" name="reportId" value={viewModel.reportId} />
+                      <input type="hidden" name="taskType" value="implement_fix" />
+                      <input type="hidden" name="sourceType" value="finding" />
+                      <input type="hidden" name="sourceIndex" value={index} />
+                      <input
+                        type="hidden"
+                        name="instructions"
+                        value="Generate a focused patch suggestion for this finding."
+                      />
+                      <button className="secondaryAction smallAction" type="submit">
+                        Request agent fix
+                      </button>
+                    </form>
                   </article>
                 ))}
               </div>
@@ -130,6 +160,20 @@ export default async function ReportPage({
                     <strong>{missingTest.area}</strong>
                     <span>{missingTest.suggested_test}</span>
                     <small>{missingTest.reason}</small>
+                    <form action={requestAgentTask} className="inlineForm">
+                      <input type="hidden" name="reportId" value={viewModel.reportId} />
+                      <input type="hidden" name="taskType" value="add_test" />
+                      <input type="hidden" name="sourceType" value="missing_test" />
+                      <input type="hidden" name="sourceIndex" value={index} />
+                      <input
+                        type="hidden"
+                        name="instructions"
+                        value="Generate a focused test patch for this missing-test suggestion."
+                      />
+                      <button className="secondaryAction smallAction" type="submit">
+                        Request test patch
+                      </button>
+                    </form>
                   </li>
                 ))}
               </ul>
@@ -212,6 +256,8 @@ export default async function ReportPage({
               </button>
             </form>
           </section>
+
+          <AgentTaskSection reportId={viewModel.reportId} tasks={agentTasks} />
 
           <section>
             <h2>Changed Files</h2>
@@ -309,6 +355,65 @@ async function rerunAnalysis(formData: FormData): Promise<void> {
   redirect(`/reports/${reportId}?rerun_job=${encodeURIComponent(job.id)}`);
 }
 
+async function requestAgentTask(formData: FormData): Promise<void> {
+  "use server";
+
+  const reportId = String(formData.get("reportId") ?? "");
+  const taskType = normalizeAgentTaskType(String(formData.get("taskType") ?? ""));
+  const sourceType = String(formData.get("sourceType") ?? "");
+  const sourceIndex = Number(formData.get("sourceIndex") ?? 0);
+  const instructions = String(formData.get("instructions") ?? "").trim();
+  const session = await currentSession();
+  if (!session) {
+    redirect(loginUrl(reportId));
+  }
+  await fetchReport(reportId);
+  await authorizeReportAccess(reportId, session.login);
+  const task = await createAgentTask({
+    reportId,
+    taskType,
+    source: {
+      type: sourceType,
+      index: Number.isFinite(sourceIndex) ? sourceIndex : 0
+    },
+    instructions
+  });
+  redirect(`/reports/${reportId}?agent_task=${encodeURIComponent(task.id)}`);
+}
+
+async function approveAgentTaskAction(formData: FormData): Promise<void> {
+  "use server";
+
+  await transitionAgentTaskAction(formData, "approve");
+}
+
+async function rejectAgentTaskAction(formData: FormData): Promise<void> {
+  "use server";
+
+  await transitionAgentTaskAction(formData, "reject");
+}
+
+async function transitionAgentTaskAction(
+  formData: FormData,
+  transition: "approve" | "reject"
+): Promise<void> {
+  const reportId = String(formData.get("reportId") ?? "");
+  const taskId = String(formData.get("taskId") ?? "");
+  const session = await currentSession();
+  if (!session) {
+    redirect(loginUrl(reportId));
+  }
+  await fetchReport(reportId);
+  await authorizeReportAccess(reportId, session.login);
+  const task =
+    transition === "approve"
+      ? await approveAgentTask(taskId)
+      : await rejectAgentTask(taskId);
+  redirect(
+    `/reports/${reportId}?agent_task_transition=${encodeURIComponent(task.id)}`
+  );
+}
+
 async function loadReportOrThrow(reportId: string) {
   try {
     return await fetchReport(reportId);
@@ -386,6 +491,14 @@ async function loadFeedbackSummary(reportId: string) {
   }
 }
 
+async function loadAgentTasks(reportId: string): Promise<AgentTaskDto[]> {
+  try {
+    return await fetchReportAgentTasks(reportId);
+  } catch {
+    return [];
+  }
+}
+
 async function submitReportFeedback(formData: FormData): Promise<void> {
   "use server";
 
@@ -418,6 +531,115 @@ function formatFeedbackLabel(label: string): string {
 function formatDate(value: string): string {
   const date = new Date(value);
   return Number.isNaN(date.getTime()) ? value : date.toLocaleString("en-US");
+}
+
+function normalizeAgentTaskType(value: string): AgentTaskType {
+  if (
+    value === "add_test" ||
+    value === "implement_fix" ||
+    value === "docs_update" ||
+    value === "refactor" ||
+    value === "dependency_update"
+  ) {
+    return value;
+  }
+  return "add_test";
+}
+
+function AgentTaskSection({
+  reportId,
+  tasks
+}: {
+  reportId: string;
+  tasks: AgentTaskDto[];
+}) {
+  return (
+    <section>
+      <h2>Agent Tasks</h2>
+      {tasks.length > 0 ? (
+        <div className="stack">
+          {tasks.map((task) => (
+            <article className="agentTaskItem" key={task.id}>
+              <div className="itemHeader">
+                <strong>{task.task_type}</strong>
+                <span>{task.status}</span>
+              </div>
+              <p className="muted">{task.instructions}</p>
+              <code className="inlineCode">{task.id}</code>
+
+              {task.patch ? (
+                <div className="agentTaskBlock">
+                  <strong>Patch suggestion</strong>
+                  <ul className="fileList">
+                    {task.patch.changed_files.map((file) => (
+                      <li key={file}>
+                        <code>{file}</code>
+                        <span>changed</span>
+                      </li>
+                    ))}
+                  </ul>
+                  <p>{task.patch.explanation}</p>
+                  <p className="muted">
+                    Confidence{" "}
+                    {task.patch.confidence === null
+                      ? "n/a"
+                      : task.patch.confidence.toFixed(2)}
+                  </p>
+                </div>
+              ) : null}
+
+              {task.verification ? (
+                <div className="agentTaskBlock">
+                  <strong>Verification: {task.verification.status}</strong>
+                  <ul className="compactList">
+                    {task.verification.steps.map((step) => (
+                      <li key={step.name}>
+                        <span>{step.name}</span>
+                        <strong>{step.status}</strong>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+
+              {task.error_message ? (
+                <p className="muted">{task.error_message}</p>
+              ) : null}
+
+              {task.status === "completed" ? (
+                <div className="reportActions">
+                  <form action={approveAgentTaskAction}>
+                    <input type="hidden" name="reportId" value={reportId} />
+                    <input type="hidden" name="taskId" value={task.id} />
+                    <button className="primaryAction" type="submit">
+                      Approve
+                    </button>
+                  </form>
+                  <form action={rejectAgentTaskAction}>
+                    <input type="hidden" name="reportId" value={reportId} />
+                    <input type="hidden" name="taskId" value={task.id} />
+                    <button className="secondaryAction" type="submit">
+                      Reject
+                    </button>
+                  </form>
+                </div>
+              ) : task.status === "verification_failed" ? (
+                <form action={rejectAgentTaskAction}>
+                  <input type="hidden" name="reportId" value={reportId} />
+                  <input type="hidden" name="taskId" value={task.id} />
+                  <button className="secondaryAction" type="submit">
+                    Reject
+                  </button>
+                </form>
+              ) : null}
+            </article>
+          ))}
+        </div>
+      ) : (
+        <p className="muted">No external agent tasks have been requested.</p>
+      )}
+    </section>
+  );
 }
 
 function ChangeGraphSection({

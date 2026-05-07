@@ -1,0 +1,96 @@
+import { AgentTaskQueuePayload } from "@shipguard/shared";
+
+export interface AgentRunnerTaskRecord {
+  id: string;
+  organizationId: string;
+  repositoryId: string;
+  pullRequestId: string;
+  reportId: string;
+  provider: string;
+  status: string;
+  taskType: string;
+  headSha: string | null;
+  providerInstallationId?: number | null;
+  repositoryFullName: string;
+  source: Record<string, unknown>;
+  instructions: string;
+}
+
+export interface AgentPatchRecord {
+  id: string;
+  agentTaskId: string;
+  patchText: string;
+  changedFiles: string[];
+  testsAdded: string[];
+  testsRun: string[];
+  explanation: string;
+  confidence: number | null;
+  knownLimitations: string[];
+}
+
+export interface AgentActionLogRecord {
+  id: string;
+  agentTaskId: string;
+  command: string;
+  stdout: string;
+  stderr: string;
+  exitCode: number | null;
+  durationMs: number;
+}
+
+export interface SandboxRunRecord {
+  id: string;
+  agentTaskId: string;
+  status: string;
+  policy: Record<string, unknown>;
+  verificationSteps: Array<{
+    name: string;
+    status: "passed" | "failed" | "skipped";
+    message: string | null;
+  }>;
+}
+
+export interface AgentRunnerStore {
+  getTask(taskId: string): Promise<AgentRunnerTaskRecord | null>;
+  markTaskRunning(taskId: string): Promise<void>;
+  markTaskCompleted(taskId: string): Promise<void>;
+  markTaskVerificationFailed(taskId: string, message: string): Promise<void>;
+  markTaskFailed(taskId: string, errorCode: string, errorMessage: string): Promise<void>;
+  savePatch(record: AgentPatchRecord): Promise<void>;
+  saveActionLog(record: AgentActionLogRecord): Promise<void>;
+  saveSandboxRun(record: SandboxRunRecord): Promise<void>;
+}
+
+export interface GitHubWorkspaceClient {
+  prepareWorkspace(input: {
+    agentTaskId: string;
+    repositoryFullName?: string;
+    headSha?: string | null;
+    providerInstallationId?: number | null;
+  }): Promise<{ cwd: string }>;
+}
+
+export interface OpenCodeRunResult {
+  exitCode: number | null;
+  stdout: string;
+  stderr: string;
+  durationMs: number;
+}
+
+export interface OpenCodeAdapter {
+  run(input: {
+    cwd: string;
+    prompt?: string;
+    env?: Record<string, string>;
+  }): Promise<OpenCodeRunResult>;
+}
+
+export interface AgentTaskProcessorOptions {
+  sandboxRoot: string;
+  maxPatchBytes: number;
+  runtimeSeconds: number;
+}
+
+export interface AgentTaskProcessorPort {
+  process(payload: AgentTaskQueuePayload): Promise<void>;
+}

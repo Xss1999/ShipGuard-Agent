@@ -1,8 +1,12 @@
 import type {
+  AgentTaskStatus,
+  AgentTaskType,
+  ExternalAgentProvider,
   ReportFeedbackDto,
   ReportFeedbackLabel,
   ReportFeedbackRating,
   ReportFeedbackSummaryDto,
+  SandboxRunDto,
   PilotFeedbackSummaryDto,
   PilotPrItemDto,
   PilotSummaryDto,
@@ -187,6 +191,80 @@ export interface GithubCheckRunRecord {
   publishedAt: Date | null;
 }
 
+export interface ExternalAgentRecord {
+  id: string;
+  organizationId: string;
+  provider: ExternalAgentProvider;
+  displayName: string;
+  enabled: boolean;
+  command: string;
+  model?: string | null;
+  maxRuntimeSeconds: number;
+  createdAt?: Date | null;
+  updatedAt?: Date | null;
+}
+
+export interface AgentPatchRecord {
+  id: string;
+  organizationId: string;
+  repositoryId: string;
+  pullRequestId: string;
+  analysisReportId: string;
+  agentTaskId: string;
+  patchText: string;
+  changedFiles: string[];
+  testsAdded: string[];
+  testsRun: string[];
+  explanation: string;
+  confidence?: number | null;
+  knownLimitations: string[];
+  createdAt?: Date | null;
+}
+
+export interface SandboxRunRecord {
+  id: string;
+  organizationId: string;
+  repositoryId: string;
+  pullRequestId: string;
+  analysisReportId: string;
+  agentTaskId: string;
+  status: "passed" | "failed";
+  policy: Record<string, unknown>;
+  verificationSteps: SandboxRunDto["steps"];
+  createdAt?: Date | null;
+}
+
+export interface AgentTaskRecord {
+  id: string;
+  organizationId: string;
+  repositoryId: string;
+  pullRequestId: string;
+  analysisReportId: string;
+  externalAgentId?: string | null;
+  provider: ExternalAgentProvider;
+  status: AgentTaskStatus;
+  taskType: AgentTaskType;
+  source: Record<string, unknown>;
+  instructions: string;
+  headSha?: string | null;
+  errorCode?: string | null;
+  errorMessage?: string | null;
+  approvedAt?: Date | null;
+  rejectedAt?: Date | null;
+  cancelledAt?: Date | null;
+  createdAt?: Date | null;
+  updatedAt?: Date | null;
+  patch?: AgentPatchRecord | null;
+  sandboxRun?: SandboxRunRecord | null;
+}
+
+export interface CreateAgentTaskPersistenceInput {
+  reportId: string;
+  taskType: AgentTaskType;
+  source: Record<string, unknown>;
+  instructions: string;
+}
+
 export interface PullRequestSyncResult {
   analysisJob: AnalysisJobRecord;
   analysisJobCreated: boolean;
@@ -264,4 +342,13 @@ export interface ShipGuardStore {
   getPilotPullRequests(since: Date): Promise<PilotPrItemDto[]>;
   getPilotFeedbackSummary(since: Date): Promise<PilotFeedbackSummaryDto>;
   getPilotSummary(since: Date): Promise<PilotSummaryDto>;
+  createAgentTask(input: CreateAgentTaskPersistenceInput): Promise<{
+    task: AgentTaskRecord;
+    created: boolean;
+  } | null>;
+  getAgentTask(taskId: string): Promise<AgentTaskRecord | null>;
+  listAgentTasksByReport(reportId: string): Promise<AgentTaskRecord[]>;
+  cancelAgentTask(taskId: string): Promise<AgentTaskRecord | null>;
+  approveAgentTask(taskId: string): Promise<AgentTaskRecord | null>;
+  rejectAgentTask(taskId: string): Promise<AgentTaskRecord | null>;
 }

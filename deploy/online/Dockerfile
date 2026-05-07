@@ -7,9 +7,9 @@ ENV DATABASE_URL=postgresql://shipguard_app:CHANGE_ME_DB_PASSWORD@shipguard_post
 ENV NEXT_TELEMETRY_DISABLED=1
 
 RUN if command -v apk >/dev/null 2>&1; then \
-      apk add --no-cache openssl libc6-compat; \
+      apk add --no-cache openssl libc6-compat git bash patch; \
     elif command -v apt-get >/dev/null 2>&1; then \
-      apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates && rm -rf /var/lib/apt/lists/*; \
+      apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates git bash patch && rm -rf /var/lib/apt/lists/*; \
     fi
 
 RUN corepack enable && corepack prepare pnpm@10.33.2 --activate
@@ -24,9 +24,12 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY apps/api/package.json apps/api/package.json
 COPY apps/web/package.json apps/web/package.json
 COPY apps/worker/package.json apps/worker/package.json
+COPY apps/agent-runner/package.json apps/agent-runner/package.json
 COPY packages/shared/package.json packages/shared/package.json
 
 RUN pnpm install --frozen-lockfile --reporter=append-only
+
+RUN npm install -g opencode-ai
 
 COPY . .
 

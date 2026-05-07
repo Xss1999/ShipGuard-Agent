@@ -97,6 +97,24 @@ services:
       - shipguard_net
     restart: unless-stopped
 
+  shipguard_agent_runner:
+    image: shipguard_app:online
+    container_name: shipguard_agent_runner
+    env_file:
+      - /opt/shipguard/.env.online
+    command: ["pnpm", "--filter", "@shipguard/agent-runner", "start"]
+    volumes:
+      - shipguard_agent_runs:/tmp/shipguard-agent-runs
+      - shipguard_opencode_home:/opt/shipguard/opencode-home
+    depends_on:
+      shipguard_postgres:
+        condition: service_healthy
+      shipguard_redis:
+        condition: service_healthy
+    networks:
+      - shipguard_net
+    restart: unless-stopped
+
   shipguard_web:
     image: shipguard_app:online
     container_name: shipguard_web
@@ -153,6 +171,10 @@ volumes:
     name: shipguard_postgres_data
   shipguard_redis_data:
     name: shipguard_redis_data
+  shipguard_agent_runs:
+    name: shipguard_agent_runs
+  shipguard_opencode_home:
+    name: shipguard_opencode_home
 
 networks:
   shipguard_net:

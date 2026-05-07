@@ -8,9 +8,11 @@ import request from "supertest";
 import { EVIDENCE_PACK_VERSION } from "@shipguard/shared";
 import { AppModule } from "./app.module";
 import { ANALYSIS_QUEUE } from "./queues/analysis-queue.port";
+import { AGENT_TASK_QUEUE } from "./queues/agent-task-queue.port";
 import { SHIPGUARD_STORE } from "./persistence/shipguard-store.port";
 import { PrismaService } from "./persistence/prisma/prisma.service";
 import { InMemoryAnalysisQueue } from "./testing/in-memory-analysis-queue";
+import { InMemoryAgentTaskQueue } from "./testing/in-memory-agent-task-queue";
 import { InMemoryShipGuardStore } from "./testing/in-memory-shipguard-store";
 import {
   GITHUB_REPO_PERMISSION_CHECKER,
@@ -29,11 +31,13 @@ describe("ShipGuard Sprint 1 API", () => {
   let app: INestApplication;
   let store: InMemoryShipGuardStore;
   let queue: InMemoryAnalysisQueue;
+  let agentTaskQueue: InMemoryAgentTaskQueue;
 
   beforeEach(async () => {
     process.env.SHIPGUARD_INTERNAL_API_TOKEN = INTERNAL_TOKEN;
     store = new InMemoryShipGuardStore();
     queue = new InMemoryAnalysisQueue();
+    agentTaskQueue = new InMemoryAgentTaskQueue();
     const permissionChecker: GithubRepoPermissionChecker = {
       async getPermission({ githubLogin }) {
         return githubLogin === "alice"
@@ -56,6 +60,8 @@ describe("ShipGuard Sprint 1 API", () => {
       .useValue(store)
       .overrideProvider(ANALYSIS_QUEUE)
       .useValue(queue)
+      .overrideProvider(AGENT_TASK_QUEUE)
+      .useValue(agentTaskQueue)
       .overrideProvider(PrismaService)
       .useValue({})
       .overrideProvider(GITHUB_REPO_PERMISSION_CHECKER)
@@ -857,6 +863,162 @@ describe("ShipGuard Sprint 1 API", () => {
         assert.equal(body.data.jobs.total, 2);
         assert.equal(body.data.jobs.success_rate, 0.5);
         assert.equal(body.data.feedback.total_feedback, 2);
+      });
+  });
+
+  it("creates, lists, and transitions stored external agent tasks", async () => {
+    const now = new Date("2026-05-07T03:00:00Z");
+    store.organizations.push({
+      id: "org_acme",
+      name: "acme",
+      slug: "acme"
+    });
+    store.repositories.push({
+      id: "repo_1001",
+      organizationId: "org_acme",
+      githubInstallationId: "inst_42",
+      provider: "github",
+      providerRepoId: 1001,
+      owner: "acme",
+      name: "billing-service",
+      fullName: "acme/billing-service",
+      defaultBranch: "main",
+      isActive: true
+    });
+    store.installations.push({
+      id: "inst_42",
+      organizationId: "org_acme",
+      providerInstallationId: 42,
+      accountLogin: "acme",
+      accountType: "Organization",
+      permissions: { metadata: "read" },
+      repositorySelection: "selected"
+    });
+    store.pullRequests.push({
+      id: "pr_7",
+      organizationId: "org_acme",
+      repositoryId: "repo_1001",
+      provider: "github",
+      providerPrId: 2002,
+      number: 7,
+      title: "Add billing",
+      state: "open",
+      baseBranch: "main",
+      headBranch: "feature/billing",
+      headSha: "head456",
+      latestReportId: "report_7"
+    });
+    store.analysisJobs.push({
+      id: "job_7",
+      organizationId: "org_acme",
+      repositoryId: "repo_1001",
+      pullRequestId: "pr_7",
+      triggerType: "webhook",
+      mode: "full",
+      status: "succeeded",
+      priority: 100,
+      headSha: "head456",
+      retryCount: 0,
+      createdAt: now
+    });
+    store.reports.push({
+      id: "report_7",
+      organizationId: "org_acme",
+      repositoryId: "repo_1001",
+      pullRequestId: "pr_7",
+      analysisJobId: "job_7",
+      headSha: "head456",
+      evidencePackVersion: EVIDENCE_PACK_VERSION,
+      summary: "Missing test report.",
+      riskLevel: "medium",
+      recommendation: "merge_with_caution",
+      findings: [],
+      missingTests: [
+        {
+          area: "Billing",
+          reason: "No billing tests changed.",
+          suggested_test: "Add a billing regression test."
+        }
+      ],
+      evidencePack: { version: EVIDENCE_PACK_VERSION },
+      promptVersions: {},
+      modelInfo: {},
+      rawOutputs: {},
+      validationErrors: [],
+      generatedAt: now
+    });
+
+    await request(app.getHttpServer())
+      .post("/api/v1/agent-tasks")
+      .send({
+        report_id: "report_7",
+        task_type: "add_test",
+        source: { type: "missing_test", index: 0 },
+        instructions: "Generate a focused test patch."
+      })
+      .expect(401);
+
+    const created = await request(app.getHttpServer())
+      .post("/api/v1/agent-tasks")
+      .set("X-ShipGuard-Internal-Token", INTERNAL_TOKEN)
+      .send({
+        report_id: "report_7",
+        task_type: "add_test",
+        source: { type: "missing_test", index: 0 },
+        instructions: "Generate a focused test patch."
+      })
+      .expect(201);
+
+    assert.equal(created.body.data.provider, "opencode_cli");
+    assert.equal(created.body.data.status, "queued");
+    assert.equal(created.body.data.task_type, "add_test");
+    assert.equal(created.body.data.report_id, "report_7");
+    assert.equal(created.body.data.head_sha, "head456");
+    assert.equal(created.body.data.patch, null);
+    assert.equal(agentTaskQueue.jobs.length, 1);
+    assert.equal(agentTaskQueue.jobs[0]?.jobId, created.body.data.id);
+
+    await request(app.getHttpServer())
+      .post("/api/v1/agent-tasks")
+      .set("X-ShipGuard-Internal-Token", INTERNAL_TOKEN)
+      .send({
+        report_id: "report_7",
+        task_type: "add_test",
+        source: { type: "missing_test", index: 0 },
+        instructions: "Generate a focused test patch."
+      })
+      .expect(201)
+      .expect(({ body }) => {
+        assert.equal(body.data.id, created.body.data.id);
+      });
+    assert.equal(agentTaskQueue.jobs.length, 1);
+
+    await request(app.getHttpServer())
+      .get(`/api/v1/reports/report_7/agent-tasks`)
+      .set("X-ShipGuard-Internal-Token", INTERNAL_TOKEN)
+      .expect(200)
+      .expect(({ body }) => {
+        assert.equal(body.data.length, 1);
+        assert.equal(body.data[0].id, created.body.data.id);
+      });
+
+    store.agentTasks[0]!.status = "completed";
+
+    await request(app.getHttpServer())
+      .post(`/api/v1/agent-tasks/${created.body.data.id}/approve`)
+      .set("X-ShipGuard-Internal-Token", INTERNAL_TOKEN)
+      .expect(201)
+      .expect(({ body }) => {
+        assert.equal(body.data.status, "approved");
+        assert.equal(typeof body.data.approved_at, "string");
+      });
+
+    await request(app.getHttpServer())
+      .post(`/api/v1/agent-tasks/${created.body.data.id}/reject`)
+      .set("X-ShipGuard-Internal-Token", INTERNAL_TOKEN)
+      .expect(400)
+      .expect(({ body }) => {
+        assert.equal(body.error.code, "validation_error");
       });
   });
 });

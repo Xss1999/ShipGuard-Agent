@@ -1,6 +1,8 @@
 import type {
   AnalysisJobDetailDto,
   AnalysisReportDto,
+  AgentTaskDto,
+  AgentTaskType,
   ReportFeedbackDto,
   ReportFeedbackSummaryDto
 } from "@shipguard/shared";
@@ -108,6 +110,62 @@ export async function fetchFeedbackSummary(
     internalRequestInit()
   );
   return readApiResponse<ReportFeedbackSummaryDto>(response);
+}
+
+export async function createAgentTask(input: {
+  reportId: string;
+  taskType: AgentTaskType;
+  source: Record<string, unknown>;
+  instructions?: string;
+}): Promise<AgentTaskDto> {
+  const response = await fetch(`${apiBaseUrl()}/api/v1/agent-tasks`, {
+    method: "POST",
+    headers: {
+      ...internalHeaders(),
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({
+      report_id: input.reportId,
+      task_type: input.taskType,
+      source: input.source,
+      instructions: input.instructions
+    }),
+    cache: "no-store"
+  });
+  return readApiResponse<AgentTaskDto>(response);
+}
+
+export async function fetchReportAgentTasks(
+  reportId: string
+): Promise<AgentTaskDto[]> {
+  const response = await fetch(
+    `${apiBaseUrl()}/api/v1/reports/${reportId}/agent-tasks`,
+    internalRequestInit()
+  );
+  return readApiResponse<AgentTaskDto[]>(response);
+}
+
+export async function approveAgentTask(taskId: string): Promise<AgentTaskDto> {
+  return transitionAgentTask(taskId, "approve");
+}
+
+export async function rejectAgentTask(taskId: string): Promise<AgentTaskDto> {
+  return transitionAgentTask(taskId, "reject");
+}
+
+async function transitionAgentTask(
+  taskId: string,
+  transition: "approve" | "reject"
+): Promise<AgentTaskDto> {
+  const response = await fetch(
+    `${apiBaseUrl()}/api/v1/agent-tasks/${taskId}/${transition}`,
+    {
+      method: "POST",
+      headers: internalHeaders(),
+      cache: "no-store"
+    }
+  );
+  return readApiResponse<AgentTaskDto>(response);
 }
 
 async function readApiResponse<T>(response: Response): Promise<T> {
