@@ -27,7 +27,7 @@
 | Check | Expected | Actual |
 |---|---|---|
 | Real webhook creates job | `analysis_jobs.status` eventually `succeeded` | Passed for PR `#2`, `#3`, `#4` |
-| Report Detail opens after OAuth | current Web tunnel report page | Blocked by GitHub App callback URL mismatch |
+| Report Detail opens after OAuth | current Web tunnel report page | Passed; `report_c1d955d962502204dd7dbea2` rendered as `Signed in as Xss1999` |
 | GitHub Check details URL | current Web tunnel report URL | Passed; latest checks use `https://cigarettes-proudly-forth-phoenix.trycloudflare.com/reports/...` |
 | Manual rerun | creates new job/report/check | Passed on PR `#3` |
 | Stale head safety | old head does not overwrite latest report | Passed on PR `#2`; latest report points to head `b8e18f51a4898f792b88736b35951b9468721a8f` |

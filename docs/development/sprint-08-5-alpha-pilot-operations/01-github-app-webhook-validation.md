@@ -19,6 +19,7 @@
 | 2026-05-07 | Recreated `shipguard_api`, `shipguard_worker`, `shipguard_web` | Health checks passed |
 | 2026-05-07 | Updated GitHub App webhook config through `/app/hook/config` | `200`; URL changed from old API tunnel to current API tunnel |
 | 2026-05-07 | Checked Report OAuth start | GitHub returned `Invalid Redirect URI`; callback URL still needs GitHub App UI update |
+| 2026-05-07 | Rechecked Report Detail after callback URL update | Passed; report rendered on current Web tunnel as `Signed in as Xss1999` |
 
 ## Real Delivery Records
 
@@ -37,7 +38,6 @@
 
 ## Blockers
 
-- The webhook URL is now updated and real delivery is passing.
-- The GitHub App callback URL must be updated manually to
-  `https://cigarettes-proudly-forth-phoenix.trycloudflare.com/auth/github/callback`
-  before browser OAuth can pass on the current Web tunnel.
+- The webhook URL is updated and real delivery is passing.
+- The GitHub App callback URL is updated and Report Detail OAuth is passing on
+  the current Web tunnel.
