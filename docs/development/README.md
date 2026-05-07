@@ -27,3 +27,5 @@ plan, API notes, test evidence, and online validation notes together.
 - `sprint-08-private-alpha-launch/`: Private Alpha launch checklist, pilot
   onboarding, feedback scorecards, online validation record, backup/restore
   runbook, and incident template.
+- `sprint-08-5-alpha-pilot-operations/`: Real webhook validation, first pilot
+  PR run records, backup/restore proof, alpha metrics, and go/no-go review.
