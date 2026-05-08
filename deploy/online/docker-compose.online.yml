@@ -106,6 +106,7 @@ services:
     volumes:
       - shipguard_agent_runs:/tmp/shipguard-agent-runs
       - shipguard_opencode_home:/opt/shipguard/opencode-home
+      - ${AGENT_LOCAL_REPOSITORY_ROOT:-/opt/shipguard/agent-local-repos}:${AGENT_LOCAL_REPOSITORY_ROOT:-/opt/shipguard/agent-local-repos}:ro
     depends_on:
       shipguard_postgres:
         condition: service_healthy

@@ -73,7 +73,7 @@ export class AgentTaskProcessor implements AgentTaskProcessorPort {
       const result = await this.opencode.run({
         cwd: workspace.cwd,
         prompt: buildPrompt(task),
-        env: sanitizedChildEnv()
+        env: buildSanitizedChildEnv()
       });
       await this.store.saveActionLog({
         id: `action_log_${task.id}_${Date.now()}`,
@@ -86,10 +86,13 @@ export class AgentTaskProcessor implements AgentTaskProcessorPort {
       });
 
       if (result.exitCode !== 0) {
+        const timedOut = result.exitCode === null && /timed out/i.test(result.stderr);
         await this.store.markTaskFailed(
           task.id,
-          "opencode_exit_nonzero",
-          `OpenCode exited with code ${result.exitCode ?? "unknown"}`
+          timedOut ? "opencode_timeout" : "opencode_exit_nonzero",
+          timedOut
+            ? "OpenCode timed out before producing a patch"
+            : `OpenCode exited with code ${result.exitCode ?? "unknown"}`
         );
         return;
       }
@@ -149,7 +152,9 @@ export class AgentTaskProcessor implements AgentTaskProcessorPort {
       await this.store.markTaskFailed(
         task.id,
         "agent_runner_error",
-        error instanceof Error ? error.message : "Unknown agent runner error"
+        error instanceof Error
+          ? redactSecrets(error.message)
+          : "Unknown agent runner error"
       );
     }
   }
@@ -221,7 +226,7 @@ function buildPrompt(task: AgentRunnerTaskRecord): string {
   ].join("\n");
 }
 
-function sanitizedChildEnv(): Record<string, string> {
+export function buildSanitizedChildEnv(): Record<string, string> {
   const allowlist = [
     "PATH",
     "HOME",
@@ -230,7 +235,8 @@ function sanitizedChildEnv(): Record<string, string> {
     "SHELL",
     "OPENCODE_HOME",
     "OPENCODE_MODEL",
-    "OPENCODE_AGENT_NAME"
+    "OPENCODE_AGENT_NAME",
+    "DEEPSEEK_API_KEY"
   ];
   const env: Record<string, string> = {};
   for (const key of allowlist) {

@@ -51,7 +51,16 @@ export class InMemoryAgentRunnerStore implements AgentRunnerStore {
     this.updateStatus(taskId, "verification_failed");
   }
 
-  async markTaskFailed(taskId: string): Promise<void> {
+  async markTaskFailed(
+    taskId: string,
+    errorCode: string,
+    errorMessage: string
+  ): Promise<void> {
+    const task = this.agentTasks.find((candidate) => candidate.id === taskId);
+    if (task) {
+      task.errorCode = errorCode;
+      task.errorMessage = errorMessage;
+    }
     this.updateStatus(taskId, "failed");
   }
 

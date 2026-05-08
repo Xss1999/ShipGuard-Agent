@@ -10,6 +10,8 @@ export interface AgentRunnerTaskRecord {
   status: string;
   taskType: string;
   headSha: string | null;
+  errorCode?: string | null;
+  errorMessage?: string | null;
   providerInstallationId?: number | null;
   repositoryFullName: string;
   source: Record<string, unknown>;
