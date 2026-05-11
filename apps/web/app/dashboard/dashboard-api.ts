@@ -1,0 +1,171 @@
+interface ApiResponse<T> {
+  data: T;
+  meta?: { request_id?: string };
+}
+
+export class DashboardApiError extends Error {
+  constructor(readonly status: number, message: string) {
+    super(message);
+    this.name = "DashboardApiError";
+  }
+}
+
+function apiBaseUrl(): string {
+  return (
+    process.env.SHIPGUARD_API_INTERNAL_URL ??
+    process.env.SHIPGUARD_API_BASE_URL ??
+    process.env.NEXT_PUBLIC_API_BASE_URL ??
+    "http://localhost:3001"
+  ).replace(/\/+$/, "");
+}
+
+function internalHeaders(): Record<string, string> {
+  const token = process.env.SHIPGUARD_INTERNAL_API_TOKEN;
+  const value = token?.trim() ? token : process.env.NODE_ENV === "production" ? "" : "test_internal_token";
+  return { "X-ShipGuard-Internal-Token": value };
+}
+
+function userHeaders(githubLogin: string): Record<string, string> {
+  return { ...internalHeaders(), "x-shipguard-user-id": githubLogin };
+}
+
+async function readJson<T>(response: Response): Promise<T> {
+  const body = (await response.json().catch(() => null)) as ApiResponse<T> | { error?: { message?: string } } | null;
+  if (!response.ok) {
+    const msg = body && "error" in body && body.error?.message ? body.error.message : `API ${response.status}`;
+    throw new DashboardApiError(response.status, msg);
+  }
+  if (!body || !("data" in body)) throw new DashboardApiError(502, "Invalid API response");
+  return body.data;
+}
+
+export async function apiGet<T>(path: string, githubLogin?: string): Promise<T> {
+  const res = await fetch(`${apiBaseUrl()}${path}`, {
+    headers: githubLogin ? userHeaders(githubLogin) : internalHeaders(),
+    cache: "no-store"
+  });
+  return readJson<T>(res);
+}
+
+export async function apiPost<T>(path: string, body: unknown, githubLogin?: string): Promise<T> {
+  const res = await fetch(`${apiBaseUrl()}${path}`, {
+    method: "POST",
+    headers: { ...(githubLogin ? userHeaders(githubLogin) : internalHeaders()), "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    cache: "no-store"
+  });
+  return readJson<T>(res);
+}
+
+export async function apiPatch<T>(path: string, body: unknown, githubLogin?: string): Promise<T> {
+  const res = await fetch(`${apiBaseUrl()}${path}`, {
+    method: "PATCH",
+    headers: { ...(githubLogin ? userHeaders(githubLogin) : internalHeaders()), "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+    cache: "no-store"
+  });
+  return readJson<T>(res);
+}
+
+export interface OrgDto {
+  id: string;
+  name: string;
+  slug: string;
+  role: string;
+}
+
+export interface RepoDto {
+  id: string;
+  provider: string;
+  owner: string;
+  name: string;
+  full_name: string;
+  default_branch: string;
+  is_active: boolean;
+}
+
+export interface PrListItemDto {
+  id: string;
+  provider_pr_number: number;
+  title: string;
+  author: string | null;
+  state: string;
+  head_sha: string | null;
+  risk_level: string | null;
+  latest_report_id: string | null;
+  updated_at: string | null;
+}
+
+export interface Paginated<T> {
+  items: T[];
+  next_cursor: string | null;
+  has_more: boolean;
+}
+
+export interface RuleDto {
+  id: string;
+  organization_id: string;
+  name: string;
+  description: string;
+  rule_type: string;
+  severity: string;
+  enabled: boolean;
+  scope: Record<string, unknown>;
+  current_version: number;
+  latest_content: string;
+  created_by: string;
+  updated_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MemoryDto {
+  id: string;
+  organization_id: string;
+  repo_id: string | null;
+  scope: string | null;
+  memory_type: string;
+  content: string;
+  source: string | null;
+  confidence: number;
+  status: string;
+  current_version: number;
+  created_by: string;
+  updated_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface RiskSummaryDto {
+  risk_distribution: Record<string, number>;
+  recommendation_distribution: Record<string, number>;
+  total_reports: number;
+  period_hours: number;
+}
+
+export interface FindingBreakdownDto {
+  by_severity: Record<string, number>;
+  by_category: Record<string, number>;
+  top_files: Array<{ path: string; count: number }>;
+  false_positive_rate: number;
+}
+
+export interface ValueReportDto {
+  report_feedback_rate: number;
+  high_risk_pr_trend: Array<{ date: string; count: number }>;
+  rules_configured: number;
+  memories_active: number;
+  total_reports: number;
+  total_prs_analyzed: number;
+}
+
+export interface MemberDto {
+  id: string;
+  user_id: string;
+  role: string;
+  email: string | null;
+  name: string | null;
+  avatar_url: string | null;
+  created_at: string;
+  updated_at: string;
+}

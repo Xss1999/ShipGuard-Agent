@@ -1,0 +1,193 @@
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import { currentSession } from "../auth/server-session";
+import {
+  apiGet,
+  type OrgDto,
+  type RepoDto,
+  type PrListItemDto,
+  type Paginated
+} from "./dashboard-api";
+
+export default async function DashboardPage() {
+  const session = await currentSession();
+  if (!session) redirect("/auth/github/start?return_to=/dashboard");
+
+  const orgs = await apiGet<OrgDto[]>("/api/v1/organizations", session.login);
+  const activeOrg = orgs[0];
+
+  let repos: RepoDto[] = [];
+  let prs: PrListItemDto[] = [];
+  if (activeOrg) {
+    const repoResult = await apiGet<Paginated<RepoDto>>(
+      `/api/v1/orgs/${activeOrg.id}/repositories?limit=50`,
+      session.login
+    );
+    repos = repoResult.items;
+
+    if (repos.length > 0) {
+      const prResult = await apiGet<Paginated<PrListItemDto>>(
+        `/api/v1/repositories/${repos[0].id}/pull-requests?limit=20`,
+        session.login
+      );
+      prs = prResult.items;
+    }
+  }
+
+  return (
+    <main className="shell">
+      <section className="topbar">
+        <div>
+          <p className="eyebrow">Dashboard</p>
+          <h1>ShipGuard</h1>
+          <p className="muted">Signed in as {session.login}</p>
+        </div>
+        <div style={{ display: "flex", gap: 12 }}>
+          <Link href="/dashboard/rules" className="secondaryAction">Rules</Link>
+          <Link href="/dashboard/memories" className="secondaryAction">Memory</Link>
+          <Link href="/dashboard/analytics" className="secondaryAction">Analytics</Link>
+          <form action="/auth/logout" method="post">
+            <button className="secondaryAction" type="submit">Sign out</button>
+          </form>
+        </div>
+      </section>
+
+      {activeOrg ? (
+        <>
+          <OrgCard org={activeOrg} repos={repos} />
+          <RepoList repos={repos} orgId={activeOrg.id} login={session.login} />
+          <PrTable prs={prs} repos={repos} />
+        </>
+      ) : (
+        <p className="muted" style={{ marginTop: 24 }}>
+          No organizations found. Install ShipGuard on a GitHub repository to get started.
+        </p>
+      )}
+    </main>
+  );
+}
+
+function OrgCard({ org, repos }: { org: OrgDto; repos: RepoDto[] }) {
+  return (
+    <section className="opsMetricGrid" style={{ marginTop: 24 }}>
+      <article>
+        <span>Organization</span>
+        <strong>{org.name}</strong>
+        <small>Role: {org.role}</small>
+      </article>
+      <article>
+        <span>Repositories</span>
+        <strong>{repos.length}</strong>
+        <small>Active repos</small>
+      </article>
+      <article>
+        <span>Quick Links</span>
+        <div style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 4 }}>
+          <Link href="/dashboard/rules" className="secondaryAction smallAction">Rules Editor</Link>
+          <Link href="/dashboard/memories" className="secondaryAction smallAction">Team Memory</Link>
+          <Link href="/dashboard/analytics" className="secondaryAction smallAction">Analytics</Link>
+        </div>
+      </article>
+    </section>
+  );
+}
+
+function RepoList({ repos, orgId, login }: { repos: RepoDto[]; orgId: string; login: string }) {
+  return (
+    <section className="opsPanel" style={{ marginTop: 16 }}>
+      <div className="opsPanelHeader">
+        <h2>Repositories</h2>
+        <span>{repos.length} repos</span>
+      </div>
+      {repos.length > 0 ? (
+        <div className="opsTableWrap">
+          <table className="opsTable">
+            <thead>
+              <tr>
+                <th>Repository</th>
+                <th>Default Branch</th>
+                <th>Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {repos.map((repo) => (
+                <tr key={repo.id}>
+                  <td>
+                    <strong>{repo.full_name}</strong>
+                  </td>
+                  <td>
+                    <code>{repo.default_branch}</code>
+                  </td>
+                  <td>
+                    <span className={`riskBadge ${repo.is_active ? "risk-low" : "risk-medium"}`}>
+                      {repo.is_active ? "Active" : "Inactive"}
+                    </span>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <p className="muted">No repositories found.</p>
+      )}
+    </section>
+  );
+}
+
+function PrTable({ prs, repos }: { prs: PrListItemDto[]; repos: RepoDto[] }) {
+  const repoName = repos[0]?.full_name ?? "";
+  return (
+    <section className="opsPanel" style={{ marginTop: 16 }}>
+      <div className="opsPanelHeader">
+        <h2>Recent Pull Requests</h2>
+        <span>{prs.length} PRs{repoName ? ` in ${repoName}` : ""}</span>
+      </div>
+      {prs.length > 0 ? (
+        <div className="opsTableWrap">
+          <table className="opsTable">
+            <thead>
+              <tr>
+                <th>PR</th>
+                <th>Author</th>
+                <th>Risk</th>
+                <th>Report</th>
+                <th>Updated</th>
+              </tr>
+            </thead>
+            <tbody>
+              {prs.map((pr) => (
+                <tr key={pr.id}>
+                  <td>
+                    <strong>#{pr.provider_pr_number}</strong>
+                    <span>{pr.title}</span>
+                  </td>
+                  <td>{pr.author ?? "—"}</td>
+                  <td>
+                    {pr.risk_level ? (
+                      <span className={`riskBadge risk-${pr.risk_level}`}>{pr.risk_level}</span>
+                    ) : (
+                      <span className="muted">No report</span>
+                    )}
+                  </td>
+                  <td>
+                    {pr.latest_report_id ? (
+                      <Link href={`/reports/${pr.latest_report_id}`}>View Report</Link>
+                    ) : (
+                      <span className="muted">—</span>
+                    )}
+                  </td>
+                  <td>
+                    <small className="muted">{pr.updated_at ? new Date(pr.updated_at).toLocaleDateString() : "—"}</small>
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <p className="muted">No pull requests found.</p>
+      )}
+    </section>
+  );
+}
