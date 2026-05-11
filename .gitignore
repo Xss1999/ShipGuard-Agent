@@ -17,3 +17,4 @@ packages/*/src/**/*.js
 coverage/
 *.tsbuildinfo
 *.private-key.pem
+sprint16-deploy.zip

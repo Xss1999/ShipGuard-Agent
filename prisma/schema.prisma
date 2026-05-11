@@ -35,6 +35,7 @@ model Organization {
   memories          TeamMemory[]
   findingFeedbacks  FindingFeedback[]
   reportSessions    ReportSession[]
+  engineeringPlans  EngineeringPlan[]
 
   @@map("organizations")
 }
@@ -154,6 +155,7 @@ model Repository {
   agentPatches       AgentPatch[]
   agentActionLogs    AgentActionLog[]
   sandboxRuns        SandboxRun[]
+  engineeringPlans   EngineeringPlan[]
 
   @@unique([provider, providerRepoId])
   @@index([organizationId])
@@ -639,4 +641,38 @@ model ReportSession {
   @@index([analysisReportId])
   @@index([viewerGithubLogin])
   @@map("report_sessions")
+}
+
+model EngineeringPlan {
+  id                String   @id
+  organizationId    String   @map("organization_id")
+  repositoryId      String   @map("repository_id")
+  sourceType        String   @map("source_type")
+  sourceId          String   @map("source_id")
+  sourceUrl         String?  @map("source_url")
+  status            String   @default("draft")
+  requirementSummary String  @map("requirement_summary")
+  clarifyingQuestions Json   @default("[]") @map("clarifying_questions")
+  affectedModules   Json     @default("[]") @map("affected_modules")
+  riskPaths         Json     @default("[]") @map("risk_paths")
+  relevantHistory   Json     @default("[]") @map("relevant_history")
+  recommendedSteps  Json     @default("[]") @map("recommended_steps")
+  testPlan          Json     @default("[]") @map("test_plan")
+  ownerSuggestions  Json     @default("[]") @map("owner_suggestions")
+  agentSuitability  Json?    @map("agent_suitability")
+  uncertaintyNotes  Json     @default("[]") @map("uncertainty_notes")
+  sourceRefs        Json     @default("[]") @map("source_refs")
+  planVersion       Int      @default(1) @map("plan_version")
+  error             String?
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  repository   Repository   @relation(fields: [repositoryId], references: [id])
+
+  @@unique([repositoryId, sourceType, sourceId])
+  @@index([organizationId])
+  @@index([repositoryId])
+  @@index([status])
+  @@map("engineering_plans")
 }

@@ -1,10 +1,11 @@
 import { Inject, Injectable, Optional } from "@nestjs/common";
-import { GITHUB_PROVIDER } from "@shipguard/shared";
+import { GITHUB_PROVIDER, PlanSource } from "@shipguard/shared";
 import { stableId } from "../ids";
 import { ANALYSIS_QUEUE, AnalysisQueue } from "../queues/analysis-queue.port";
 import { ShipGuardStore } from "../persistence/shipguard-store.port";
 import {
   mapInstallationCreatedPayload,
+  mapIssuePayload,
   mapPullRequestInstallationPayload,
   mapPullRequestPayload
 } from "./github-payload.mapper";
@@ -15,6 +16,8 @@ const ANALYZABLE_PULL_REQUEST_ACTIONS = new Set([
   "reopened",
   "ready_for_review"
 ]);
+
+const ANALYZABLE_ISSUE_ACTIONS = new Set(["opened", "edited"]);
 
 export interface GitHubWebhookEnvelope {
   eventType: string;
@@ -112,6 +115,42 @@ export class GitHubWebhookService {
           superseded_job_ids: syncResult.supersededJobIds
         }
       });
+    } else if (
+      envelope.eventType === "issues" &&
+      envelope.action &&
+      ANALYZABLE_ISSUE_ACTIONS.has(envelope.action)
+    ) {
+      const mapped = mapIssuePayload(
+        envelope.payload as Parameters<typeof mapIssuePayload>[0]
+      );
+      if (mapped) {
+        organizationId = mapped.organization.id;
+
+        const planId = stableId("plan", mapped.issue.number);
+        await this.store.upsertEngineeringPlan({
+          id: planId,
+          organizationId: mapped.organization.id,
+          repositoryId: mapped.repository.id,
+          sourceType: "github_issue" as PlanSource,
+          sourceId: String(mapped.issue.number),
+          sourceUrl: mapped.issue.htmlUrl,
+          status: "draft",
+          requirementSummary: mapped.issue.title
+        });
+
+        await this.store.appendAuditLog({
+          organizationId,
+          actorType: "github",
+          action: "engineering_plan.created",
+          resourceType: "engineering_plan",
+          resourceId: planId,
+          metadata: {
+            delivery_id: envelope.deliveryId,
+            issue_number: mapped.issue.number,
+            issue_title: mapped.issue.title
+          }
+        });
+      }
     }
 
     await this.store.markWebhookProcessed(envelope.deliveryId);

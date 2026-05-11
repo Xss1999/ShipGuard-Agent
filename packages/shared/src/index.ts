@@ -879,6 +879,101 @@ function booleanValue(value: unknown, fallback: boolean): boolean {
   return typeof value === "boolean" ? value : fallback;
 }
 
+export const PLAN_SOURCES = [
+  "github_issue",
+  "jira_issue",
+  "linear_issue",
+  "manual"
+] as const;
+
+export type PlanSource = (typeof PLAN_SOURCES)[number];
+
+export const PLAN_STATUSES = [
+  "draft",
+  "analyzing",
+  "ready",
+  "adopted",
+  "dismissed"
+] as const;
+
+export type PlanStatus = (typeof PLAN_STATUSES)[number];
+
+export const AGENT_SUITABILITY_LEVELS = [
+  "highly_suitable",
+  "suitable",
+  "partially_suitable",
+  "not_suitable"
+] as const;
+
+export type AgentSuitabilityLevel = (typeof AGENT_SUITABILITY_LEVELS)[number];
+
+export interface PlanStepDto {
+  step: number;
+  title: string;
+  description: string;
+  estimated_complexity: "low" | "medium" | "high";
+  files_likely_changed: string[];
+  dependencies: string[];
+}
+
+export interface PlanRiskPathDto {
+  path: string;
+  reason: string;
+  severity: RiskLevel;
+}
+
+export interface PlanAffectedModuleDto {
+  module: string;
+  reason: string;
+  files: string[];
+}
+
+export interface PlanOwnerSuggestionDto {
+  owner: string;
+  confidence: number;
+  reason: string;
+}
+
+export interface PlanAgentSuitabilityDto {
+  level: AgentSuitabilityLevel;
+  task_types: AgentTaskType[];
+  reasoning: string;
+}
+
+export interface EngineeringPlanDto {
+  id: string;
+  organization_id: string;
+  repository_id: string;
+  source_type: PlanSource;
+  source_id: string;
+  source_url: string | null;
+  status: PlanStatus;
+  requirement_summary: string;
+  clarifying_questions: string[];
+  affected_modules: PlanAffectedModuleDto[];
+  risk_paths: PlanRiskPathDto[];
+  relevant_history: Array<{ type: string; summary: string; ref: string }>;
+  recommended_steps: PlanStepDto[];
+  test_plan: Array<{ area: string; suggested_test: string; priority: "high" | "medium" | "low" }>;
+  owner_suggestions: PlanOwnerSuggestionDto[];
+  agent_suitability: PlanAgentSuitabilityDto | null;
+  uncertainty_notes: UncertaintyNoteDto[];
+  source_refs: SourceRefDto[];
+  plan_version: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export const PLAN_ANALYSIS_QUEUE_NAME = "shipguard.plan_analysis" as const;
+
+export interface PlanAnalysisJobQueuePayload {
+  plan_id: string;
+  organization_id: string;
+  repository_id: string;
+  source_type: PlanSource;
+  source_id: string;
+}
+
 function stringValue(value: unknown, fallback: string): string {
   return typeof value === "string" && value.trim() !== ""
     ? value.trim()

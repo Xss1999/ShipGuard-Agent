@@ -208,3 +208,72 @@ function mapRepository(
     isActive: true
   };
 }
+
+interface IssuePayload {
+  action: string;
+  installation?: GitHubInstallationPayload;
+  repository: GitHubRepositoryPayload;
+  issue: {
+    id: number;
+    number: number;
+    title: string;
+    body?: string | null;
+    user?: { login: string };
+    state: string;
+    html_url: string;
+    labels?: Array<{ name: string }>;
+    created_at?: string;
+    updated_at?: string;
+  };
+}
+
+export interface IssueMappedResult {
+  organization: { id: string; name: string; slug: string };
+  repository: RepositoryRecord;
+  installationId: string | null;
+  issue: {
+    id: number;
+    number: number;
+    title: string;
+    body: string | null;
+    authorLogin: string | null;
+    state: string;
+    htmlUrl: string;
+    labels: string[];
+  };
+}
+
+export function mapIssuePayload(payload: IssuePayload): IssueMappedResult | null {
+  if (!payload.installation) return null;
+
+  const owner = payload.repository.owner.login;
+  const organizationId = stableId("org", owner);
+  const installationId = payload.installation
+    ? stableId("inst", payload.installation.id)
+    : null;
+  const repository = mapRepository(
+    payload.repository,
+    organizationId,
+    installationId
+  );
+
+  return {
+    organization: {
+      id: organizationId,
+      name: owner,
+      slug: owner.toLowerCase()
+    },
+    repository,
+    installationId,
+    issue: {
+      id: payload.issue.id,
+      number: payload.issue.number,
+      title: payload.issue.title,
+      body: payload.issue.body ?? null,
+      authorLogin: payload.issue.user?.login ?? null,
+      state: payload.issue.state,
+      htmlUrl: payload.issue.html_url,
+      labels: (payload.issue.labels ?? []).map((l) => l.name)
+    }
+  };
+}

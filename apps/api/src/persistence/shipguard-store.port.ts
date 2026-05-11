@@ -4,6 +4,8 @@ import type {
   AuditLogDto,
   CreateReportSessionInput,
   ExternalAgentProvider,
+  PlanSource,
+  PlanStatus,
   ReportFeedbackDto,
   ReportFeedbackLabel,
   ReportFeedbackRating,
@@ -462,6 +464,14 @@ export interface ShipGuardStore {
   getRiskSummary(organizationId: string, since: Date): Promise<RiskSummaryDto>;
   getFindingBreakdown(organizationId: string, since: Date): Promise<FindingBreakdownDto>;
   getValueReport(organizationId: string, since: Date): Promise<ValueReportDto>;
+  upsertEngineeringPlan(input: UpsertEngineeringPlanInput): Promise<EngineeringPlanRecord>;
+  getEngineeringPlan(planId: string): Promise<EngineeringPlanRecord | null>;
+  listEngineeringPlansByOrganization(
+    organizationId: string,
+    filters?: { status?: PlanStatus; sourceType?: PlanSource },
+    pagination?: { cursor?: string; limit?: number }
+  ): Promise<{ items: EngineeringPlanRecord[]; next_cursor: string | null; has_more: boolean }>;
+  updateEngineeringPlanStatus(planId: string, status: PlanStatus, error?: string): Promise<EngineeringPlanRecord | null>;
   saveReportSession(input: {
     reportId: string;
     viewerGithubLogin: string;
@@ -579,4 +589,40 @@ export interface FindingFeedbackRecord {
   githubLogin: string;
   comment: string | null;
   createdAt: Date;
+}
+
+export interface EngineeringPlanRecord {
+  id: string;
+  organizationId: string;
+  repositoryId: string;
+  sourceType: PlanSource;
+  sourceId: string;
+  sourceUrl: string | null;
+  status: PlanStatus;
+  requirementSummary: string;
+  clarifyingQuestions: unknown[];
+  affectedModules: unknown[];
+  riskPaths: unknown[];
+  relevantHistory: unknown[];
+  recommendedSteps: unknown[];
+  testPlan: unknown[];
+  ownerSuggestions: unknown[];
+  agentSuitability: unknown | null;
+  uncertaintyNotes: unknown[];
+  sourceRefs: unknown[];
+  planVersion: number;
+  error: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface UpsertEngineeringPlanInput {
+  id: string;
+  organizationId: string;
+  repositoryId: string;
+  sourceType: PlanSource;
+  sourceId: string;
+  sourceUrl?: string | null;
+  status?: PlanStatus;
+  requirementSummary: string;
 }

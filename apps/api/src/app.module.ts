@@ -47,6 +47,7 @@ import { AnalyticsController } from "./analytics.controller";
 import { ReportsController } from "./reports.controller";
 import { ReportSessionsController } from "./report-sessions.controller";
 import { AuditLogController } from "./audit-log.controller";
+import { PlansController } from "./plans.controller";
 
 @Module({
   controllers: [
@@ -68,7 +69,8 @@ import { AuditLogController } from "./audit-log.controller";
     AnalyticsController,
     ReportsController,
     ReportSessionsController,
-    AuditLogController
+    AuditLogController,
+    PlansController
   ],
   providers: [
     PrismaService,

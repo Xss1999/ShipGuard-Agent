@@ -6,6 +6,8 @@ import type {
   PilotFeedbackSummaryDto,
   PilotPrItemDto,
   PilotSummaryDto,
+  PlanSource,
+  PlanStatus,
   ReportFeedbackLabel,
   RiskSummaryDto,
   ValueReportDto
@@ -21,6 +23,7 @@ import {
   CreateMemberInput,
   CreateRuleInput,
   CreateTeamMemoryInput,
+  EngineeringPlanRecord,
   FindingFeedbackRecord,
   GithubCheckRunRecord,
   InstallationSyncInput,
@@ -43,6 +46,7 @@ import {
   UpdateMemberRoleInput,
   UpdateRuleInput,
   UpdateTeamMemoryInput,
+  UpsertEngineeringPlanInput,
   UserRecord,
   UserUpsertInput,
   WebhookEventRecord
@@ -1875,6 +1879,84 @@ export class PrismaShipGuardStore implements ShipGuardStore {
       has_more
     };
   }
+
+  async upsertEngineeringPlan(
+    input: UpsertEngineeringPlanInput
+  ): Promise<EngineeringPlanRecord> {
+    const row = await this.prisma.engineeringPlan.upsert({
+      where: {
+        repositoryId_sourceType_sourceId: {
+          repositoryId: input.repositoryId,
+          sourceType: input.sourceType,
+          sourceId: input.sourceId
+        }
+      },
+      create: {
+        id: input.id,
+        organizationId: input.organizationId,
+        repositoryId: input.repositoryId,
+        sourceType: input.sourceType,
+        sourceId: input.sourceId,
+        sourceUrl: input.sourceUrl ?? null,
+        status: input.status ?? "draft",
+        requirementSummary: input.requirementSummary
+      },
+      update: {
+        requirementSummary: input.requirementSummary,
+        sourceUrl: input.sourceUrl ?? undefined,
+        status: input.status ?? undefined
+      }
+    });
+    return toEngineeringPlanRecord(row);
+  }
+
+  async getEngineeringPlan(
+    planId: string
+  ): Promise<EngineeringPlanRecord | null> {
+    const row = await this.prisma.engineeringPlan.findUnique({
+      where: { id: planId }
+    });
+    return row ? toEngineeringPlanRecord(row) : null;
+  }
+
+  async listEngineeringPlansByOrganization(
+    organizationId: string,
+    filters?: { status?: PlanStatus; sourceType?: PlanSource },
+    pagination?: { cursor?: string; limit?: number }
+  ): Promise<{ items: EngineeringPlanRecord[]; next_cursor: string | null; has_more: boolean }> {
+    const limit = pagination?.limit ?? 50;
+    const where: any = { organizationId };
+    if (filters?.status) where.status = filters.status;
+    if (filters?.sourceType) where.sourceType = filters.sourceType;
+
+    const rows = await this.prisma.engineeringPlan.findMany({
+      where,
+      orderBy: { createdAt: "desc" },
+      take: limit + 1,
+      cursor: pagination?.cursor ? { id: pagination.cursor } : undefined,
+      skip: pagination?.cursor ? 1 : 0
+    });
+
+    const has_more = rows.length > limit;
+    const items = has_more ? rows.slice(0, -1) : rows;
+    return {
+      items: items.map(toEngineeringPlanRecord),
+      next_cursor: has_more ? items[items.length - 1].id : null,
+      has_more
+    };
+  }
+
+  async updateEngineeringPlanStatus(
+    planId: string,
+    status: PlanStatus,
+    error?: string
+  ): Promise<EngineeringPlanRecord | null> {
+    const row = await this.prisma.engineeringPlan.update({
+      where: { id: planId },
+      data: { status, error: error ?? null }
+    }).catch(() => null);
+    return row ? toEngineeringPlanRecord(row) : null;
+  }
 }
 
 function groupBy<T extends Record<string, unknown>>(
@@ -2118,6 +2200,33 @@ function toFindingFeedbackRecord(row: any): FindingFeedbackRecord {
     githubLogin: row.githubLogin,
     comment: row.comment,
     createdAt: row.createdAt
+  };
+}
+
+function toEngineeringPlanRecord(row: any): EngineeringPlanRecord {
+  return {
+    id: row.id,
+    organizationId: row.organizationId,
+    repositoryId: row.repositoryId,
+    sourceType: row.sourceType,
+    sourceId: row.sourceId,
+    sourceUrl: row.sourceUrl,
+    status: row.status,
+    requirementSummary: row.requirementSummary,
+    clarifyingQuestions: row.clarifyingQuestions ?? [],
+    affectedModules: row.affectedModules ?? [],
+    riskPaths: row.riskPaths ?? [],
+    relevantHistory: row.relevantHistory ?? [],
+    recommendedSteps: row.recommendedSteps ?? [],
+    testPlan: row.testPlan ?? [],
+    ownerSuggestions: row.ownerSuggestions ?? [],
+    agentSuitability: row.agentSuitability ?? null,
+    uncertaintyNotes: row.uncertaintyNotes ?? [],
+    sourceRefs: row.sourceRefs ?? [],
+    planVersion: row.planVersion,
+    error: row.error,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt
   };
 }
 

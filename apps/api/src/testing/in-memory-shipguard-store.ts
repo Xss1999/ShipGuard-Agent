@@ -37,9 +37,11 @@ import {
   TeamMemoryVersionRecord,
   CreateTeamMemoryInput,
   UpdateTeamMemoryInput,
-  FindingFeedbackRecord
+  FindingFeedbackRecord,
+  EngineeringPlanRecord,
+  UpsertEngineeringPlanInput
 } from "../persistence/shipguard-store.port";
-import { RepositorySettingsDto, FindingFeedbackSummaryDto, RiskSummaryDto, FindingBreakdownDto, ValueReportDto, RISK_LEVELS, MERGE_RECOMMENDATIONS } from "@shipguard/shared";
+import { RepositorySettingsDto, FindingFeedbackSummaryDto, RiskSummaryDto, FindingBreakdownDto, ValueReportDto, RISK_LEVELS, MERGE_RECOMMENDATIONS, PlanSource, PlanStatus } from "@shipguard/shared";
 import { joinStableId } from "../ids";
 import { randomUUID } from "node:crypto";
 
@@ -1268,6 +1270,75 @@ export class InMemoryShipGuardStore implements ShipGuardStore {
       next_cursor,
       has_more
     };
+  }
+
+  private plans: EngineeringPlanRecord[] = [];
+
+  async upsertEngineeringPlan(input: UpsertEngineeringPlanInput): Promise<EngineeringPlanRecord> {
+    const existing = this.plans.find(
+      (p) => p.repositoryId === input.repositoryId && p.sourceType === input.sourceType && p.sourceId === input.sourceId
+    );
+    if (existing) {
+      existing.requirementSummary = input.requirementSummary;
+      existing.sourceUrl = input.sourceUrl ?? existing.sourceUrl;
+      if (input.status) existing.status = input.status;
+      existing.updatedAt = new Date();
+      return existing;
+    }
+    const plan: EngineeringPlanRecord = {
+      id: input.id,
+      organizationId: input.organizationId,
+      repositoryId: input.repositoryId,
+      sourceType: input.sourceType,
+      sourceId: input.sourceId,
+      sourceUrl: input.sourceUrl ?? null,
+      status: input.status ?? "draft",
+      requirementSummary: input.requirementSummary,
+      clarifyingQuestions: [],
+      affectedModules: [],
+      riskPaths: [],
+      relevantHistory: [],
+      recommendedSteps: [],
+      testPlan: [],
+      ownerSuggestions: [],
+      agentSuitability: null,
+      uncertaintyNotes: [],
+      sourceRefs: [],
+      planVersion: 1,
+      error: null,
+      createdAt: new Date(),
+      updatedAt: new Date()
+    };
+    this.plans.push(plan);
+    return plan;
+  }
+
+  async getEngineeringPlan(planId: string): Promise<EngineeringPlanRecord | null> {
+    return this.plans.find((p) => p.id === planId) ?? null;
+  }
+
+  async listEngineeringPlansByOrganization(
+    organizationId: string,
+    filters?: { status?: PlanStatus; sourceType?: PlanSource },
+    pagination?: { cursor?: string; limit?: number }
+  ): Promise<{ items: EngineeringPlanRecord[]; next_cursor: string | null; has_more: boolean }> {
+    let items = this.plans.filter((p) => p.organizationId === organizationId);
+    if (filters?.status) items = items.filter((p) => p.status === filters.status);
+    if (filters?.sourceType) items = items.filter((p) => p.sourceType === filters.sourceType);
+    items.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+    const limit = pagination?.limit ?? 50;
+    const has_more = items.length > limit;
+    items = has_more ? items.slice(0, limit) : items;
+    return { items, next_cursor: has_more ? items[items.length - 1].id : null, has_more };
+  }
+
+  async updateEngineeringPlanStatus(planId: string, status: PlanStatus, error?: string): Promise<EngineeringPlanRecord | null> {
+    const plan = this.plans.find((p) => p.id === planId);
+    if (!plan) return null;
+    plan.status = status;
+    plan.error = error ?? null;
+    plan.updatedAt = new Date();
+    return plan;
   }
 }
 
