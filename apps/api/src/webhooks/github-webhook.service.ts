@@ -17,7 +17,7 @@ const ANALYZABLE_PULL_REQUEST_ACTIONS = new Set([
   "ready_for_review"
 ]);
 
-const ANALYZABLE_ISSUE_ACTIONS = new Set(["opened", "edited"]);
+const ANALYZABLE_ISSUE_ACTIONS = new Set(["opened", "edited", "reopened"]);
 
 export interface GitHubWebhookEnvelope {
   eventType: string;
