@@ -1,13 +1,21 @@
 import { NextRequest, NextResponse } from "next/server";
 import { currentSession } from "../../../auth/server-session";
 
+function stableUserId(provider: string, providerUserId: string | number): string {
+  const normalized = String(providerUserId)
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+  return `user_${provider}_${normalized || "unknown"}`;
+}
+
 export async function POST(request: NextRequest) {
   const session = await currentSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
 
   const { searchParams } = new URL(request.url);
   const action = searchParams.get("action");
-  const body = await request.body;
 
   const baseUrl =
     process.env.SHIPGUARD_API_INTERNAL_URL ??
@@ -19,10 +27,10 @@ export async function POST(request: NextRequest) {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
     "X-ShipGuard-Internal-Token": token,
-    "x-shipguard-user-id": session.login
+    "x-shipguard-user-id": stableUserId("github", session.githubId)
   };
 
-  const bodyText = await new Response(body).text();
+  const bodyText = await request.text();
 
   try {
     let res: Response;

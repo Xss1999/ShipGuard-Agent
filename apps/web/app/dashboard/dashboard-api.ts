@@ -25,8 +25,18 @@ function internalHeaders(): Record<string, string> {
   return { "X-ShipGuard-Internal-Token": value };
 }
 
-function userHeaders(githubLogin: string): Record<string, string> {
-  return { ...internalHeaders(), "x-shipguard-user-id": githubLogin };
+function stableUserId(provider: string, providerUserId: string | number): string {
+  const normalized = String(providerUserId)
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_+|_+$/g, "");
+  return `user_${provider}_${normalized || "unknown"}`;
+}
+
+function userHeaders(githubLogin: string, githubId?: number): Record<string, string> {
+  const userId = githubId != null ? stableUserId("github", githubId) : githubLogin;
+  return { ...internalHeaders(), "x-shipguard-user-id": userId };
 }
 
 async function readJson<T>(response: Response): Promise<T> {
@@ -39,28 +49,28 @@ async function readJson<T>(response: Response): Promise<T> {
   return body.data;
 }
 
-export async function apiGet<T>(path: string, githubLogin?: string): Promise<T> {
+export async function apiGet<T>(path: string, githubLogin?: string, githubId?: number): Promise<T> {
   const res = await fetch(`${apiBaseUrl()}${path}`, {
-    headers: githubLogin ? userHeaders(githubLogin) : internalHeaders(),
+    headers: githubLogin ? userHeaders(githubLogin, githubId) : internalHeaders(),
     cache: "no-store"
   });
   return readJson<T>(res);
 }
 
-export async function apiPost<T>(path: string, body: unknown, githubLogin?: string): Promise<T> {
+export async function apiPost<T>(path: string, body: unknown, githubLogin?: string, githubId?: number): Promise<T> {
   const res = await fetch(`${apiBaseUrl()}${path}`, {
     method: "POST",
-    headers: { ...(githubLogin ? userHeaders(githubLogin) : internalHeaders()), "Content-Type": "application/json" },
+    headers: { ...(githubLogin ? userHeaders(githubLogin, githubId) : internalHeaders()), "Content-Type": "application/json" },
     body: JSON.stringify(body),
     cache: "no-store"
   });
   return readJson<T>(res);
 }
 
-export async function apiPatch<T>(path: string, body: unknown, githubLogin?: string): Promise<T> {
+export async function apiPatch<T>(path: string, body: unknown, githubLogin?: string, githubId?: number): Promise<T> {
   const res = await fetch(`${apiBaseUrl()}${path}`, {
     method: "PATCH",
-    headers: { ...(githubLogin ? userHeaders(githubLogin) : internalHeaders()), "Content-Type": "application/json" },
+    headers: { ...(githubLogin ? userHeaders(githubLogin, githubId) : internalHeaders()), "Content-Type": "application/json" },
     body: JSON.stringify(body),
     cache: "no-store"
   });

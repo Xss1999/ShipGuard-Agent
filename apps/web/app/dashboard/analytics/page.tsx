@@ -13,7 +13,7 @@ export default async function AnalyticsPage() {
   const session = await currentSession();
   if (!session) redirect("/auth/github/start?return_to=/dashboard/analytics");
 
-  const orgs = await apiGet<OrgDto[]>("/api/v1/organizations", session.login);
+  const orgs = await apiGet<OrgDto[]>("/api/v1/organizations", session.login, session.githubId);
   const org = orgs[0];
 
   let riskSummary: RiskSummaryDto | null = null;
@@ -23,9 +23,9 @@ export default async function AnalyticsPage() {
   if (org) {
     try {
       [riskSummary, findingBreakdown, valueReport] = await Promise.all([
-        apiGet<RiskSummaryDto>(`/api/v1/orgs/${org.id}/analytics/risk-summary`, session.login),
-        apiGet<FindingBreakdownDto>(`/api/v1/orgs/${org.id}/analytics/finding-breakdown`, session.login),
-        apiGet<ValueReportDto>(`/api/v1/orgs/${org.id}/analytics/value-report`, session.login)
+        apiGet<RiskSummaryDto>(`/api/v1/orgs/${org.id}/analytics/risk-summary`, session.login, session.githubId),
+        apiGet<FindingBreakdownDto>(`/api/v1/orgs/${org.id}/analytics/finding-breakdown`, session.login, session.githubId),
+        apiGet<ValueReportDto>(`/api/v1/orgs/${org.id}/analytics/value-report`, session.login, session.githubId)
       ]);
     } catch {
       // analytics may not have data yet

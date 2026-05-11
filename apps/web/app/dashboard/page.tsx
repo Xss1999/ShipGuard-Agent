@@ -13,7 +13,9 @@ export default async function DashboardPage() {
   const session = await currentSession();
   if (!session) redirect("/auth/github/start?return_to=/dashboard");
 
-  const orgs = await apiGet<OrgDto[]>("/api/v1/organizations", session.login);
+  const gid = session.githubId;
+  const login = session.login;
+  const orgs = await apiGet<OrgDto[]>("/api/v1/organizations", login, gid);
   const activeOrg = orgs[0];
 
   let repos: RepoDto[] = [];
@@ -21,14 +23,16 @@ export default async function DashboardPage() {
   if (activeOrg) {
     const repoResult = await apiGet<Paginated<RepoDto>>(
       `/api/v1/orgs/${activeOrg.id}/repositories?limit=50`,
-      session.login
+      login,
+      gid
     );
     repos = repoResult.items;
 
     if (repos.length > 0) {
       const prResult = await apiGet<Paginated<PrListItemDto>>(
         `/api/v1/repositories/${repos[0].id}/pull-requests?limit=20`,
-        session.login
+        login,
+        gid
       );
       prs = prResult.items;
     }

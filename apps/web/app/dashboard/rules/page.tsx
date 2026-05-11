@@ -8,11 +8,11 @@ export default async function RulesPage() {
   const session = await currentSession();
   if (!session) redirect("/auth/github/start?return_to=/dashboard/rules");
 
-  const orgs = await apiGet<OrgDto[]>("/api/v1/organizations", session.login);
+  const orgs = await apiGet<OrgDto[]>("/api/v1/organizations", session.login, session.githubId);
   const org = orgs[0];
   let rules: RuleDto[] = [];
   if (org) {
-    rules = await apiGet<RuleDto[]>(`/api/v1/orgs/${org.id}/rules`, session.login);
+    rules = await apiGet<RuleDto[]>(`/api/v1/orgs/${org.id}/rules`, session.login, session.githubId);
   }
 
   return (

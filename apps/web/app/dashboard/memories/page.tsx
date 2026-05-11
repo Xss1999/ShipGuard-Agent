@@ -8,11 +8,11 @@ export default async function MemoriesPage() {
   const session = await currentSession();
   if (!session) redirect("/auth/github/start?return_to=/dashboard/memories");
 
-  const orgs = await apiGet<OrgDto[]>("/api/v1/organizations", session.login);
+  const orgs = await apiGet<OrgDto[]>("/api/v1/organizations", session.login, session.githubId);
   const org = orgs[0];
   let memories: MemoryDto[] = [];
   if (org) {
-    memories = await apiGet<MemoryDto[]>(`/api/v1/orgs/${org.id}/memories?status=active`, session.login);
+    memories = await apiGet<MemoryDto[]>(`/api/v1/orgs/${org.id}/memories?status=active`, session.login, session.githubId);
   }
 
   return (
