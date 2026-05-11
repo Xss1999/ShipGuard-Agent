@@ -1,6 +1,6 @@
 const installUrl =
   process.env.NEXT_PUBLIC_GITHUB_APP_INSTALL_URL ??
-  "https://github.com/apps/YOUR_SHIPGUARD_APP/installations/new";
+  "https://github.com/apps/ShipGuard-Agent/installations/new";
 
 export default function HomePage() {
   return (
