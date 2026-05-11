@@ -233,6 +233,7 @@ function contextFor(
     commitStatuses: [],
     unverifiedAreas: [],
     fetchErrors: [],
+    codeowners: null,
     isComplete: true,
     fetchedAt: new Date("2026-05-06T01:00:00Z")
   };
@@ -253,6 +254,7 @@ function graphFor(input: {
     unverified_areas: [],
     risk_signals: [],
     test_signals: [],
+    owners: [],
     generated_at: "2026-05-06T01:00:00.000Z"
   };
 }

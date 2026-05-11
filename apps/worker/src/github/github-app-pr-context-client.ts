@@ -4,6 +4,7 @@ import {
   GitHubPrContextRequest,
   toGitHubPrContextError
 } from "./github-pr-context-client";
+import { parseCodeowners } from "./codeowners-parser";
 
 type OctokitApp = {
   getInstallationOctokit(installationId: number): Promise<{
@@ -113,12 +114,21 @@ export class GitHubAppPrContextClient implements GitHubPrContextClient {
         })
       ]);
 
-      return mapGitHubContextResponses({
-        pullRequest: pullRequest.data,
-        files: files.data,
-        checkRuns: checkRuns.data.check_runs,
-        commitStatuses: status.data.statuses
-      });
+      let codeowners: import("@shipguard/shared").CodeownersRuleDto[] | null = null;
+      try {
+        codeowners = await this.fetchCodeowners(octokit, request.owner, request.repo);
+      } catch {
+      }
+
+      return {
+        ...mapGitHubContextResponses({
+          pullRequest: pullRequest.data,
+          files: files.data,
+          checkRuns: checkRuns.data.check_runs,
+          commitStatuses: status.data.statuses
+        }),
+        codeowners
+      };
     } catch (error) {
       throw toGitHubPrContextError(error);
     }
@@ -133,6 +143,31 @@ export class GitHubAppPrContextClient implements GitHubPrContextClient {
       });
     }
     return this.app;
+  }
+
+  private async fetchCodeowners(
+    octokit: { request: (route: string, parameters: Record<string, unknown>) => Promise<any> },
+    owner: string,
+    repo: string
+  ): Promise<import("@shipguard/shared").CodeownersRuleDto[] | null> {
+    const paths = [".github/CODEOWNERS", "CODEOWNERS", "docs/CODEOWNERS"];
+    for (const path of paths) {
+      try {
+        const resp = await octokit.request("GET /repos/{owner}/{repo}/contents/{path}", {
+          owner,
+          repo,
+          path
+        });
+        if (resp.data?.content) {
+          const content = Buffer.from(resp.data.content, "base64").toString("utf-8");
+          const rules = parseCodeowners(content);
+          return rules.length > 0 ? rules : null;
+        }
+      } catch (e: any) {
+        if (e?.status === 404) continue;
+      }
+    }
+    return null;
   }
 }
 
@@ -195,6 +230,7 @@ export function mapGitHubContextResponses(
       description: status.description ?? null
     })),
     unverifiedAreas,
-    fetchErrors: []
+    fetchErrors: [],
+    codeowners: null
   };
 }

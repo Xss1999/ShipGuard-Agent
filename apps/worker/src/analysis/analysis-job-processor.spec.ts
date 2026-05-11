@@ -24,7 +24,8 @@ describe("AnalysisJobProcessor", () => {
             checkRuns: [{ name: "test", status: "completed", conclusion: "success" }],
             commitStatuses: [{ context: "ci", state: "success" }],
             unverifiedAreas: [],
-            fetchErrors: []
+            fetchErrors: [],
+            codeowners: null
           };
         }
       },
@@ -89,7 +90,8 @@ describe("AnalysisJobProcessor", () => {
             checkRuns: [],
             commitStatuses: [],
             unverifiedAreas: [],
-            fetchErrors: []
+            fetchErrors: [],
+            codeowners: null
           };
         }
       },
@@ -212,7 +214,8 @@ describe("AnalysisJobProcessor", () => {
             checkRuns: [],
             commitStatuses: [],
             unverifiedAreas: [],
-            fetchErrors: []
+            fetchErrors: [],
+            codeowners: null
           };
         }
       },
@@ -270,7 +273,8 @@ describe("AnalysisJobProcessor", () => {
             checkRuns: [],
             commitStatuses: [],
             unverifiedAreas: [],
-            fetchErrors: []
+            fetchErrors: [],
+            codeowners: null
           };
         }
       },

@@ -1,5 +1,5 @@
 import { Injectable } from "@nestjs/common";
-import { RepositorySettingsDto, RISK_LEVELS, MERGE_RECOMMENDATIONS } from "@shipguard/shared";
+import { CreateReportSessionInput, RepositorySettingsDto, RISK_LEVELS, MERGE_RECOMMENDATIONS, ReportSessionDto } from "@shipguard/shared";
 import type {
   FindingBreakdownDto,
   FindingFeedbackSummaryDto,
@@ -1429,6 +1429,7 @@ export class PrismaShipGuardStore implements ShipGuardStore {
       modelInfo: report.modelInfo,
       rawOutputs: report.rawOutputs,
       validationErrors: report.validationErrors,
+      uncertaintyNotes: (report.uncertaintyNotes ?? []) as any[],
       generatedAt: report.generatedAt
     };
   }
@@ -1727,7 +1728,7 @@ export class PrismaShipGuardStore implements ShipGuardStore {
     });
     const reportIds = reports.map((r: any) => r.id);
 
-    const [reportFeedbacks, findingFeedbacks, ruleCount, memoryCount] = await Promise.all([
+    const [reportFeedbacks, findingFeedbacks, ruleCount, memoryCount, sessions] = await Promise.all([
       reportIds.length > 0
         ? (this.prisma as any).reportFeedback.findMany({
             where: { analysisReportId: { in: reportIds }, createdAt: { gte: since } },
@@ -1741,7 +1742,11 @@ export class PrismaShipGuardStore implements ShipGuardStore {
           })
         : [],
       (this.prisma as any).rule.count({ where: { organizationId, enabled: true } }),
-      (this.prisma as any).teamMemory.count({ where: { organizationId, status: "active" } })
+      (this.prisma as any).teamMemory.count({ where: { organizationId, status: "active" } }),
+      (this.prisma as any).reportSession.findMany({
+        where: { organizationId, createdAt: { gte: since } },
+        select: { analysisReportId: true, durationSeconds: true }
+      })
     ]);
 
     const reportFeedbackRate = reportIds.length > 0
@@ -1767,6 +1772,11 @@ export class PrismaShipGuardStore implements ShipGuardStore {
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([date, count]) => ({ date, count }));
 
+    const openedReportIds = new Set(sessions.map((s: any) => s.analysisReportId));
+    const avgDuration = sessions.length > 0
+      ? Math.round(sessions.reduce((sum: number, s: any) => sum + (s.durationSeconds ?? 0), 0) / sessions.length)
+      : 0;
+
     return {
       window_hours: windowHoursSince(since),
       total_reports: reportIds.length,
@@ -1778,7 +1788,49 @@ export class PrismaShipGuardStore implements ShipGuardStore {
       finding_feedback_total: findingFeedbacks.length,
       high_risk_pr_trend: highRiskTrend,
       rules_configured: ruleCount,
-      memories_active: memoryCount
+      memories_active: memoryCount,
+      open_rate: reportIds.length > 0 ? openedReportIds.size / reportIds.length : 0,
+      avg_session_duration_seconds: avgDuration,
+      total_sessions: sessions.length
+    };
+  }
+
+  async saveReportSession(input: {
+    reportId: string;
+    viewerGithubLogin: string;
+    data: CreateReportSessionInput;
+  }): Promise<ReportSessionDto> {
+    const report = await (this.prisma as any).analysisReport.findUnique({
+      where: { id: input.reportId }
+    });
+    if (!report) {
+      throw new Error("Report not found");
+    }
+    const id = stableId("session", `${input.reportId}_${Date.now()}`);
+    const session = await (this.prisma as any).reportSession.create({
+      data: {
+        id,
+        organizationId: report.organizationId,
+        analysisReportId: input.reportId,
+        viewerGithubLogin: input.viewerGithubLogin,
+        openedAt: new Date(input.data.opened_at),
+        lastActiveAt: new Date(input.data.last_active_at),
+        durationSeconds: input.data.duration_seconds,
+        scrollDepthPercent: input.data.scroll_depth_percent ?? null,
+        sectionsViewed: input.data.sections_viewed ?? [],
+        closedAt: null
+      }
+    });
+    return {
+      id: session.id,
+      report_id: session.analysisReportId,
+      viewer_github_login: session.viewerGithubLogin,
+      opened_at: session.openedAt.toISOString(),
+      last_active_at: session.lastActiveAt.toISOString(),
+      duration_seconds: session.durationSeconds,
+      scroll_depth_percent: session.scrollDepthPercent,
+      sections_viewed: session.sectionsViewed,
+      closed_at: session.closedAt?.toISOString() ?? null
     };
   }
 }
@@ -1890,7 +1942,9 @@ function buildPilotFeedbackSummary(
     suggestion_adoption_rate:
       suggestionReports.length === 0
         ? 0
-        : labels.adopted_suggestion / suggestionReports.length
+        : labels.adopted_suggestion / suggestionReports.length,
+    reports_opened: 0,
+    open_rate: 0
   };
 }
 

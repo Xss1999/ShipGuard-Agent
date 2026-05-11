@@ -190,6 +190,7 @@ export function toAnalysisReportDto(
     prompt_versions: report.promptVersions,
     model_info: report.modelInfo,
     validation_errors: report.validationErrors,
+    uncertainty_notes: report.uncertaintyNotes ?? [],
     generated_at: report.generatedAt.toISOString()
   };
 }

@@ -56,6 +56,7 @@ describe("Benchmark v0", () => {
         commitStatuses: [],
         unverifiedAreas: [],
         fetchErrors: [],
+        codeowners: null,
         isComplete: true,
         fetchedAt: new Date()
       };

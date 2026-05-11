@@ -95,6 +95,18 @@ export function renderGithubCheckOutput(
     const highRiskPaths = asArray(cg.high_risk_paths);
     const testSignals = asArray(cg.test_signals);
 
+    const owners = asArray(cg.owners);
+    if (owners.length > 0) {
+      changeGraphLines.push("### Code Owners");
+      for (const o of owners.slice(0, 5)) {
+        changeGraphLines.push(`- \`${stringValue(o.file_path, "unknown")}\`: ${Array.isArray(o.owners) ? (o.owners as string[]).join(", ") : "unknown"}`);
+      }
+      if (owners.length > 5) {
+        changeGraphLines.push(`- ... and ${owners.length - 5} more`);
+      }
+      changeGraphLines.push("");
+    }
+
     if (highRiskPaths.length > 0) {
       changeGraphLines.push("### High-Risk Paths");
       for (const match of highRiskPaths.slice(0, 5)) {
@@ -157,6 +169,15 @@ export function renderGithubCheckOutput(
         ? unverifiedAreas.join("\n")
         : "No unverified areas found.",
       "",
+      ...(report.uncertaintyNotes && report.uncertaintyNotes.length > 0
+        ? [
+            "## Uncertainty Notes",
+            ...report.uncertaintyNotes.slice(0, 5).map((note, i) =>
+              `${i + 1}. ${note.note}\n   Impact: ${note.impact}`
+            ),
+            ""
+          ]
+        : []),
       `Full report: ${detailsUrl}`
     ].join("\n")
   );

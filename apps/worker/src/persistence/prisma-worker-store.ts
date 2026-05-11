@@ -269,6 +269,7 @@ export class PrismaWorkerStore implements WorkerStore {
       unverifiedAreas: graph.unverifiedAreas,
       riskSignals: graph.riskSignals,
       testSignals: graph.testSignals,
+      owners: graph.owners as any,
       generatedAt: graph.generatedAt
     };
   }
@@ -290,6 +291,7 @@ export class PrismaWorkerStore implements WorkerStore {
       commitStatuses: context.commitStatuses,
       unverifiedAreas: context.unverifiedAreas,
       fetchErrors: context.fetchErrors,
+      codeowners: context.codeowners as any,
       isComplete: context.isComplete,
       fetchedAt: context.fetchedAt
     };
@@ -314,6 +316,7 @@ export class PrismaWorkerStore implements WorkerStore {
       modelInfo: report.modelInfo,
       rawOutputs: report.rawOutputs,
       validationErrors: report.validationErrors,
+      uncertaintyNotes: report.uncertaintyNotes as any,
       generatedAt: report.generatedAt
     };
   }

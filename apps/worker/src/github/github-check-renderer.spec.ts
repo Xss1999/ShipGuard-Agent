@@ -88,12 +88,15 @@ describe("GitHub Check renderer", () => {
                 recommendation: "Add rollback plan or explain reversibility."
               }
             ]
-          }
+          },
+          uncertainty_notes: [],
+          codeowners: null
         },
         promptVersions: { summary: "summary_v1" },
         modelInfo: { provider: "mock" },
         rawOutputs: {},
         validationErrors: [],
+        uncertaintyNotes: [],
         generatedAt: new Date("2026-05-04T01:00:00Z")
       },
       "https://shipguard.example/reports/report_1"

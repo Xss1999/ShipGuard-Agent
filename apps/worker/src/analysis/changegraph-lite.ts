@@ -1,9 +1,11 @@
 import {
   CHANGEGRAPH_LITE_VERSION,
   ChangeGraphLiteDto,
+  CodeownersRuleDto,
   DependencyEdgeDto,
   FileCategory,
   FileClassificationDto,
+  FileOwnerDto,
   HighRiskPathMatchDto,
   MergeRecommendation,
   RiskLevel,
@@ -14,6 +16,7 @@ import {
   VerifiedCheckDto
 } from "@shipguard/shared";
 import { PullRequestContextRecord } from "../persistence/worker-store.port";
+import { matchCodeowners } from "../github/codeowners-parser";
 
 interface ChangedFile {
   path: string;
@@ -71,8 +74,23 @@ export function buildChangeGraphLite(
     unverified_areas: unverifiedAreas,
     risk_signals: riskSignals,
     test_signals: testSignals,
+    owners: matchOwners(context.changedFiles, context.codeowners ?? null),
     generated_at: new Date().toISOString()
   };
+}
+
+export function matchOwners(
+  changedFiles: Record<string, unknown>[],
+  codeowners: CodeownersRuleDto[] | null
+): FileOwnerDto[] {
+  if (!codeowners || codeowners.length === 0) return [];
+  return changedFiles
+    .map((file) => {
+      const filePath = typeof file.path === "string" ? file.path : "";
+      const owners = matchCodeowners(filePath, codeowners);
+      return { file_path: filePath, owners };
+    })
+    .filter((entry) => entry.owners.length > 0);
 }
 
 export function classifyFiles(

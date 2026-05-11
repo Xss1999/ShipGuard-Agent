@@ -82,6 +82,7 @@ describe("buildReportViewModel", () => {
       prompt_versions: { summary: "summary_v1" },
       model_info: { provider: "deepseek", model: "deepseek-v4-flash" },
       validation_errors: [],
+      uncertainty_notes: [],
       generated_at: "2026-05-04T02:00:00.000Z"
     });
 

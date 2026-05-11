@@ -143,6 +143,7 @@ export interface ChangeGraphLiteDto {
   unverified_areas: UnverifiedAreaDto[];
   risk_signals: RiskSignalDto[];
   test_signals: TestSignalDto[];
+  owners: FileOwnerDto[];
   generated_at: string;
 }
 
@@ -351,6 +352,8 @@ export interface EvidencePackDto {
     content: string;
     confidence: number;
   }[];
+  uncertainty_notes: UncertaintyNoteDto[];
+  codeowners: CodeownersRuleDto[] | null;
 }
 
 export interface PromptInjectionSignalDto {
@@ -363,6 +366,42 @@ export interface PromptInjectionSignalDto {
 export interface SecuritySignalsDto {
   prompt_injection_signals: PromptInjectionSignalDto[];
   redaction_applied: boolean;
+}
+
+export interface UncertaintyNoteDto {
+  note: string;
+  impact: string;
+}
+
+export interface CodeownersRuleDto {
+  pattern: string;
+  owners: string[];
+  optional: boolean;
+}
+
+export interface FileOwnerDto {
+  file_path: string;
+  owners: string[];
+}
+
+export interface ReportSessionDto {
+  id: string;
+  report_id: string;
+  viewer_github_login: string;
+  opened_at: string;
+  last_active_at: string;
+  duration_seconds: number;
+  scroll_depth_percent: number | null;
+  sections_viewed: string[];
+  closed_at: string | null;
+}
+
+export interface CreateReportSessionInput {
+  opened_at: string;
+  last_active_at: string;
+  duration_seconds: number;
+  scroll_depth_percent?: number | null;
+  sections_viewed?: string[];
 }
 
 export type ReportFeedbackRating = "accurate" | "partially_useful" | "incorrect";
@@ -454,6 +493,8 @@ export interface PilotFeedbackSummaryDto {
   suggestion_report_count: number;
   adopted_suggestion_count: number;
   suggestion_adoption_rate: number;
+  reports_opened: number;
+  open_rate: number;
 }
 
 export interface PilotSummaryDto {
@@ -504,6 +545,9 @@ export interface ValueReportDto {
   high_risk_pr_trend: { date: string; count: number }[];
   rules_configured: number;
   memories_active: number;
+  open_rate: number;
+  avg_session_duration_seconds: number;
+  total_sessions: number;
 }
 
 export const EXTERNAL_AGENT_PROVIDERS = ["opencode_cli"] as const;
@@ -656,6 +700,7 @@ export interface AnalysisReportDto {
   prompt_versions: Record<string, unknown>;
   model_info: Record<string, unknown>;
   validation_errors: Record<string, unknown>[];
+  uncertainty_notes: UncertaintyNoteDto[];
   generated_at: string;
 }
 

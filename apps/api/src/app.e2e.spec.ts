@@ -361,6 +361,7 @@ describe("ShipGuard Sprint 1 API", () => {
       modelInfo: { provider: "mock", model: "deterministic" },
       rawOutputs: {},
       validationErrors: [],
+      uncertaintyNotes: [],
       generatedAt: new Date("2026-05-04T02:00:00Z")
     });
     store.githubCheckRuns.push({
@@ -780,6 +781,7 @@ describe("ShipGuard Sprint 1 API", () => {
       modelInfo: {},
       rawOutputs: {},
       validationErrors: [],
+      uncertaintyNotes: [],
       generatedAt: now
     });
     store.githubCheckRuns.push({
@@ -951,6 +953,7 @@ describe("ShipGuard Sprint 1 API", () => {
       modelInfo: {},
       rawOutputs: {},
       validationErrors: [],
+      uncertaintyNotes: [],
       generatedAt: now
     });
 
@@ -1711,6 +1714,7 @@ describe("Rules Editor API", () => {
         modelInfo: {},
         rawOutputs: {},
         validationErrors: [],
+        uncertaintyNotes: [],
         generatedAt: new Date()
       });
     });
@@ -1792,6 +1796,7 @@ describe("Rules Editor API", () => {
         modelInfo: {},
         rawOutputs: {},
         validationErrors: [],
+        uncertaintyNotes: [],
         generatedAt: new Date()
       });
     });

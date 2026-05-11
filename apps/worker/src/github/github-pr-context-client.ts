@@ -6,6 +6,8 @@ export interface GitHubPrContextRequest {
   headSha: string | null;
 }
 
+import { CodeownersRuleDto } from "@shipguard/shared";
+
 export interface GitHubPrContext {
   prMetadata: Record<string, unknown>;
   changedFiles: Record<string, unknown>[];
@@ -14,6 +16,7 @@ export interface GitHubPrContext {
   commitStatuses: Record<string, unknown>[];
   unverifiedAreas: Record<string, unknown>[];
   fetchErrors: Record<string, unknown>[];
+  codeowners: CodeownersRuleDto[] | null;
 }
 
 export interface GitHubPrContextClient {

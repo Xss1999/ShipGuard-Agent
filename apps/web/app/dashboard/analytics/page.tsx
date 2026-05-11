@@ -204,6 +204,18 @@ function ValueSection({ report }: { report: ValueReportDto | null }) {
           <span>Active Memories</span>
           <strong>{report.memories_active}</strong>
         </article>
+        <article>
+          <span>Report Open Rate</span>
+          <strong>{(report.open_rate * 100).toFixed(1)}%</strong>
+        </article>
+        <article>
+          <span>Avg. Session Duration</span>
+          <strong>{Math.round(report.avg_session_duration_seconds)}s</strong>
+        </article>
+        <article>
+          <span>Total Sessions</span>
+          <strong>{report.total_sessions}</strong>
+        </article>
       </div>
 
       {report.high_risk_pr_trend.length > 0 && (

@@ -12,7 +12,8 @@ import {
   RiskLevel,
   SecuritySignalsDto,
   TemplateRulesEvidenceDto,
-  BUILTIN_TEMPLATE_RULES
+  BUILTIN_TEMPLATE_RULES,
+  UncertaintyNoteDto
 } from "@shipguard/shared";
 import {
   AnalysisJobExecutionBundle,
@@ -61,7 +62,8 @@ export function buildEvidencePackV1(
   security?: SecuritySignalsDto,
   templateRules?: TemplateRulesEvidenceDto,
   customRules?: CustomRuleForAnalysis[],
-  teamMemories?: import("../persistence/worker-store.port").TeamMemoryForAnalysis[]
+  teamMemories?: import("../persistence/worker-store.port").TeamMemoryForAnalysis[],
+  codeowners?: import("@shipguard/shared").CodeownersRuleDto[] | null
 ): EvidencePackDto {
   return {
     version: EVIDENCE_PACK_VERSION,
@@ -115,7 +117,9 @@ export function buildEvidencePackV1(
       scope: m.scope,
       content: m.content,
       confidence: m.confidence
-    }))
+    })),
+    uncertainty_notes: [],
+    codeowners: codeowners ?? null
   };
 }
 
@@ -181,6 +185,7 @@ export function composeAnalysisReport(
     modelInfo: input.modelInfo,
     rawOutputs: input.rawOutputs,
     validationErrors,
+    uncertaintyNotes: input.evidencePack.uncertainty_notes ?? [],
     generatedAt: new Date()
   };
 }
@@ -237,6 +242,7 @@ export function toAnalysisReportDto(
     prompt_versions: report.promptVersions,
     model_info: report.modelInfo,
     validation_errors: report.validationErrors,
+    uncertainty_notes: report.uncertaintyNotes ?? [],
     generated_at: report.generatedAt.toISOString()
   };
 }

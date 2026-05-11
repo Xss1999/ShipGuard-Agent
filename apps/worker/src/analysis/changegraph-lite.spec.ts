@@ -37,6 +37,7 @@ function makeContext(overrides: Partial<PullRequestContextRecord> = {}): PullReq
     commitStatuses: [],
     unverifiedAreas: [],
     fetchErrors: [],
+    codeowners: null,
     isComplete: true,
     fetchedAt: new Date(),
     ...overrides
@@ -457,6 +458,7 @@ describe("shouldApplyGuardrail", () => {
       unverified_areas: [],
       risk_signals: [],
       test_signals: [],
+      owners: [],
       generated_at: new Date().toISOString(),
       ...overrides
     };

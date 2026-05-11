@@ -1,11 +1,13 @@
 import type {
   AgentTaskStatus,
   AgentTaskType,
+  CreateReportSessionInput,
   ExternalAgentProvider,
   ReportFeedbackDto,
   ReportFeedbackLabel,
   ReportFeedbackRating,
   ReportFeedbackSummaryDto,
+  ReportSessionDto,
   SandboxRunDto,
   PilotFeedbackSummaryDto,
   PilotPrItemDto,
@@ -25,7 +27,8 @@ import {
   MergeRecommendation,
   MissingTestDto,
   RiskLevel,
-  ScmProvider
+  ScmProvider,
+  UncertaintyNoteDto
 } from "@shipguard/shared";
 
 export type {
@@ -215,6 +218,7 @@ export interface AnalysisReportRecord {
   modelInfo: Record<string, unknown>;
   rawOutputs?: Record<string, unknown>;
   validationErrors: Record<string, unknown>[];
+  uncertaintyNotes: UncertaintyNoteDto[];
   generatedAt: Date;
 }
 
@@ -457,6 +461,11 @@ export interface ShipGuardStore {
   getRiskSummary(organizationId: string, since: Date): Promise<RiskSummaryDto>;
   getFindingBreakdown(organizationId: string, since: Date): Promise<FindingBreakdownDto>;
   getValueReport(organizationId: string, since: Date): Promise<ValueReportDto>;
+  saveReportSession(input: {
+    reportId: string;
+    viewerGithubLogin: string;
+    data: CreateReportSessionInput;
+  }): Promise<ReportSessionDto>;
 }
 
 export interface RuleRecord {

@@ -14,6 +14,7 @@ import {
 } from "../report-api";
 import type { AgentTaskDto, AgentTaskType } from "@shipguard/shared";
 import { buildReportViewModel, ChangeGraphViewModel } from "../report-view-model";
+import { ReportSessionTracker } from "./report-session-tracker";
 
 const REPORT_FEEDBACK_LABEL_VALUES = [
   "false_positive",
@@ -56,6 +57,7 @@ export default async function ReportPage({
 
   return (
     <main className="shell reportShell">
+      <ReportSessionTracker reportId={report.id} />
       <section className="reportHeader">
         <div>
           <p className="eyebrow">Report Detail</p>

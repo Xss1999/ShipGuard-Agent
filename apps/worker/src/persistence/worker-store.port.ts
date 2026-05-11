@@ -7,7 +7,8 @@ import {
   GitHubCheckStatus,
   MergeRecommendation,
   MissingTestDto,
-  RiskLevel
+  RiskLevel,
+  UncertaintyNoteDto
 } from "@shipguard/shared";
 import { GitHubPrContext } from "../github/github-pr-context-client";
 
@@ -98,6 +99,7 @@ export interface AnalysisReportRecord {
   modelInfo: Record<string, unknown>;
   rawOutputs: Record<string, unknown>;
   validationErrors: Record<string, unknown>[];
+  uncertaintyNotes: UncertaintyNoteDto[];
   generatedAt: Date;
 }
 
@@ -117,6 +119,7 @@ export interface ChangeGraphRecord {
   unverifiedAreas: Record<string, unknown>[];
   riskSignals: Record<string, unknown>[];
   testSignals: Record<string, unknown>[];
+  owners: Record<string, unknown>[];
   generatedAt: Date;
 }
 

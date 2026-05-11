@@ -167,6 +167,9 @@ export interface ValueReportDto {
   memories_active: number;
   total_reports: number;
   total_prs_analyzed: number;
+  open_rate: number;
+  avg_session_duration_seconds: number;
+  total_sessions: number;
 }
 
 export interface ReportListItemDto {

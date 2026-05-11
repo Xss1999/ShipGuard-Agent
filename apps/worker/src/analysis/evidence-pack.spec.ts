@@ -40,6 +40,7 @@ describe("Evidence Pack v1", () => {
       commitStatuses: [{ context: "ci", state: "success" }],
       unverifiedAreas: [{ type: "missing_patch", file_path: "bin/app" }],
       fetchErrors: [],
+      codeowners: null,
       isComplete: true,
       fetchedAt: new Date("2026-05-04T01:00:00Z")
     });
@@ -88,7 +89,9 @@ describe("Evidence Pack v1", () => {
         commit_statuses: []
       },
       unverified_areas: [],
-      fetch_errors: []
+      fetch_errors: [],
+      uncertainty_notes: [],
+      codeowners: null
     };
 
     assert.throws(

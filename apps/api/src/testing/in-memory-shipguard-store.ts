@@ -921,11 +921,20 @@ export class InMemoryShipGuardStore implements ShipGuardStore {
           : acceptedHighRiskReports.length / highRiskReports.length,
       suggestion_report_count: suggestionReports.length,
       adopted_suggestion_count: labels.adopted_suggestion,
-      suggestion_adoption_rate:
-        suggestionReports.length === 0
-          ? 0
-          : labels.adopted_suggestion / suggestionReports.length
-    };
+    suggestion_adoption_rate:
+      suggestionReports.length === 0
+        ? 0
+        : labels.adopted_suggestion / suggestionReports.length,
+    reports_opened: 0,
+    open_rate: 0
+  };
+  }
+
+  async listAnalysisReports(
+    _organizationId: string,
+    _options: any
+  ): Promise<{ items: any[]; next_cursor: string | null; has_more: boolean }> {
+    return { items: [], next_cursor: null, has_more: false };
   }
 
   private transitionAgentTask(
@@ -1200,7 +1209,24 @@ export class InMemoryShipGuardStore implements ShipGuardStore {
       finding_feedback_total: findingFbs.length,
       high_risk_pr_trend: highRiskTrend,
       rules_configured: rulesConfigured,
-      memories_active: memoriesActive
+      memories_active: memoriesActive,
+      open_rate: 0,
+      avg_session_duration_seconds: 0,
+      total_sessions: 0
+    };
+  }
+
+  async saveReportSession(input: any): Promise<any> {
+    return {
+      id: `session_${Date.now()}`,
+      report_id: input.reportId,
+      viewer_github_login: input.viewerGithubLogin,
+      opened_at: input.data.opened_at,
+      last_active_at: input.data.last_active_at,
+      duration_seconds: input.data.duration_seconds,
+      scroll_depth_percent: input.data.scroll_depth_percent ?? null,
+      sections_viewed: input.data.sections_viewed ?? [],
+      closed_at: null
     };
   }
 }

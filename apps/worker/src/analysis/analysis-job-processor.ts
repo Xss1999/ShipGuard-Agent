@@ -43,6 +43,7 @@ import {
   applyTemplateRuleRecommendationFloor,
   evaluateTemplateRules
 } from "./template-rules";
+import { generateDeterministicUncertaintyNotes } from "./uncertainty-notes";
 
 export const MAX_ANALYSIS_JOB_ATTEMPTS = 3;
 
@@ -101,6 +102,7 @@ export class AnalysisJobProcessor {
         commitStatuses: context.commitStatuses,
         unverifiedAreas: context.unverifiedAreas,
         fetchErrors: context.fetchErrors,
+        codeowners: context.codeowners,
         isComplete: true,
         fetchedAt: new Date()
       };
@@ -123,6 +125,7 @@ export class AnalysisJobProcessor {
         unverifiedAreas: changeGraph.unverified_areas as unknown as Record<string, unknown>[],
         riskSignals: changeGraph.risk_signals as unknown as Record<string, unknown>[],
         testSignals: changeGraph.test_signals as unknown as Record<string, unknown>[],
+        owners: changeGraph.owners as unknown as Record<string, unknown>[],
         generatedAt: new Date()
       });
 
@@ -153,6 +156,19 @@ export class AnalysisJobProcessor {
         bundle.analysisJob.organizationId
       );
 
+      const highRiskPathsWithoutCI = changeGraph.high_risk_paths.filter((hrp) =>
+        !changeGraph.verified_checks.some((vc) => vc.conclusion === "success")
+      ).length;
+
+      const deterministicUncertaintyNotes = generateDeterministicUncertaintyNotes({
+        contextIsComplete: contextRecord.isComplete,
+        fetchErrors: contextRecord.fetchErrors as Record<string, unknown>[],
+        security: securitySignals,
+        changeGraph,
+        hasCodeowners: (contextRecord as any).codeowners != null && (contextRecord as any).codeowners.length > 0,
+        highRiskPathsWithoutCI
+      });
+
       let analysisReport = await this.analysisEngine.analyze(
         bundle,
         contextRecord,
@@ -165,7 +181,11 @@ export class AnalysisJobProcessor {
 
       analysisReport = {
         ...analysisReport,
-        rawOutputs: redactRecord(analysisReport.rawOutputs ?? {})
+        rawOutputs: redactRecord(analysisReport.rawOutputs ?? {}),
+        uncertaintyNotes: [
+          ...deterministicUncertaintyNotes,
+          ...(analysisReport.uncertaintyNotes ?? [])
+        ]
       };
 
       if (injectionSignals.length > 0) {
