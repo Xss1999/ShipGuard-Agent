@@ -47,12 +47,25 @@ export class GitHubAppWorkspaceClient implements GitHubWorkspaceClient {
     }
 
     const token = await this.getInstallationToken(input.providerInstallationId);
-    await cloneWithAskPass(cwd, input.repositoryFullName, token);
+    const gitEnv: Record<string, string> = {
+      ...process.env as Record<string, string>,
+      GIT_TERMINAL_PROMPT: "0",
+      GITHUB_TOKEN: token
+    };
+
+    await cloneWithToken(cwd, input.repositoryFullName, token, gitEnv);
+
     if (input.headSha) {
-      await execFileAsync("git", ["fetch", "origin", input.headSha, "--depth", "1"], {
-        cwd,
-        maxBuffer: 20 * 1024 * 1024
-      });
+      const askPassPath = await writeAskPass(cwd, token);
+      try {
+        await execFileAsync("git", ["fetch", "origin", input.headSha, "--depth", "1"], {
+          cwd,
+          env: { ...gitEnv, GIT_ASKPASS: askPassPath },
+          maxBuffer: 20 * 1024 * 1024
+        });
+      } finally {
+        await rm(askPassPath, { force: true });
+      }
       await execFileAsync("git", ["checkout", "--detach", input.headSha], {
         cwd,
         maxBuffer: 20 * 1024 * 1024
@@ -94,6 +107,49 @@ export class GitHubAppWorkspaceClient implements GitHubWorkspaceClient {
   }
 }
 
+async function writeAskPass(cwd: string, token: string): Promise<string> {
+  const askPassPath = `${cwd}.git-askpass.sh`;
+  await writeFile(
+    askPassPath,
+    [
+      "#!/bin/sh",
+      "case \"$1\" in",
+      "*Username*) echo x-access-token ;;",
+      "*) echo \"$GITHUB_TOKEN\" ;;",
+      "esac",
+      ""
+    ].join("\n"),
+    "utf8"
+  );
+  await chmod(askPassPath, 0o700);
+  return askPassPath;
+}
+
+async function cloneWithToken(
+  cwd: string,
+  repositoryFullName: string,
+  token: string,
+  gitEnv: Record<string, string>
+): Promise<void> {
+  const askPassPath = await writeAskPass(cwd, token);
+  try {
+    await execFileAsync(
+      "git",
+      ["clone", "--no-tags", "--depth", "1", `https://github.com/${repositoryFullName}.git`, "."],
+      { cwd, env: { ...gitEnv, GIT_ASKPASS: askPassPath }, maxBuffer: 20 * 1024 * 1024 }
+    );
+  } catch {
+    await rm(askPassPath, { force: true });
+    await execFileAsync(
+      "git",
+      ["clone", "--no-tags", `https://x-access-token:${token}@github.com/${repositoryFullName}.git`, "."],
+      { cwd, env: gitEnv, maxBuffer: 20 * 1024 * 1024 }
+    );
+  } finally {
+    await rm(askPassPath, { force: true });
+  }
+}
+
 async function copyLocalRepository(source: string, cwd: string): Promise<void> {
   await cp(source, cwd, {
     recursive: true,
@@ -114,51 +170,5 @@ async function directoryExists(path: string): Promise<boolean> {
     return (await stat(path)).isDirectory();
   } catch {
     return false;
-  }
-}
-
-async function cloneWithAskPass(
-  cwd: string,
-  repositoryFullName: string,
-  token: string
-): Promise<void> {
-  const askPassPath = `${cwd}.git-askpass.sh`;
-  await writeFile(
-    askPassPath,
-    [
-      "#!/bin/sh",
-      "case \"$1\" in",
-      "*Username*) echo x-access-token ;;",
-      "*) echo \"$GITHUB_TOKEN\" ;;",
-      "esac",
-      ""
-    ].join("\n"),
-    "utf8"
-  );
-  await chmod(askPassPath, 0o700);
-  try {
-    await execFileAsync(
-      "git",
-      [
-        "clone",
-        "--no-tags",
-        "--depth",
-        "1",
-        `https://github.com/${repositoryFullName}.git`,
-        "."
-      ],
-      {
-        cwd,
-        env: {
-          ...process.env,
-          GIT_ASKPASS: askPassPath,
-          GIT_TERMINAL_PROMPT: "0",
-          GITHUB_TOKEN: token
-        },
-        maxBuffer: 20 * 1024 * 1024
-      }
-    );
-  } finally {
-    await rm(askPassPath, { force: true });
   }
 }
