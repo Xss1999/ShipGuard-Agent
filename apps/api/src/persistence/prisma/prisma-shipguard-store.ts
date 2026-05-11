@@ -310,6 +310,132 @@ export class PrismaShipGuardStore implements ShipGuardStore {
     return report ? this.toAnalysisReportRecord(report) : null;
   }
 
+  async listAnalysisReports(
+    organizationId: string,
+    filters: {
+      riskLevel?: string;
+      repositoryId?: string;
+      recommendation?: string;
+      findingSeverity?: string;
+      from?: Date;
+      to?: Date;
+      search?: string;
+      sort?: "newest" | "risk";
+      cursor?: string;
+      limit?: number;
+    }
+  ): Promise<{
+    items: any[];
+    next_cursor: string | null;
+    has_more: boolean;
+  }> {
+    const limit = Math.min(Math.max(filters.limit ?? 20, 1), 100);
+    const where: Record<string, unknown> = { organizationId };
+
+    if (filters.riskLevel) {
+      where.riskLevel = filters.riskLevel;
+    }
+    if (filters.repositoryId) {
+      where.repositoryId = filters.repositoryId;
+    }
+    if (filters.recommendation) {
+      where.recommendation = filters.recommendation;
+    }
+    if (filters.from || filters.to) {
+      const generatedAt: Record<string, Date> = {};
+      if (filters.from) generatedAt.gte = filters.from;
+      if (filters.to) generatedAt.lte = filters.to;
+      where.generatedAt = generatedAt;
+    }
+    if (filters.findingSeverity) {
+      where.findings = {
+        path: "$[*].severity",
+        array_contains: filters.findingSeverity
+      };
+    }
+    if (filters.search) {
+      const prIds = await (this.prisma as any).pullRequest.findMany({
+        where: { title: { contains: filters.search, mode: "insensitive" } },
+        select: { id: true }
+      });
+      where.pullRequestId = { in: prIds.map((pr: any) => pr.id) };
+    }
+    if (filters.cursor) {
+      const cursorDate = new Date(filters.cursor);
+      const existingDate = (where.generatedAt as Record<string, Date>) ?? {};
+      where.generatedAt = { ...existingDate, lt: cursorDate };
+    }
+
+    const RISK_ORDER = { critical: 0, high: 1, medium: 2, low: 3 };
+    const orderBy =
+      filters.sort === "risk"
+        ? { riskLevel: "desc" as const }
+        : { generatedAt: "desc" as const };
+
+    const rows = await (this.prisma as any).analysisReport.findMany({
+      where,
+      orderBy,
+      take: limit + 1,
+      select: {
+        id: true,
+        organizationId: true,
+        repositoryId: true,
+        pullRequestId: true,
+        headSha: true,
+        riskLevel: true,
+        recommendation: true,
+        summary: true,
+        findings: true,
+        generatedAt: true,
+        pullRequest: { select: { number: true, title: true, authorLogin: true, state: true } },
+        repository: { select: { fullName: true } }
+      }
+    });
+
+    const hasMore = rows.length > limit;
+    const sliced = hasMore ? rows.slice(0, limit) : rows;
+
+    const reportIds = sliced.map((r: any) => r.id);
+    const feedbackRows = reportIds.length > 0
+      ? await (this.prisma as any).reportFeedback.findMany({
+          where: { analysisReportId: { in: reportIds } },
+          select: { analysisReportId: true }
+        })
+      : [];
+    const feedbackSet = new Set(feedbackRows.map((f: any) => f.analysisReportId));
+
+    const items = sliced.map((row: any) => {
+      const findings: any[] = Array.isArray(row.findings) ? row.findings : [];
+      return {
+        id: row.id,
+        organizationId: row.organizationId,
+        repositoryId: row.repositoryId,
+        pullRequestId: row.pullRequestId,
+        headSha: row.headSha,
+        riskLevel: row.riskLevel,
+        recommendation: row.recommendation,
+        summary: row.summary,
+        findings: findings,
+        generatedAt: row.generatedAt,
+        pullRequestNumber: row.pullRequest?.number ?? null,
+        pullRequestTitle: row.pullRequest?.title ?? null,
+        pullRequestAuthor: row.pullRequest?.authorLogin ?? null,
+        pullRequestState: row.pullRequest?.state ?? null,
+        repositoryFullName: row.repository?.fullName ?? null,
+        findingCount: findings.length,
+        hasFeedback: feedbackSet.has(row.id)
+      };
+    });
+
+    const lastItem = sliced[sliced.length - 1];
+    const nextCursor =
+      hasMore && lastItem?.generatedAt
+        ? lastItem.generatedAt.toISOString()
+        : null;
+
+    return { items, next_cursor: nextCursor, has_more: hasMore };
+  }
+
   async getGithubCheckRunByReport(
     reportId: string
   ): Promise<GithubCheckRunRecord | null> {

@@ -44,6 +44,7 @@ import { RulesController } from "./rules.controller";
 import { FindingFeedbackController } from "./finding-feedback.controller";
 import { TeamMemoryController } from "./team-memory.controller";
 import { AnalyticsController } from "./analytics.controller";
+import { ReportsController } from "./reports.controller";
 
 @Module({
   controllers: [
@@ -62,7 +63,8 @@ import { AnalyticsController } from "./analytics.controller";
     RulesController,
     FindingFeedbackController,
     TeamMemoryController,
-    AnalyticsController
+    AnalyticsController,
+    ReportsController
   ],
   providers: [
     PrismaService,

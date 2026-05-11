@@ -375,6 +375,33 @@ export interface ShipGuardStore {
   getLatestAnalysisReportByPullRequest(
     pullRequestId: string
   ): Promise<AnalysisReportRecord | null>;
+  listAnalysisReports(
+    organizationId: string,
+    filters: {
+      riskLevel?: string;
+      repositoryId?: string;
+      recommendation?: string;
+      findingSeverity?: string;
+      from?: Date;
+      to?: Date;
+      search?: string;
+      sort?: "newest" | "risk";
+      cursor?: string;
+      limit?: number;
+    }
+  ): Promise<{
+    items: (AnalysisReportRecord & {
+      pullRequestNumber: number | null;
+      pullRequestTitle: string | null;
+      pullRequestAuthor: string | null;
+      pullRequestState: string | null;
+      repositoryFullName: string | null;
+      findingCount: number;
+      hasFeedback: boolean;
+    })[];
+    next_cursor: string | null;
+    has_more: boolean;
+  }>;
   getGithubCheckRunByReport(
     reportId: string
   ): Promise<GithubCheckRunRecord | null>;

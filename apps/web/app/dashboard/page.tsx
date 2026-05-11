@@ -50,6 +50,7 @@ export default async function DashboardPage() {
           <Link href="/dashboard/rules" className="secondaryAction">Rules</Link>
           <Link href="/dashboard/memories" className="secondaryAction">Memory</Link>
           <Link href="/dashboard/analytics" className="secondaryAction">Analytics</Link>
+          <Link href="/dashboard/reports" className="secondaryAction">Reports</Link>
           <form action="/auth/logout" method="post">
             <button className="secondaryAction" type="submit">Sign out</button>
           </form>

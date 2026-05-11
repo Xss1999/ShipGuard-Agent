@@ -169,6 +169,31 @@ export interface ValueReportDto {
   total_prs_analyzed: number;
 }
 
+export interface ReportListItemDto {
+  id: string;
+  organization_id: string;
+  repository_id: string;
+  pull_request_id: string;
+  head_sha: string | null;
+  risk_level: string;
+  recommendation: string;
+  summary: string;
+  generated_at: string;
+  pull_request_number: number | null;
+  pull_request_title: string | null;
+  pull_request_author: string | null;
+  pull_request_state: string | null;
+  repository_full_name: string | null;
+  finding_count: number;
+  has_feedback: boolean;
+}
+
+export interface ReportListResultDto {
+  items: ReportListItemDto[];
+  next_cursor: string | null;
+  has_more: boolean;
+}
+
 export interface MemberDto {
   id: string;
   user_id: string;
