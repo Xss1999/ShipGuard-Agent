@@ -63,18 +63,24 @@ export class AgentTaskProcessor implements AgentTaskProcessorPort {
     }
 
     await this.store.markTaskRunning(task.id);
+    console.log(`[agent-runner] task ${task.id} running (type=${task.taskType}, repo=${task.repositoryFullName})`);
     try {
+      console.log(`[agent-runner] task ${task.id} preparing workspace`);
       const workspace = await this.workspace.prepareWorkspace({
         agentTaskId: task.id,
         repositoryFullName: task.repositoryFullName,
         headSha: task.headSha,
         providerInstallationId: task.providerInstallationId
       });
+      console.log(`[agent-runner] task ${task.id} workspace ready at ${workspace.cwd}`);
+      const prompt = buildPrompt(task);
+      console.log(`[agent-runner] task ${task.id} starting OpenCode (prompt=${prompt.length} chars)`);
       const result = await this.opencode.run({
         cwd: workspace.cwd,
-        prompt: buildPrompt(task),
+        prompt,
         env: buildSanitizedChildEnv()
       });
+      console.log(`[agent-runner] task ${task.id} OpenCode finished (exit=${result.exitCode}, duration=${result.durationMs}ms, stdout=${result.stdout.length}b, stderr=${result.stderr.length}b)`);
       await this.store.saveActionLog({
         id: `action_log_${task.id}_${Date.now()}`,
         agentTaskId: task.id,
@@ -102,12 +108,15 @@ export class AgentTaskProcessor implements AgentTaskProcessorPort {
       const changedFiles = splitLines(
         await gitOutput(workspace.cwd, ["diff", "--name-only"])
       );
+      console.log(`[agent-runner] task ${task.id} patch extracted (${patchText.length} chars, ${changedFiles.length} files)`);
       if (patchText.trim().length === 0) {
+        console.log(`[agent-runner] task ${task.id} no patch produced`);
         await this.store.markTaskFailed(task.id, "opencode_no_patch", "OpenCode produced no patch");
         return;
       }
 
       const parsed = parseOpenCodeOutput(result.stdout);
+      console.log(`[agent-runner] task ${task.id} saving patch (confidence=${parsed.confidence})`);
       await this.store.savePatch({
         id: `patch_${task.id}`,
         agentTaskId: task.id,
@@ -126,6 +135,7 @@ export class AgentTaskProcessor implements AgentTaskProcessorPort {
         patchText,
         changedFiles
       });
+      console.log(`[agent-runner] task ${task.id} verification ${verification.status} (${verification.steps.map((s) => `${s.name}=${s.status}`).join(", ")})`);
       await this.store.saveSandboxRun({
         id: `sandbox_${task.id}`,
         agentTaskId: task.id,
@@ -141,14 +151,17 @@ export class AgentTaskProcessor implements AgentTaskProcessorPort {
       });
 
       if (verification.status === "passed") {
+        console.log(`[agent-runner] task ${task.id} completed successfully`);
         await this.store.markTaskCompleted(task.id);
       } else {
+        console.log(`[agent-runner] task ${task.id} verification failed: ${firstFailureMessage(verification.steps)}`);
         await this.store.markTaskVerificationFailed(
           task.id,
           firstFailureMessage(verification.steps)
         );
       }
     } catch (error) {
+      console.error(`[agent-runner] task ${task.id} error:`, error instanceof Error ? error.message : error);
       await this.store.markTaskFailed(
         task.id,
         "agent_runner_error",
@@ -216,14 +229,95 @@ export class AgentTaskProcessor implements AgentTaskProcessorPort {
   }
 }
 
-function buildPrompt(task: AgentRunnerTaskRecord): string {
-  return [
+export function buildPrompt(task: AgentRunnerTaskRecord): string {
+  const sections: string[] = [
     "You are ShipGuard patch agent. Work only in the checked-out repository sandbox.",
     "Generate a minimal patch suggestion. Do not push, deploy, merge, or edit secrets.",
+    "",
     `Task type: ${task.taskType}`,
-    `Report source: ${JSON.stringify(task.source)}`,
     `Instructions: ${task.instructions}`
-  ].join("\n");
+  ];
+
+  const source = task.source;
+  if (source.type) {
+    sections.push(`Source type: ${source.type}`);
+  }
+  if (typeof source.index === "number") {
+    sections.push(`Source index: ${source.index}`);
+  }
+
+  const ctx = task.reportContext;
+  if (ctx) {
+    sections.push("");
+    sections.push("=== REPORT CONTEXT ===");
+    sections.push(`PR Risk: ${ctx.riskLevel} (${ctx.recommendation})`);
+    sections.push(`Summary: ${ctx.summary}`);
+
+    if (ctx.changedFiles.length > 0) {
+      sections.push("");
+      sections.push("Changed files:");
+      for (const f of ctx.changedFiles.slice(0, 30)) {
+        sections.push(`  ${f.status} ${f.path} [${f.category}]`);
+      }
+    }
+
+    const sourceType = String(source.type ?? "");
+    const sourceIndex = typeof source.index === "number" ? source.index : -1;
+
+    if (sourceType === "finding" && sourceIndex >= 0 && sourceIndex < ctx.findings.length) {
+      const finding = ctx.findings[sourceIndex];
+      sections.push("");
+      sections.push("=== TARGET FINDING ===");
+      sections.push(`Title: ${finding.title}`);
+      sections.push(`Severity: ${finding.severity}`);
+      sections.push(`Description: ${finding.description}`);
+      if (finding.file_path) {
+        sections.push(`File: ${finding.file_path}`);
+      }
+      if (finding.evidence) {
+        sections.push(`Evidence: ${finding.evidence}`);
+      }
+      if (finding.recommendation) {
+        sections.push(`Recommendation: ${finding.recommendation}`);
+      }
+      sections.push("");
+      sections.push("Focus your patch on addressing this specific finding.");
+    }
+
+    if (sourceType === "missing_test" && sourceIndex >= 0 && sourceIndex < ctx.missingTests.length) {
+      const mt = ctx.missingTests[sourceIndex];
+      sections.push("");
+      sections.push("=== TARGET MISSING TEST ===");
+      sections.push(`Area: ${mt.area}`);
+      sections.push(`Reason: ${mt.reason}`);
+      sections.push(`Suggested test: ${mt.suggested_test}`);
+      sections.push("");
+      sections.push("Generate a test file that covers this missing test area.");
+    }
+
+    if (ctx.findings.length > 0 && sourceType !== "finding") {
+      sections.push("");
+      sections.push("All findings:");
+      for (const f of ctx.findings) {
+        sections.push(`  [${f.severity}] ${f.title}${f.file_path ? ` (${f.file_path})` : ""}`);
+      }
+    }
+
+    if (ctx.missingTests.length > 0 && sourceType !== "missing_test") {
+      sections.push("");
+      sections.push("All missing tests:");
+      for (const mt of ctx.missingTests) {
+        sections.push(`  ${mt.area}: ${mt.suggested_test}`);
+      }
+    }
+  }
+
+  sections.push("");
+  sections.push("IMPORTANT: Return a JSON object with your output:");
+  sections.push('{"explanation": "<what you did>", "confidence": <0.0-1.0>, "known_limitations": ["<limitation>"]}');
+  sections.push("Then make your file changes in the working directory.");
+
+  return sections.join("\n");
 }
 
 export function buildSanitizedChildEnv(): Record<string, string> {

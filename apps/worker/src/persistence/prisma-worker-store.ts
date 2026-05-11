@@ -6,6 +6,7 @@ import {
   ChangeGraphRecord,
   GithubCheckRunRecord,
   PullRequestContextRecord,
+  TeamMemoryForAnalysis,
   WorkerStore
 } from "./worker-store.port";
 
@@ -222,6 +223,33 @@ export class PrismaWorkerStore implements WorkerStore {
       create: this.toGithubCheckRunData(record),
       update: this.toGithubCheckRunData(record)
     });
+  }
+
+  async listEnabledRulesByOrganization(organizationId: string): Promise<import("./worker-store.port").CustomRuleForAnalysis[]> {
+    const rules = await (this.prisma as any).rule.findMany({
+      where: { organizationId, enabled: true },
+      include: { versions: { orderBy: { version: "desc" }, take: 1 } }
+    });
+    return rules.map((rule: any) => ({
+      id: rule.id,
+      name: rule.name,
+      description: rule.description,
+      severity: rule.severity,
+      content: rule.versions?.[0]?.content ?? "",
+      scope: rule.scope ?? {}
+    }));
+  }
+
+  async listActiveTeamMemories(organizationId: string): Promise<TeamMemoryForAnalysis[]> {
+    const where: any = { organizationId, status: "active" };
+    const memories = await (this.prisma as any).teamMemory.findMany({ where, orderBy: { confidence: "desc" } });
+    return memories.map((m: any) => ({
+      id: m.id,
+      memory_type: m.memoryType,
+      scope: m.scope,
+      content: m.content,
+      confidence: m.confidence
+    }));
   }
 
   private toChangeGraphData(graph: ChangeGraphRecord): Record<string, unknown> {

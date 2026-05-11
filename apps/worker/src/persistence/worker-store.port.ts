@@ -165,4 +165,23 @@ export interface WorkerStore {
     analysisReportId: string
   ): Promise<GithubCheckRunRecord | null>;
   saveGithubCheckRun(record: GithubCheckRunRecord): Promise<void>;
+  listEnabledRulesByOrganization(organizationId: string): Promise<CustomRuleForAnalysis[]>;
+  listActiveTeamMemories(organizationId: string, repoId?: string): Promise<TeamMemoryForAnalysis[]>;
+}
+
+export interface CustomRuleForAnalysis {
+  id: string;
+  name: string;
+  description: string;
+  severity: string;
+  content: string;
+  scope: Record<string, unknown>;
+}
+
+export interface TeamMemoryForAnalysis {
+  id: string;
+  memory_type: string;
+  scope: string;
+  content: string;
+  confidence: number;
 }

@@ -10,7 +10,10 @@ import type {
   PilotFeedbackSummaryDto,
   PilotPrItemDto,
   PilotSummaryDto,
-  RepositorySettingsDto
+  RepositorySettingsDto,
+  RiskSummaryDto,
+  FindingBreakdownDto,
+  ValueReportDto
 } from "@shipguard/shared";
 import {
   AnalysisFindingDto,
@@ -130,8 +133,49 @@ export interface WebhookEventRecord {
   error?: string | null;
 }
 
+export interface UserUpsertInput {
+  provider: string;
+  providerUserId: string;
+  email: string;
+  name?: string | null;
+  avatarUrl?: string | null;
+}
+
+export interface UserRecord {
+  id: string;
+  email: string;
+  name: string | null;
+  avatarUrl: string | null;
+  provider: string | null;
+  providerUserId: string | null;
+}
+
+export interface OrganizationMemberRecord {
+  id: string;
+  organizationId: string;
+  userId: string;
+  role: string;
+  userEmail: string | null;
+  userName: string | null;
+  userAvatarUrl: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface CreateMemberInput {
+  organizationId: string;
+  userId: string;
+  role: string;
+}
+
+export interface UpdateMemberRoleInput {
+  memberId: string;
+  role: string;
+}
+
 export interface AuditLogRecord {
   organizationId?: string | null;
+  actorUserId?: string | null;
   actorType: string;
   action: string;
   resourceType: string;
@@ -309,13 +353,19 @@ export interface ShipGuardStore {
   syncPullRequest(input: PullRequestSyncInput): Promise<PullRequestSyncResult>;
   appendAuditLog(record: AuditLogRecord): Promise<void>;
   listOrganizations(): Promise<OrganizationRecord[]>;
-  listRepositoriesByOrganization(organizationId: string): Promise<RepositoryRecord[]>;
+  listRepositoriesByOrganization(
+    organizationId: string,
+    pagination?: { cursor?: string; limit?: number }
+  ): Promise<{ items: RepositoryRecord[]; next_cursor: string | null; has_more: boolean }>;
   getRepository(repositoryId: string): Promise<RepositoryRecord | null>;
   updateRepositorySettings(
     repositoryId: string,
     settings: RepositorySettingsDto
   ): Promise<RepositoryRecord | null>;
-  listPullRequestsByRepository(repositoryId: string): Promise<PullRequestRecord[]>;
+  listPullRequestsByRepository(
+    repositoryId: string,
+    pagination?: { cursor?: string; limit?: number }
+  ): Promise<{ items: PullRequestRecord[]; next_cursor: string | null; has_more: boolean }>;
   getPullRequest(pullRequestId: string): Promise<PullRequestRecord | null>;
   getAnalysisJob(analysisJobId: string): Promise<AnalysisJobRecord | null>;
   getAnalysisReportByAnalysisJob(
@@ -347,8 +397,142 @@ export interface ShipGuardStore {
     created: boolean;
   } | null>;
   getAgentTask(taskId: string): Promise<AgentTaskRecord | null>;
-  listAgentTasksByReport(reportId: string): Promise<AgentTaskRecord[]>;
+  listAgentTasksByReport(
+    reportId: string,
+    pagination?: { cursor?: string; limit?: number }
+  ): Promise<{ items: AgentTaskRecord[]; next_cursor: string | null; has_more: boolean }>;
   cancelAgentTask(taskId: string): Promise<AgentTaskRecord | null>;
   approveAgentTask(taskId: string): Promise<AgentTaskRecord | null>;
   rejectAgentTask(taskId: string): Promise<AgentTaskRecord | null>;
+  upsertUser(input: UserUpsertInput): Promise<UserRecord>;
+  getUserByEmail(email: string): Promise<UserRecord | null>;
+  listOrganizationMembers(organizationId: string): Promise<OrganizationMemberRecord[]>;
+  addOrganizationMember(input: CreateMemberInput): Promise<OrganizationMemberRecord>;
+  updateOrganizationMemberRole(input: UpdateMemberRoleInput): Promise<OrganizationMemberRecord>;
+  removeOrganizationMember(memberId: string): Promise<void>;
+  getOrganizationMember(organizationId: string, userId: string): Promise<OrganizationMemberRecord | null>;
+  listOrganizationsForUser(userId: string): Promise<(OrganizationRecord & { role: string })[]>;
+  createRule(input: CreateRuleInput): Promise<RuleRecord>;
+  getRule(ruleId: string): Promise<RuleRecord | null>;
+  listRulesByOrganization(organizationId: string): Promise<RuleRecord[]>;
+  updateRule(input: UpdateRuleInput): Promise<RuleRecord | null>;
+  getLatestRuleVersion(ruleId: string): Promise<RuleVersionRecord | null>;
+  appendRuleVersion(input: { ruleId: string; version: number; content: string }): Promise<RuleVersionRecord>;
+  createTeamMemory(input: CreateTeamMemoryInput): Promise<TeamMemoryRecord>;
+  getTeamMemory(memoryId: string): Promise<TeamMemoryRecord | null>;
+  listTeamMemoriesByOrganization(organizationId: string, filters?: { memoryType?: string; status?: string }): Promise<TeamMemoryRecord[]>;
+  updateTeamMemory(input: UpdateTeamMemoryInput): Promise<TeamMemoryRecord | null>;
+  appendTeamMemoryVersion(input: { memoryId: string; version: number; content: string }): Promise<TeamMemoryVersionRecord>;
+  getLatestTeamMemoryVersion(memoryId: string): Promise<TeamMemoryVersionRecord | null>;
+  createFindingFeedback(input: { reportId: string; findingIndex: number; findingTitle: string; feedback: string; githubLogin: string; comment?: string | null }): Promise<FindingFeedbackRecord>;
+  listFindingFeedbackByReport(reportId: string): Promise<FindingFeedbackRecord[]>;
+  getFindingFeedbackSummary(reportId: string): Promise<import("@shipguard/shared").FindingFeedbackSummaryDto>;
+  getRiskSummary(organizationId: string, since: Date): Promise<RiskSummaryDto>;
+  getFindingBreakdown(organizationId: string, since: Date): Promise<FindingBreakdownDto>;
+  getValueReport(organizationId: string, since: Date): Promise<ValueReportDto>;
+}
+
+export interface RuleRecord {
+  id: string;
+  organizationId: string;
+  name: string;
+  description: string;
+  ruleType: string;
+  severity: string;
+  enabled: boolean;
+  scope: Record<string, unknown>;
+  currentVersion: number;
+  createdBy: string | null;
+  updatedBy: string | null;
+  latestContent: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface RuleVersionRecord {
+  id: string;
+  ruleId: string;
+  version: number;
+  content: string;
+  createdAt: Date;
+}
+
+export interface CreateRuleInput {
+  organizationId: string;
+  name: string;
+  description: string;
+  ruleType?: string;
+  severity?: string;
+  enabled?: boolean;
+  scope?: Record<string, unknown>;
+  content: string;
+  createdBy?: string;
+}
+
+export interface UpdateRuleInput {
+  ruleId: string;
+  name?: string;
+  description?: string;
+  severity?: string;
+  enabled?: boolean;
+  scope?: Record<string, unknown>;
+  content?: string;
+  updatedBy?: string;
+}
+
+export interface TeamMemoryRecord {
+  id: string;
+  organizationId: string;
+  repoId: string | null;
+  scope: string;
+  memoryType: string;
+  content: string;
+  source: string;
+  confidence: number;
+  status: string;
+  currentVersion: number;
+  createdBy: string | null;
+  updatedBy: string | null;
+  latestContent: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface TeamMemoryVersionRecord {
+  id: string;
+  memoryId: string;
+  version: number;
+  content: string;
+  createdAt: Date;
+}
+
+export interface CreateTeamMemoryInput {
+  organizationId: string;
+  repoId?: string | null;
+  scope?: string;
+  memoryType: string;
+  content: string;
+  source?: string;
+  confidence?: number;
+  createdBy?: string;
+}
+
+export interface UpdateTeamMemoryInput {
+  memoryId: string;
+  content?: string;
+  status?: string;
+  confidence?: number;
+  updatedBy?: string;
+}
+
+export interface FindingFeedbackRecord {
+  id: string;
+  organizationId: string;
+  reportId: string;
+  findingIndex: number;
+  findingTitle: string;
+  feedback: string;
+  githubLogin: string;
+  comment: string | null;
+  createdAt: Date;
 }

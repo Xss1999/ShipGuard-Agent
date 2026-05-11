@@ -20,14 +20,15 @@ RUN pnpm config set registry "${SHIPGUARD_NPM_REGISTRY}" && \
     pnpm config set fetch-timeout 600000 && \
     pnpm config set fetch-retry-maxtimeout 120000
 
-COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
+COPY package.json pnpm-lock.yaml pnpm-workspace.yaml .npmrc ./
 COPY apps/api/package.json apps/api/package.json
 COPY apps/web/package.json apps/web/package.json
 COPY apps/worker/package.json apps/worker/package.json
 COPY apps/agent-runner/package.json apps/agent-runner/package.json
 COPY packages/shared/package.json packages/shared/package.json
 
-RUN pnpm install --frozen-lockfile --reporter=append-only
+RUN pnpm config set manage-package-manager-versions false && \
+    pnpm install --frozen-lockfile --reporter=append-only
 
 RUN npm install -g opencode-ai
 

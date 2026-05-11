@@ -4,14 +4,21 @@ import {
   AnalysisReportRecord,
   AuditLogRecord,
   CreateAgentTaskPersistenceInput,
+  CreateMemberInput,
   GitHubInstallationRecord,
   InstallationSyncInput,
+  OrganizationMemberRecord,
   OrganizationRecord,
   PullRequestRecord,
   PullRequestSyncResult,
   PullRequestSyncInput,
   RepositoryRecord,
   ShipGuardStore,
+  CreateRuleInput,
+  UpdateRuleInput,
+  RuleRecord,
+  RuleVersionRecord,
+  UpdateMemberRoleInput,
   WebhookEventRecord,
   AnalysisJobRecord,
   GithubCheckRunRecord,
@@ -23,9 +30,16 @@ import {
   ReportAccessContext,
   ReportFeedbackDto,
   ReportFeedbackLabel,
-  ReportFeedbackSummaryDto
+  ReportFeedbackSummaryDto,
+  UserRecord,
+  UserUpsertInput,
+  TeamMemoryRecord,
+  TeamMemoryVersionRecord,
+  CreateTeamMemoryInput,
+  UpdateTeamMemoryInput,
+  FindingFeedbackRecord
 } from "../persistence/shipguard-store.port";
-import { RepositorySettingsDto } from "@shipguard/shared";
+import { RepositorySettingsDto, FindingFeedbackSummaryDto, RiskSummaryDto, FindingBreakdownDto, ValueReportDto, RISK_LEVELS, MERGE_RECOMMENDATIONS } from "@shipguard/shared";
 import { joinStableId } from "../ids";
 import { randomUUID } from "node:crypto";
 
@@ -54,6 +68,194 @@ export class InMemoryShipGuardStore implements ShipGuardStore {
   readonly sandboxRuns: SandboxRunRecord[] = [];
   readonly webhookEvents: WebhookEventRecord[] = [];
   readonly auditLogs: AuditLogRecord[] = [];
+  readonly users: UserRecord[] = [];
+  readonly organizationMembers: OrganizationMemberRecord[] = [];
+  readonly rules: RuleRecord[] = [];
+  readonly ruleVersions: RuleVersionRecord[] = [];
+  readonly teamMemories: TeamMemoryRecord[] = [];
+  readonly teamMemoryVersions: TeamMemoryVersionRecord[] = [];
+  readonly findingFeedbacks: FindingFeedbackRecord[] = [];
+
+  async upsertUser(input: UserUpsertInput): Promise<UserRecord> {
+    const existing = this.users.find(
+      (user) => user.provider === input.provider && user.providerUserId === input.providerUserId
+    );
+    if (existing) {
+      existing.email = input.email;
+      existing.name = input.name ?? null;
+      existing.avatarUrl = input.avatarUrl ?? null;
+      return existing;
+    }
+    const user: UserRecord = {
+      id: `user_${input.provider}_${input.providerUserId}`,
+      email: input.email,
+      name: input.name ?? null,
+      avatarUrl: input.avatarUrl ?? null,
+      provider: input.provider,
+      providerUserId: input.providerUserId
+    };
+    this.users.push(user);
+    return user;
+  }
+
+  async getUserByEmail(email: string): Promise<UserRecord | null> {
+    return this.users.find((u) => u.email === email) ?? null;
+  }
+
+  async listOrganizationMembers(organizationId: string): Promise<OrganizationMemberRecord[]> {
+    return this.organizationMembers.filter((m) => m.organizationId === organizationId);
+  }
+
+  async addOrganizationMember(input: CreateMemberInput): Promise<OrganizationMemberRecord> {
+    const existing = this.organizationMembers.find(
+      (m) => m.organizationId === input.organizationId && m.userId === input.userId
+    );
+    if (existing) {
+      existing.role = input.role;
+      existing.updatedAt = new Date();
+      return existing;
+    }
+    const user = this.users.find((u) => u.id === input.userId);
+    const member: OrganizationMemberRecord = {
+      id: `member_${input.organizationId}_${input.userId}`,
+      organizationId: input.organizationId,
+      userId: input.userId,
+      role: input.role,
+      userEmail: user?.email ?? null,
+      userName: user?.name ?? null,
+      userAvatarUrl: user?.avatarUrl ?? null,
+      createdAt: new Date(),
+      updatedAt: new Date()
+    };
+    this.organizationMembers.push(member);
+    return member;
+  }
+
+  async updateOrganizationMemberRole(input: UpdateMemberRoleInput): Promise<OrganizationMemberRecord> {
+    const member = this.organizationMembers.find((m) => m.id === input.memberId);
+    if (!member) {
+      throw new Error("Member not found");
+    }
+    member.role = input.role;
+    member.updatedAt = new Date();
+    return member;
+  }
+
+  async removeOrganizationMember(memberId: string): Promise<void> {
+    const index = this.organizationMembers.findIndex((m) => m.id === memberId);
+    if (index >= 0) {
+      this.organizationMembers.splice(index, 1);
+    }
+  }
+
+  async getOrganizationMember(organizationId: string, userId: string): Promise<OrganizationMemberRecord | null> {
+    return this.organizationMembers.find(
+      (m) => m.organizationId === organizationId && m.userId === userId
+    ) ?? null;
+  }
+
+  async listOrganizationsForUser(userId: string): Promise<(OrganizationRecord & { role: string })[]> {
+    const memberships = this.organizationMembers.filter((m) => m.userId === userId);
+    return memberships.map((m) => {
+      const org = this.organizations.find((o) => o.id === m.organizationId);
+      return {
+        id: org!.id,
+        name: org!.name,
+        slug: org!.slug,
+        plan: org!.plan,
+        role: m.role
+      };
+    });
+  }
+
+  async createRule(input: CreateRuleInput): Promise<RuleRecord> {
+    const id = `rule_${input.organizationId}_${Date.now()}`;
+    const rule: RuleRecord = {
+      id,
+      organizationId: input.organizationId,
+      name: input.name,
+      description: input.description,
+      ruleType: input.ruleType ?? "custom_natural_language",
+      severity: input.severity ?? "medium",
+      enabled: input.enabled ?? true,
+      scope: input.scope ?? {},
+      currentVersion: 1,
+      createdBy: input.createdBy ?? null,
+      updatedBy: input.createdBy ?? null,
+      latestContent: input.content ?? null,
+      createdAt: new Date(),
+      updatedAt: new Date()
+    };
+    this.rules.push(rule);
+    if (input.content) {
+      this.ruleVersions.push({
+        id: `rv_${id}_v1`,
+        ruleId: id,
+        version: 1,
+        content: input.content,
+        createdAt: new Date()
+      });
+    }
+    return rule;
+  }
+
+  async getRule(ruleId: string): Promise<RuleRecord | null> {
+    const rule = this.rules.find((r) => r.id === ruleId);
+    if (!rule) return null;
+    const latest = this.ruleVersions
+      .filter((v) => v.ruleId === ruleId)
+      .sort((a, b) => b.version - a.version)[0];
+    return { ...rule, latestContent: latest?.content ?? rule.latestContent };
+  }
+
+  async listRulesByOrganization(organizationId: string): Promise<RuleRecord[]> {
+    return this.rules.filter((r) => r.organizationId === organizationId);
+  }
+
+  async updateRule(input: UpdateRuleInput): Promise<RuleRecord | null> {
+    const rule = this.rules.find((r) => r.id === input.ruleId);
+    if (!rule) return null;
+
+    if (input.name !== undefined) rule.name = input.name;
+    if (input.description !== undefined) rule.description = input.description;
+    if (input.severity !== undefined) rule.severity = input.severity;
+    if (input.enabled !== undefined) rule.enabled = input.enabled;
+    if (input.scope !== undefined) rule.scope = input.scope;
+    rule.updatedBy = input.updatedBy ?? null;
+    rule.updatedAt = new Date();
+
+    if (input.content !== undefined) {
+      rule.currentVersion += 1;
+      rule.latestContent = input.content;
+      this.ruleVersions.push({
+        id: `rv_${input.ruleId}_v${rule.currentVersion}`,
+        ruleId: input.ruleId,
+        version: rule.currentVersion,
+        content: input.content,
+        createdAt: new Date()
+      });
+    }
+
+    return rule;
+  }
+
+  async getLatestRuleVersion(ruleId: string): Promise<RuleVersionRecord | null> {
+    const versions = this.ruleVersions.filter((v) => v.ruleId === ruleId);
+    if (versions.length === 0) return null;
+    return versions.sort((a, b) => b.version - a.version)[0];
+  }
+
+  async appendRuleVersion(input: { ruleId: string; version: number; content: string }): Promise<RuleVersionRecord> {
+    const rv: RuleVersionRecord = {
+      id: `rv_${input.ruleId}_v${input.version}`,
+      ruleId: input.ruleId,
+      version: input.version,
+      content: input.content,
+      createdAt: new Date()
+    };
+    this.ruleVersions.push(rv);
+    return rv;
+  }
 
   async createWebhookEventIfNew(
     event: WebhookEventRecord
@@ -110,11 +312,14 @@ export class InMemoryShipGuardStore implements ShipGuardStore {
   }
 
   async listRepositoriesByOrganization(
-    organizationId: string
-  ): Promise<RepositoryRecord[]> {
-    return this.repositories
+    organizationId: string,
+    pagination?: { cursor?: string; limit?: number }
+  ): Promise<{ items: RepositoryRecord[]; next_cursor: string | null; has_more: boolean }> {
+    const limit = pagination?.limit ?? 50;
+    const all = this.repositories
       .filter((repository) => repository.organizationId === organizationId)
-      .sort((a, b) => a.fullName.localeCompare(b.fullName));
+      .sort((a, b) => a.name.localeCompare(b.name));
+    return { items: all.slice(0, limit), next_cursor: null, has_more: false };
   }
 
   async getRepository(repositoryId: string): Promise<RepositoryRecord | null> {
@@ -136,12 +341,15 @@ export class InMemoryShipGuardStore implements ShipGuardStore {
   }
 
   async listPullRequestsByRepository(
-    repositoryId: string
-  ): Promise<PullRequestRecord[]> {
-    return this.pullRequests
+    repositoryId: string,
+    pagination?: { cursor?: string; limit?: number }
+  ): Promise<{ items: PullRequestRecord[]; next_cursor: string | null; has_more: boolean }> {
+    const limit = pagination?.limit ?? 50;
+    const all = this.pullRequests
       .filter((pullRequest) => pullRequest.repositoryId === repositoryId)
       .map((pullRequest) => this.withLatestReportFields(pullRequest))
       .sort((a, b) => b.number - a.number);
+    return { items: all.slice(0, limit), next_cursor: null, has_more: false };
   }
 
   async getPullRequest(pullRequestId: string): Promise<PullRequestRecord | null> {
@@ -528,11 +736,16 @@ export class InMemoryShipGuardStore implements ShipGuardStore {
     return task ? this.attachAgentTaskDetails(task) : null;
   }
 
-  async listAgentTasksByReport(reportId: string): Promise<AgentTaskRecord[]> {
-    return this.agentTasks
+  async listAgentTasksByReport(
+    reportId: string,
+    pagination?: { cursor?: string; limit?: number }
+  ): Promise<{ items: AgentTaskRecord[]; next_cursor: string | null; has_more: boolean }> {
+    const limit = pagination?.limit ?? 50;
+    const all = this.agentTasks
       .filter((task) => task.analysisReportId === reportId)
       .map((task) => this.attachAgentTaskDetails(task))
       .sort((a, b) => recordTime(b) - recordTime(a));
+    return { items: all.slice(0, limit), next_cursor: null, has_more: false };
   }
 
   async cancelAgentTask(taskId: string): Promise<AgentTaskRecord | null> {
@@ -741,6 +954,253 @@ export class InMemoryShipGuardStore implements ShipGuardStore {
         this.sandboxRuns.find(
           (sandboxRun) => sandboxRun.agentTaskId === task.id
         ) ?? task.sandboxRun ?? null
+    };
+  }
+
+  async createTeamMemory(input: CreateTeamMemoryInput): Promise<TeamMemoryRecord> {
+    const id = `tmem_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const now = new Date();
+    const record: TeamMemoryRecord = {
+      id,
+      organizationId: input.organizationId,
+      repoId: input.repoId ?? null,
+      scope: input.scope ?? "organization",
+      memoryType: input.memoryType,
+      content: input.content,
+      source: input.source ?? "manual",
+      confidence: input.confidence ?? 1.0,
+      status: "active",
+      currentVersion: 1,
+      createdBy: input.createdBy ?? null,
+      updatedBy: null,
+      latestContent: input.content,
+      createdAt: now,
+      updatedAt: now
+    };
+    this.teamMemories.push(record);
+    this.teamMemoryVersions.push({
+      id: `tmemv_${Date.now()}`,
+      memoryId: id,
+      version: 1,
+      content: input.content,
+      createdAt: now
+    });
+    return record;
+  }
+
+  async getTeamMemory(memoryId: string): Promise<TeamMemoryRecord | null> {
+    return this.teamMemories.find((m) => m.id === memoryId) ?? null;
+  }
+
+  async listTeamMemoriesByOrganization(organizationId: string, filters?: { memoryType?: string; status?: string }): Promise<TeamMemoryRecord[]> {
+    return this.teamMemories.filter((m) => {
+      if (m.organizationId !== organizationId) return false;
+      if (filters?.memoryType && m.memoryType !== filters.memoryType) return false;
+      if (filters?.status && m.status !== filters.status) return false;
+      return true;
+    });
+  }
+
+  async updateTeamMemory(input: UpdateTeamMemoryInput): Promise<TeamMemoryRecord | null> {
+    const idx = this.teamMemories.findIndex((m) => m.id === input.memoryId);
+    if (idx === -1) return null;
+    const existing = this.teamMemories[idx];
+    const updated = { ...existing, updatedAt: new Date() };
+    if (input.status !== undefined) updated.status = input.status;
+    if (input.confidence !== undefined) updated.confidence = input.confidence;
+    if (input.updatedBy !== undefined) updated.updatedBy = input.updatedBy;
+    if (input.content !== undefined && input.content !== existing.content) {
+      updated.content = input.content;
+      updated.currentVersion = existing.currentVersion + 1;
+      updated.latestContent = input.content;
+      this.teamMemoryVersions.push({
+        id: `tmemv_${Date.now()}`,
+        memoryId: input.memoryId,
+        version: updated.currentVersion,
+        content: input.content,
+        createdAt: new Date()
+      });
+    }
+    this.teamMemories[idx] = updated;
+    return updated;
+  }
+
+  async appendTeamMemoryVersion(input: { memoryId: string; version: number; content: string }): Promise<TeamMemoryVersionRecord> {
+    const record: TeamMemoryVersionRecord = {
+      id: `tmemv_${Date.now()}`,
+      memoryId: input.memoryId,
+      version: input.version,
+      content: input.content,
+      createdAt: new Date()
+    };
+    this.teamMemoryVersions.push(record);
+    return record;
+  }
+
+  async getLatestTeamMemoryVersion(memoryId: string): Promise<TeamMemoryVersionRecord | null> {
+    const versions = this.teamMemoryVersions.filter((v) => v.memoryId === memoryId);
+    return versions.sort((a, b) => b.version - a.version)[0] ?? null;
+  }
+
+  async createFindingFeedback(input: { reportId: string; findingIndex: number; findingTitle: string; feedback: string; githubLogin: string; comment?: string | null }): Promise<FindingFeedbackRecord> {
+    const id = `ffb_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+    const report = this.reports.find((r) => r.id === input.reportId);
+    const record: FindingFeedbackRecord = {
+      id,
+      organizationId: report?.organizationId ?? "org_1",
+      reportId: input.reportId,
+      findingIndex: input.findingIndex,
+      findingTitle: input.findingTitle,
+      feedback: input.feedback,
+      githubLogin: input.githubLogin,
+      comment: input.comment ?? null,
+      createdAt: new Date()
+    };
+    this.findingFeedbacks.push(record);
+    return record;
+  }
+
+  async listFindingFeedbackByReport(reportId: string): Promise<FindingFeedbackRecord[]> {
+    return this.findingFeedbacks.filter((f) => f.reportId === reportId);
+  }
+
+  async getFindingFeedbackSummary(reportId: string): Promise<FindingFeedbackSummaryDto> {
+    const feedbacks = this.findingFeedbacks.filter((f) => f.reportId === reportId);
+    const byFeedback: Record<string, number> = {};
+    for (const fb of feedbacks) {
+      byFeedback[fb.feedback] = (byFeedback[fb.feedback] ?? 0) + 1;
+    }
+    return { total: feedbacks.length, by_feedback: byFeedback };
+  }
+
+  async getRiskSummary(organizationId: string, since: Date): Promise<RiskSummaryDto> {
+    const reports = this.reports.filter(
+      (r) => r.organizationId === organizationId && r.generatedAt >= since
+    );
+    const riskDistribution: Record<string, number> = {};
+    for (const level of RISK_LEVELS) riskDistribution[level] = 0;
+    const recommendationDistribution: Record<string, number> = {};
+    for (const rec of MERGE_RECOMMENDATIONS) recommendationDistribution[rec] = 0;
+
+    let blockerCount = 0;
+    let highRiskCount = 0;
+    for (const report of reports) {
+      riskDistribution[report.riskLevel] = (riskDistribution[report.riskLevel] ?? 0) + 1;
+      recommendationDistribution[report.recommendation] = (recommendationDistribution[report.recommendation] ?? 0) + 1;
+      if (report.recommendation === "blocker") blockerCount += 1;
+      if (report.riskLevel === "high" || report.riskLevel === "critical") highRiskCount += 1;
+    }
+
+    const prs = this.pullRequests.filter(
+      (pr) => pr.organizationId === organizationId && (!pr.updatedAt || pr.updatedAt >= since)
+    );
+
+    return {
+      window_hours: hoursSince(since),
+      total_prs: prs.length,
+      risk_distribution: riskDistribution as any,
+      recommendation_distribution: recommendationDistribution as any,
+      blocker_pr_count: blockerCount,
+      high_risk_pr_count: highRiskCount
+    };
+  }
+
+  async getFindingBreakdown(organizationId: string, since: Date): Promise<FindingBreakdownDto> {
+    const reports = this.reports.filter(
+      (r) => r.organizationId === organizationId && r.generatedAt >= since
+    );
+
+    const bySeverity: Record<string, number> = {};
+    for (const level of RISK_LEVELS) bySeverity[level] = 0;
+    const fileCounts: Record<string, number> = {};
+    let totalFindings = 0;
+
+    for (const report of reports) {
+      const findings = Array.isArray(report.findings) ? report.findings : [];
+      for (const finding of findings) {
+        totalFindings += 1;
+        const sev = (finding as any).severity as string;
+        if (sev in bySeverity) bySeverity[sev] += 1;
+        const fp = (finding as any).file_path as string | null;
+        if (fp) fileCounts[fp] = (fileCounts[fp] ?? 0) + 1;
+      }
+    }
+
+    const topFiles = Object.entries(fileCounts)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 10)
+      .map(([file_path, count]) => ({ file_path, count }));
+
+    const reportIds = new Set(reports.map((r) => r.id));
+    const findingFbs = this.findingFeedbacks.filter(
+      (f) => reportIds.has(f.reportId) && f.createdAt >= since
+    );
+    const falsePositiveCount = findingFbs.filter((f) => f.feedback === "false_positive").length;
+    const findingFeedbackRate = reports.length > 0 ? findingFbs.length / reports.length : 0;
+    const falsePositiveRate = findingFbs.length > 0 ? falsePositiveCount / findingFbs.length : 0;
+
+    return {
+      window_hours: hoursSince(since),
+      total_findings: totalFindings,
+      by_severity: bySeverity as any,
+      top_files: topFiles,
+      finding_feedback_rate: Math.round(findingFeedbackRate * 100) / 100,
+      false_positive_rate: Math.round(falsePositiveRate * 100) / 100
+    };
+  }
+
+  async getValueReport(organizationId: string, since: Date): Promise<ValueReportDto> {
+    const reports = this.reports.filter(
+      (r) => r.organizationId === organizationId && r.generatedAt >= since
+    );
+    const reportIds = new Set(reports.map((r) => r.id));
+
+    const reportFbs = this.feedback.filter(
+      (f) => reportIds.has(f.report_id)
+    );
+    const findingFbs = this.findingFeedbacks.filter(
+      (f) => reportIds.has(f.reportId) && f.createdAt >= since
+    );
+
+    const reportFeedbackRate = reports.length > 0 ? reportFbs.length / reports.length : 0;
+    const ratings = { accurate: 0, partially_useful: 0, incorrect: 0 };
+    for (const fb of reportFbs) {
+      if (fb.rating === "accurate") ratings.accurate += 1;
+      if (fb.rating === "partially_useful") ratings.partially_useful += 1;
+      if (fb.rating === "incorrect") ratings.incorrect += 1;
+    }
+
+    const highRiskReports = reports.filter(
+      (r) => r.riskLevel === "high" || r.riskLevel === "critical"
+    );
+    const highRiskByDate: Record<string, number> = {};
+    for (const r of highRiskReports) {
+      const date = r.generatedAt.toISOString().slice(0, 10);
+      highRiskByDate[date] = (highRiskByDate[date] ?? 0) + 1;
+    }
+    const highRiskTrend = Object.entries(highRiskByDate)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([date, count]) => ({ date, count }));
+
+    const rulesConfigured = this.rules.filter(
+      (r) => r.organizationId === organizationId && r.enabled
+    ).length;
+    const memoriesActive = this.teamMemories.filter(
+      (m) => m.organizationId === organizationId && m.status === "active"
+    ).length;
+
+    return {
+      window_hours: hoursSince(since),
+      total_reports: reports.length,
+      report_feedback_rate: Math.round(reportFeedbackRate * 100) / 100,
+      report_feedback_summary: {
+        total: reportFbs.length,
+        ratings
+      },
+      finding_feedback_total: findingFbs.length,
+      high_risk_pr_trend: highRiskTrend,
+      rules_configured: rulesConfigured,
+      memories_active: memoriesActive
     };
   }
 }

@@ -30,23 +30,79 @@ model Organization {
   agentActionLogs AgentActionLog[]
   sandboxRuns     SandboxRun[]
   auditLogs       AuditLog[]
+  members         OrganizationMember[]
+  rules           Rule[]
+  memories          TeamMemory[]
+  findingFeedbacks  FindingFeedback[]
 
   @@map("organizations")
 }
 
 model User {
   id             String   @id
-  organizationId String?  @map("organization_id")
   email          String
   name           String?
   avatarUrl      String?  @map("avatar_url")
-  role           String   @default("member")
   provider       String?
   providerUserId String?  @map("provider_user_id")
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
+  memberships OrganizationMember[]
+
   @@map("users")
+}
+
+model OrganizationMember {
+  id             String   @id
+  organizationId String   @map("organization_id")
+  userId         String   @map("user_id")
+  role           String   @default("viewer")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  user         User         @relation(fields: [userId], references: [id])
+
+  @@unique([organizationId, userId])
+  @@index([userId])
+  @@map("organization_members")
+}
+
+model Rule {
+  id             String   @id
+  organizationId String   @map("organization_id")
+  name           String
+  description    String
+  ruleType       String   @default("custom_natural_language") @map("rule_type")
+  severity       String   @default("medium")
+  enabled        Boolean  @default(true)
+  scope          Json     @default("{}")
+  currentVersion Int      @default(1) @map("current_version")
+  createdBy      String?  @map("created_by")
+  updatedBy      String?  @map("updated_by")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization  @relation(fields: [organizationId], references: [id])
+  versions     RuleVersion[]
+
+  @@index([organizationId])
+  @@map("rules")
+}
+
+model RuleVersion {
+  id        String   @id
+  ruleId    String   @map("rule_id")
+  version   Int
+  content   String
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  rule Rule @relation(fields: [ruleId], references: [id])
+
+  @@unique([ruleId, version])
+  @@index([ruleId])
+  @@map("rule_versions")
 }
 
 model GithubInstallation {
@@ -499,4 +555,61 @@ model AuditLog {
   organization Organization? @relation(fields: [organizationId], references: [id])
 
   @@map("audit_logs")
+}
+
+model TeamMemory {
+  id             String   @id
+  organizationId String   @map("organization_id")
+  repoId         String?  @map("repo_id")
+  scope          String   @default("organization")
+  memoryType     String   @map("memory_type")
+  content        String
+  source         String   @default("manual")
+  confidence     Float    @default(1.0)
+  status         String   @default("active")
+  currentVersion Int      @default(1) @map("current_version")
+  createdBy      String?  @map("created_by")
+  updatedBy      String?  @map("updated_by")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization       @relation(fields: [organizationId], references: [id])
+  versions     TeamMemoryVersion[]
+
+  @@index([organizationId])
+  @@index([organizationId, status])
+  @@index([organizationId, memoryType])
+  @@map("team_memories")
+}
+
+model TeamMemoryVersion {
+  id         String   @id
+  memoryId   String   @map("memory_id")
+  version    Int
+  content    String
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  memory TeamMemory @relation(fields: [memoryId], references: [id])
+
+  @@unique([memoryId, version])
+  @@index([memoryId])
+  @@map("team_memory_versions")
+}
+
+model FindingFeedback {
+  id             String   @id
+  organizationId String   @map("organization_id")
+  reportId       String   @map("report_id")
+  findingIndex   Int      @map("finding_index")
+  findingTitle   String   @map("finding_title")
+  feedback       String
+  githubLogin    String   @map("github_login")
+  comment        String?
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+
+  @@index([organizationId])
+  @@index([reportId])
+  @@map("finding_feedbacks")
 }

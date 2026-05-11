@@ -337,6 +337,20 @@ export interface EvidencePackDto {
   change_graph?: ChangeGraphLiteDto;
   security?: SecuritySignalsDto;
   template_rules?: TemplateRulesEvidenceDto;
+  custom_rules?: {
+    id: string;
+    name: string;
+    description: string;
+    severity: string;
+    content: string;
+  }[];
+  team_memories?: {
+    id: string;
+    memory_type: string;
+    scope: string;
+    content: string;
+    confidence: number;
+  }[];
 }
 
 export interface PromptInjectionSignalDto {
@@ -463,6 +477,35 @@ export interface PilotSummaryDto {
   feedback: PilotFeedbackSummaryDto;
 }
 
+export interface RiskSummaryDto {
+  window_hours: number;
+  total_prs: number;
+  risk_distribution: Record<RiskLevel, number>;
+  recommendation_distribution: Record<MergeRecommendation, number>;
+  blocker_pr_count: number;
+  high_risk_pr_count: number;
+}
+
+export interface FindingBreakdownDto {
+  window_hours: number;
+  total_findings: number;
+  by_severity: Record<RiskLevel, number>;
+  top_files: { file_path: string; count: number }[];
+  finding_feedback_rate: number;
+  false_positive_rate: number;
+}
+
+export interface ValueReportDto {
+  window_hours: number;
+  total_reports: number;
+  report_feedback_rate: number;
+  report_feedback_summary: ReportFeedbackSummaryDto;
+  finding_feedback_total: number;
+  high_risk_pr_trend: { date: string; count: number }[];
+  rules_configured: number;
+  memories_active: number;
+}
+
 export const EXTERNAL_AGENT_PROVIDERS = ["opencode_cli"] as const;
 
 export type ExternalAgentProvider = (typeof EXTERNAL_AGENT_PROVIDERS)[number];
@@ -551,6 +594,34 @@ export interface AgentTaskQueuePayload {
   pull_request_id: string;
   report_id: string;
   head_sha: string | null;
+}
+
+export const FINDING_FEEDBACK_LABELS = [
+  "useful",
+  "not_useful",
+  "false_positive",
+  "missed_issue",
+  "accepted_recommendation",
+  "dismissed_recommendation",
+  "needs_more_context"
+] as const;
+
+export type FindingFeedbackLabel = (typeof FINDING_FEEDBACK_LABELS)[number];
+
+export interface FindingFeedbackDto {
+  id: string;
+  report_id: string;
+  finding_index: number;
+  finding_title: string;
+  feedback: FindingFeedbackLabel;
+  github_login: string;
+  comment: string | null;
+  created_at: string;
+}
+
+export interface FindingFeedbackSummaryDto {
+  total: number;
+  by_feedback: Record<string, number>;
 }
 
 export interface AnalysisFindingDto {
@@ -643,6 +714,12 @@ export interface AnalysisJobDetailDto {
   error_code: string | null;
   error_message: string | null;
   context_version: string | null;
+}
+
+export interface PaginatedResponse<T> {
+  items: T[];
+  next_cursor: string | null;
+  has_more: boolean;
 }
 
 function normalizeEnabledTemplateRules(

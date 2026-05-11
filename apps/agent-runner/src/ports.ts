@@ -16,6 +16,27 @@ export interface AgentRunnerTaskRecord {
   repositoryFullName: string;
   source: Record<string, unknown>;
   instructions: string;
+  reportContext?: AgentReportContext | null;
+}
+
+export interface AgentReportContext {
+  summary: string;
+  riskLevel: string;
+  recommendation: string;
+  findings: Array<{
+    severity: string;
+    title: string;
+    description: string;
+    file_path: string | null;
+    evidence: string | null;
+    recommendation: string | null;
+  }>;
+  missingTests: Array<{
+    area: string;
+    reason: string;
+    suggested_test: string;
+  }>;
+  changedFiles: Array<{ path: string; status: string; category: string }>;
 }
 
 export interface AgentPatchRecord {

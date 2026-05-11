@@ -7,6 +7,7 @@ import {
   NotFoundException,
   Param,
   Post,
+  Query,
   Req
 } from "@nestjs/common";
 import {
@@ -80,10 +81,22 @@ export class AgentTasksController {
   @Get("/api/v1/reports/:reportId/agent-tasks")
   async listByReport(
     @Param("reportId") reportId: string,
+    @Query() query: { cursor?: string; limit?: string },
     @Req() request: Request
   ): Promise<unknown> {
-    const tasks = await this.store.listAgentTasksByReport(reportId);
-    return apiOk(tasks.map(toAgentTaskDto), request);
+    const limit = Math.min(Math.max(parseInt(query.limit ?? "50", 10) || 50, 1), 200);
+    const result = await this.store.listAgentTasksByReport(
+      reportId,
+      { cursor: query.cursor, limit }
+    );
+    return apiOk(
+      {
+        items: result.items.map(toAgentTaskDto),
+        next_cursor: result.next_cursor,
+        has_more: result.has_more
+      },
+      request
+    );
   }
 
   @Post("/api/v1/agent-tasks/:taskId/cancel")

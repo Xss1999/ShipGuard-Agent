@@ -3,6 +3,7 @@ import { ApiExceptionFilter } from "./common/api-exception.filter";
 import { AgentTasksController } from "./agent-tasks.controller";
 import { AnalysisJobsController } from "./analysis-jobs.controller";
 import { ReportAccessController } from "./authz/report-access.controller";
+import { UsersController } from "./users.controller";
 import { ReportFeedbackController } from "./report-feedback.controller";
 import { HealthController } from "./health.controller";
 import { OrganizationsController } from "./organizations.controller";
@@ -18,6 +19,13 @@ import {
   InternalApiGuard,
   SHIPGUARD_INTERNAL_API_TOKEN
 } from "./common/internal-api.guard";
+import {
+  RATE_LIMITER,
+  RATE_LIMIT_CONFIGS,
+  RateLimitGuard,
+  createRateLimitLimiter,
+  createRateLimitConfigs
+} from "./common/rate-limit.guard";
 import { PrismaShipGuardStore } from "./persistence/prisma/prisma-shipguard-store";
 import { PrismaService } from "./persistence/prisma/prisma.service";
 import { SHIPGUARD_STORE } from "./persistence/shipguard-store.port";
@@ -26,7 +34,16 @@ import { AGENT_TASK_QUEUE } from "./queues/agent-task-queue.port";
 import { BullMqAnalysisQueue } from "./queues/bullmq-analysis-queue";
 import { BullMqAgentTaskQueue } from "./queues/bullmq-agent-task-queue";
 import { GitHubWebhookController } from "./webhooks/github-webhook.controller";
-import { APP_FILTER, APP_GUARD } from "@nestjs/core";
+import {
+  APP_FILTER,
+  APP_GUARD
+} from "@nestjs/core";
+import { RbacGuard } from "./authz/rbac.guard";
+import { MembersController } from "./members.controller";
+import { RulesController } from "./rules.controller";
+import { FindingFeedbackController } from "./finding-feedback.controller";
+import { TeamMemoryController } from "./team-memory.controller";
+import { AnalyticsController } from "./analytics.controller";
 
 @Module({
   controllers: [
@@ -39,7 +56,13 @@ import { APP_FILTER, APP_GUARD } from "@nestjs/core";
     AnalysisJobsController,
     AgentTasksController,
     ReportAccessController,
-    ReportFeedbackController
+    ReportFeedbackController,
+    UsersController,
+    MembersController,
+    RulesController,
+    FindingFeedbackController,
+    TeamMemoryController,
+    AnalyticsController
   ],
   providers: [
     PrismaService,
@@ -74,8 +97,24 @@ import { APP_FILTER, APP_GUARD } from "@nestjs/core";
       )
     },
     {
+      provide: RATE_LIMITER,
+      useFactory: createRateLimitLimiter
+    },
+    {
+      provide: RATE_LIMIT_CONFIGS,
+      useFactory: createRateLimitConfigs
+    },
+    {
+      provide: APP_GUARD,
+      useClass: RateLimitGuard
+    },
+    {
       provide: APP_GUARD,
       useClass: InternalApiGuard
+    },
+    {
+      provide: APP_GUARD,
+      useClass: RbacGuard
     },
     {
       provide: APP_FILTER,

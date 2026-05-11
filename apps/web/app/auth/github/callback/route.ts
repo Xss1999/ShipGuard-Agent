@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { exchangeGitHubCode, fetchGitHubUser } from "../../github-client";
+import { upsertUser } from "../../user-api";
 import {
   buildPublicWebUrl,
   OAUTH_RETURN_TO_COOKIE,
@@ -39,6 +40,13 @@ export async function GET(request: NextRequest): Promise<NextResponse> {
       codeVerifier
     });
     const user = await fetchGitHubUser(accessToken);
+    await upsertUser({
+      provider: "github",
+      providerUserId: String(user.id),
+      email: user.email ?? `${user.login}@users.noreply.github.com`,
+      name: user.name ?? user.login,
+      avatarUrl: user.avatar_url
+    });
     const response = clearOauthCookies(
       NextResponse.redirect(publicRedirectUrl(returnTo, request))
     );

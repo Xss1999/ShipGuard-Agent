@@ -227,6 +227,22 @@ h2 {
   padding-left: 12px;
 }
 
+.patchDiff {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #1e1e2e;
+  color: #cdd6f4;
+  font-family: "Cascadia Code", "Fira Code", "JetBrains Mono", monospace;
+  font-size: 12px;
+  line-height: 1.5;
+  margin: 8px 0 0;
+  max-height: 400px;
+  overflow: auto;
+  padding: 12px;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
 .itemHeader,
 .compactList li,
 .fileList li {

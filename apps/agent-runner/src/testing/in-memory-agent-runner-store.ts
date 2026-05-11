@@ -16,6 +16,7 @@ export class InMemoryAgentRunnerStore implements AgentRunnerStore {
     id: string;
     repositoryFullName: string;
     headSha: string;
+    reportContext?: import("../ports").AgentReportContext;
   }): InMemoryAgentRunnerStore {
     const store = new InMemoryAgentRunnerStore();
     store.agentTasks.push({
@@ -30,7 +31,33 @@ export class InMemoryAgentRunnerStore implements AgentRunnerStore {
       headSha: input.headSha,
       repositoryFullName: input.repositoryFullName,
       source: { type: "missing_test", index: 0 },
-      instructions: "Generate a focused test patch."
+      instructions: "Generate a focused test patch.",
+      reportContext: input.reportContext ?? {
+        summary: "Test PR with billing changes",
+        riskLevel: "high",
+        recommendation: "needs_fix",
+        findings: [
+          {
+            severity: "high",
+            title: "Missing rollback for migration",
+            description: "Migration adds column without rollback",
+            file_path: "migrations/001_add_column.sql",
+            evidence: "No down() function found",
+            recommendation: "Add rollback migration"
+          }
+        ],
+        missingTests: [
+          {
+            area: "billing calculation",
+            reason: "No test covers the new billing cycle logic",
+            suggested_test: "Test billing cycle monthly calculation"
+          }
+        ],
+        changedFiles: [
+          { path: "src/billing/service.ts", status: "modified", category: "source" },
+          { path: "migrations/001_add_column.sql", status: "added", category: "migration" }
+        ]
+      }
     });
     return store;
   }

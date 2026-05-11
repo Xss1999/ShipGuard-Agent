@@ -7,6 +7,7 @@ import {
   NotFoundException,
   Param,
   Patch,
+  Query,
   Req
 } from "@nestjs/common";
 import {
@@ -27,23 +28,30 @@ export class RepositoriesController {
   @Get("/api/v1/orgs/:orgId/repositories")
   async list(
     @Param("orgId") organizationId: string,
+    @Query() query: { cursor?: string; limit?: string },
     @Req() request: Request
   ): Promise<unknown> {
-    const repositories = await this.store.listRepositoriesByOrganization(
-      organizationId
+    const limit = Math.min(Math.max(parseInt(query.limit ?? "50", 10) || 50, 1), 200);
+    const result = await this.store.listRepositoriesByOrganization(
+      organizationId,
+      { cursor: query.cursor, limit }
     );
 
     return apiOk(
-      repositories.map((repository) => ({
-        id: repository.id,
-        provider: repository.provider,
-        owner: repository.owner,
-        name: repository.name,
-        full_name: repository.fullName,
-        default_branch: repository.defaultBranch,
-        is_active: repository.isActive,
-        last_indexed_at: null
-      })),
+      {
+        items: result.items.map((repository) => ({
+          id: repository.id,
+          provider: repository.provider,
+          owner: repository.owner,
+          name: repository.name,
+          full_name: repository.fullName,
+          default_branch: repository.defaultBranch,
+          is_active: repository.isActive,
+          last_indexed_at: null
+        })),
+        next_cursor: result.next_cursor,
+        has_more: result.has_more
+      },
       request
     );
   }

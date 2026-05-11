@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import {
   AgentTaskProcessor,
+  buildPrompt,
   buildSanitizedChildEnv
 } from "./agent-task-processor";
 import { InMemoryAgentRunnerStore } from "./testing/in-memory-agent-runner-store";
@@ -239,3 +240,101 @@ function restoreEnv(values: Record<string, string | undefined>): void {
     }
   }
 }
+
+describe("buildPrompt with report context", () => {
+  it("includes finding details when source type is finding", () => {
+    const task = {
+      id: "task_finding",
+      organizationId: "org_1",
+      repositoryId: "repo_1",
+      pullRequestId: "pr_1",
+      reportId: "report_1",
+      provider: "opencode_cli",
+      status: "queued",
+      taskType: "implement_fix",
+      headSha: "abc123",
+      repositoryFullName: "acme/billing",
+      source: { type: "finding", index: 1 },
+      instructions: "Fix the migration rollback issue.",
+      reportContext: {
+        summary: "High-risk PR with migration changes",
+        riskLevel: "high",
+        recommendation: "needs_fix",
+        findings: [
+          { severity: "high", title: "Missing rollback", description: "No rollback", file_path: "migrations/001.sql", evidence: "No down()", recommendation: "Add rollback" },
+          { severity: "medium", title: "Missing test", description: "No test for billing", file_path: "src/billing.ts", evidence: "No test file", recommendation: "Add test" }
+        ],
+        missingTests: [{ area: "billing", reason: "No test", suggested_test: "Test billing" }],
+        changedFiles: [{ path: "src/billing.ts", status: "modified", category: "source" }]
+      }
+    };
+    const prompt = buildPrompt(task as any);
+    assert.match(prompt, /TARGET FINDING/);
+    assert.match(prompt, /Missing test/);
+    assert.match(prompt, /src\/billing\.ts/);
+    assert.match(prompt, /implement_fix/);
+  });
+
+  it("includes missing test details when source type is missing_test", () => {
+    const task = {
+      id: "task_mt",
+      organizationId: "org_1",
+      repositoryId: "repo_1",
+      pullRequestId: "pr_1",
+      reportId: "report_1",
+      provider: "opencode_cli",
+      status: "queued",
+      taskType: "add_test",
+      headSha: "abc123",
+      repositoryFullName: "acme/billing",
+      source: { type: "missing_test", index: 0 },
+      instructions: "Generate test.",
+      reportContext: {
+        summary: "Medium-risk PR",
+        riskLevel: "medium",
+        recommendation: "merge_with_caution",
+        findings: [],
+        missingTests: [{ area: "invoice generation", reason: "No test covers monthly invoice", suggested_test: "Test monthly invoice generation" }],
+        changedFiles: [{ path: "src/invoice.ts", status: "modified", category: "source" }]
+      }
+    };
+    const prompt = buildPrompt(task as any);
+    assert.match(prompt, /TARGET MISSING TEST/);
+    assert.match(prompt, /invoice generation/);
+    assert.match(prompt, /Test monthly invoice/);
+  });
+
+  it("includes changed files and report summary even without target source", () => {
+    const task = {
+      id: "task_general",
+      organizationId: "org_1",
+      repositoryId: "repo_1",
+      pullRequestId: "pr_1",
+      reportId: "report_1",
+      provider: "opencode_cli",
+      status: "queued",
+      taskType: "add_test",
+      headSha: "abc123",
+      repositoryFullName: "acme/billing",
+      source: {},
+      instructions: "Generate a test.",
+      reportContext: {
+        summary: "Low-risk PR",
+        riskLevel: "low",
+        recommendation: "safe_to_merge",
+        findings: [{ severity: "low", title: "Minor issue", description: "Style", file_path: null, evidence: null, recommendation: null }],
+        missingTests: [],
+        changedFiles: [
+          { path: "src/a.ts", status: "modified", category: "source" },
+          { path: "src/b.ts", status: "added", category: "source" }
+        ]
+      }
+    };
+    const prompt = buildPrompt(task as any);
+    assert.match(prompt, /REPORT CONTEXT/);
+    assert.match(prompt, /Low-risk PR/);
+    assert.match(prompt, /src\/a\.ts/);
+    assert.match(prompt, /src\/b\.ts/);
+    assert.match(prompt, /Minor issue/);
+  });
+});

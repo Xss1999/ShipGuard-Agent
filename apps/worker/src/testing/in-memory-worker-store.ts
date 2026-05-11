@@ -9,7 +9,9 @@ import {
   WorkerInstallationRecord,
   WorkerPullRequestRecord,
   WorkerRepositoryRecord,
-  WorkerStore
+  WorkerStore,
+  CustomRuleForAnalysis,
+  TeamMemoryForAnalysis
 } from "../persistence/worker-store.port";
 
 interface QueuedJobOptions {
@@ -220,6 +222,16 @@ export class InMemoryWorkerStore implements WorkerStore {
       return;
     }
     this.githubCheckRuns[index] = record;
+  }
+
+  readonly customRules: CustomRuleForAnalysis[] = [];
+
+  async listEnabledRulesByOrganization(organizationId: string): Promise<CustomRuleForAnalysis[]> {
+    return this.customRules.filter((r) => (r.scope as any)?.organizationId === organizationId || r.id.includes(organizationId));
+  }
+
+  async listActiveTeamMemories(): Promise<TeamMemoryForAnalysis[]> {
+    return [];
   }
 
   private mustGetJob(analysisJobId: string): WorkerAnalysisJobRecord {

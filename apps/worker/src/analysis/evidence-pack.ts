@@ -17,6 +17,7 @@ import {
 import {
   AnalysisJobExecutionBundle,
   AnalysisReportRecord,
+  CustomRuleForAnalysis,
   PullRequestContextRecord,
   WorkerAnalysisJobRecord
 } from "../persistence/worker-store.port";
@@ -58,7 +59,9 @@ export function buildEvidencePackV1(
   context: PullRequestContextRecord,
   changeGraph?: ChangeGraphLiteDto,
   security?: SecuritySignalsDto,
-  templateRules?: TemplateRulesEvidenceDto
+  templateRules?: TemplateRulesEvidenceDto,
+  customRules?: CustomRuleForAnalysis[],
+  teamMemories?: import("../persistence/worker-store.port").TeamMemoryForAnalysis[]
 ): EvidencePackDto {
   return {
     version: EVIDENCE_PACK_VERSION,
@@ -98,7 +101,21 @@ export function buildEvidencePackV1(
     fetch_errors: context.fetchErrors,
     security,
     change_graph: changeGraph,
-    template_rules: templateRules
+    template_rules: templateRules,
+    custom_rules: customRules?.map((r) => ({
+      id: r.id,
+      name: r.name,
+      description: r.description,
+      severity: r.severity,
+      content: r.content
+    })),
+    team_memories: teamMemories?.map((m) => ({
+      id: m.id,
+      memory_type: m.memory_type,
+      scope: m.scope,
+      content: m.content,
+      confidence: m.confidence
+    }))
   };
 }
 

@@ -1,0 +1,26 @@
+ARG SHIPGUARD_NODE_IMAGE=node:24-alpine
+FROM ${SHIPGUARD_NODE_IMAGE}
+
+WORKDIR /app
+
+RUN apk add --no-cache openssl libc6-compat git bash patch
+
+RUN corepack enable && corepack prepare pnpm@10.33.2 --activate
+
+ARG SHIPGUARD_NPM_REGISTRY=https://registry.npmmirror.com
+RUN pnpm config set registry "${SHIPGUARD_NPM_REGISTRY}" && \
+    pnpm config set fetch-retries 5 && \
+    pnpm config set fetch-timeout 600000 && \
+    pnpm config set fetch-retry-maxtimeout 120000 && \
+    pnpm config set manage-package-manager-versions false
+
+COPY . .
+
+RUN pnpm install --frozen-lockfile --reporter=append-only --prod=false
+
+ENV DATABASE_URL=postgresql://dummy@localhost/dummy
+ENV NEXT_TELEMETRY_DISABLED=1
+
+EXPOSE 3000 3001
+
+CMD ["pnpm", "--filter", "@shipguard/api", "start"]

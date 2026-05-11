@@ -8,6 +8,8 @@ export interface GitHubUserResponse {
   id: number;
   login: string;
   avatar_url: string | null;
+  email: string | null;
+  name: string | null;
 }
 
 export async function exchangeGitHubCode(input: {
@@ -56,5 +58,11 @@ export async function fetchGitHubUser(
   if (typeof body.id !== "number" || typeof body.login !== "string") {
     throw new Error("GitHub user response was invalid");
   }
-  return body;
+  return {
+    id: body.id,
+    login: body.login,
+    avatar_url: body.avatar_url ?? null,
+    email: body.email ?? null,
+    name: body.name ?? null
+  };
 }

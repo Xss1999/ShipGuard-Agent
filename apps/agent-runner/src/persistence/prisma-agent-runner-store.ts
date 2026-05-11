@@ -3,6 +3,7 @@ import { PrismaClient } from "@prisma/client";
 import {
   AgentActionLogRecord,
   AgentPatchRecord,
+  AgentReportContext,
   AgentRunnerStore,
   AgentRunnerTaskRecord,
   SandboxRunRecord
@@ -32,7 +33,19 @@ export class PrismaAgentRunnerStore implements AgentRunnerStore {
   async getTask(taskId: string): Promise<AgentRunnerTaskRecord | null> {
     const task = await (this.prisma as any).agentTask.findUnique({
       where: { id: taskId },
-      include: { repository: { include: { githubInstallation: true } } }
+      include: {
+        repository: { include: { githubInstallation: true } },
+        analysisReport: {
+          select: {
+            summary: true,
+            riskLevel: true,
+            recommendation: true,
+            findings: true,
+            missingTests: true,
+            evidencePack: true
+          }
+        }
+      }
     });
     if (!task?.repository) {
       return null;
@@ -53,7 +66,8 @@ export class PrismaAgentRunnerStore implements AgentRunnerStore {
         : null,
       repositoryFullName: task.repository.fullName,
       source: task.source ?? {},
-      instructions: task.instructions
+      instructions: task.instructions,
+      reportContext: extractReportContext(task.analysisReport)
     };
   }
 
@@ -178,4 +192,42 @@ export class PrismaAgentRunnerStore implements AgentRunnerStore {
       data
     });
   }
+}
+
+function extractReportContext(report: any): AgentReportContext | null {
+  if (!report) {
+    return null;
+  }
+  const evidencePack = report.evidencePack as Record<string, unknown> | null;
+  const files = evidencePack?.files as Record<string, unknown> | undefined;
+  const changedFiles = Array.isArray(files?.changed_files)
+    ? (files.changed_files as Array<Record<string, unknown>>).map((f) => ({
+        path: String(f.path ?? f.filename ?? "unknown"),
+        status: String(f.status ?? "modified"),
+        category: String(f.category ?? "unknown")
+      }))
+    : [];
+  return {
+    summary: String(report.summary ?? ""),
+    riskLevel: String(report.riskLevel ?? "medium"),
+    recommendation: String(report.recommendation ?? "merge_with_caution"),
+    findings: Array.isArray(report.findings)
+      ? report.findings.map((f: Record<string, unknown>) => ({
+          severity: String(f.severity ?? "medium"),
+          title: String(f.title ?? ""),
+          description: String(f.description ?? ""),
+          file_path: f.file_path ? String(f.file_path) : null,
+          evidence: f.evidence ? String(f.evidence) : null,
+          recommendation: f.recommendation ? String(f.recommendation) : null
+        }))
+      : [],
+    missingTests: Array.isArray(report.missingTests ?? report.missing_tests)
+      ? (report.missingTests ?? report.missing_tests).map((t: Record<string, unknown>) => ({
+          area: String(t.area ?? ""),
+          reason: String(t.reason ?? ""),
+          suggested_test: String(t.suggested_test ?? t.suggestedTest ?? "")
+        }))
+      : [],
+    changedFiles
+  };
 }

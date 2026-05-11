@@ -145,12 +145,22 @@ export class AnalysisJobProcessor {
         changeGraph
       });
 
+      const customRules = await this.store.listEnabledRulesByOrganization(
+        bundle.analysisJob.organizationId
+      );
+
+      const teamMemories = await this.store.listActiveTeamMemories(
+        bundle.analysisJob.organizationId
+      );
+
       let analysisReport = await this.analysisEngine.analyze(
         bundle,
         contextRecord,
         changeGraph,
         securitySignals,
-        templateRules
+        templateRules,
+        customRules,
+        teamMemories
       );
 
       analysisReport = {

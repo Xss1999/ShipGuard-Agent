@@ -585,6 +585,20 @@ function AgentTaskSection({
                       ? "n/a"
                       : task.patch.confidence.toFixed(2)}
                   </p>
+                  {task.patch.known_limitations.length > 0 ? (
+                    <div>
+                      <strong>Known limitations</strong>
+                      <ul className="compactList">
+                        {task.patch.known_limitations.map((lim, i) => (
+                          <li key={`lim-${i}`}>{lim}</li>
+                        ))}
+                      </ul>
+                    </div>
+                  ) : null}
+                  <details>
+                    <summary>View patch diff</summary>
+                    <pre className="patchDiff">{task.patch.patch}</pre>
+                  </details>
                 </div>
               ) : null}
 

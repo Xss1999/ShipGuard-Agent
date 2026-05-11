@@ -1,10 +1,14 @@
 import { Injectable } from "@nestjs/common";
-import { RepositorySettingsDto } from "@shipguard/shared";
+import { RepositorySettingsDto, RISK_LEVELS, MERGE_RECOMMENDATIONS } from "@shipguard/shared";
 import type {
+  FindingBreakdownDto,
+  FindingFeedbackSummaryDto,
   PilotFeedbackSummaryDto,
   PilotPrItemDto,
   PilotSummaryDto,
-  ReportFeedbackLabel
+  ReportFeedbackLabel,
+  RiskSummaryDto,
+  ValueReportDto
 } from "@shipguard/shared";
 import { randomUUID } from "node:crypto";
 import { joinStableId, stableId } from "../../ids";
@@ -14,9 +18,15 @@ import {
   AnalysisReportRecord,
   AuditLogRecord,
   CreateAgentTaskPersistenceInput,
+  CreateMemberInput,
+  CreateRuleInput,
+  CreateTeamMemoryInput,
+  FindingFeedbackRecord,
   GithubCheckRunRecord,
   InstallationSyncInput,
   ManualAnalysisJobInput,
+  OrganizationMemberRecord,
+  OrganizationRecord,
   ReportAccessContext,
   ReportFeedbackDto,
   ReportFeedbackRating,
@@ -24,8 +34,17 @@ import {
   PullRequestSyncResult,
   PullRequestSyncInput,
   RepositoryRecord,
+  RuleRecord,
+  RuleVersionRecord,
   SandboxRunRecord,
   ShipGuardStore,
+  TeamMemoryRecord,
+  TeamMemoryVersionRecord,
+  UpdateMemberRoleInput,
+  UpdateRuleInput,
+  UpdateTeamMemoryInput,
+  UserRecord,
+  UserUpsertInput,
   WebhookEventRecord
 } from "../shipguard-store.port";
 import { PrismaService } from "./prisma.service";
@@ -153,6 +172,7 @@ export class PrismaShipGuardStore implements ShipGuardStore {
       data: {
         id: stableId("audit", `${record.action}_${Date.now()}`),
         organizationId: record.organizationId ?? null,
+        actorUserId: record.actorUserId ?? null,
         actorType: record.actorType,
         action: record.action,
         resourceType: record.resourceType,
@@ -170,15 +190,24 @@ export class PrismaShipGuardStore implements ShipGuardStore {
   }
 
   async listRepositoriesByOrganization(
-    organizationId: string
-  ): Promise<RepositoryRecord[]> {
-    const repositories = await (this.prisma as any).repository.findMany({
-      where: { organizationId, isActive: true },
-      orderBy: { fullName: "asc" }
+    organizationId: string,
+    pagination?: { cursor?: string; limit?: number }
+  ): Promise<{ items: RepositoryRecord[]; next_cursor: string | null; has_more: boolean }> {
+    const limit = pagination?.limit ?? 50;
+    const where: Record<string, unknown> = { organizationId, isActive: true };
+    if (pagination?.cursor) {
+      where.name = { gt: pagination.cursor };
+    }
+    const rows = await (this.prisma as any).repository.findMany({
+      where,
+      orderBy: { name: "asc" },
+      take: limit + 1
     });
-    return repositories.map((repository: any) =>
-      this.toRepositoryRecord(repository)
-    );
+    const hasMore = rows.length > limit;
+    const sliced = hasMore ? rows.slice(0, limit) : rows;
+    const items = sliced.map((r: any) => this.toRepositoryRecord(r));
+    const nextCursor = hasMore && items.length > 0 ? items[items.length - 1].name : null;
+    return { items, next_cursor: nextCursor, has_more: hasMore };
   }
 
   async getRepository(repositoryId: string): Promise<RepositoryRecord | null> {
@@ -205,12 +234,26 @@ export class PrismaShipGuardStore implements ShipGuardStore {
     return this.toRepositoryRecord(repository);
   }
 
-  async listPullRequestsByRepository(repositoryId: string): Promise<any[]> {
-    const pullRequests = await (this.prisma as any).pullRequest.findMany({
-      where: { repositoryId },
-      orderBy: { number: "desc" }
+  async listPullRequestsByRepository(
+    repositoryId: string,
+    pagination?: { cursor?: string; limit?: number }
+  ): Promise<{ items: any[]; next_cursor: string | null; has_more: boolean }> {
+    const limit = pagination?.limit ?? 50;
+    const where: Record<string, unknown> = { repositoryId };
+    if (pagination?.cursor) {
+      where.updatedAt = { lt: new Date(pagination.cursor) };
+    }
+    const rows = await (this.prisma as any).pullRequest.findMany({
+      where,
+      orderBy: { updatedAt: "desc" },
+      take: limit + 1
     });
-    return this.attachLatestReportRisk(pullRequests);
+    const enriched = await this.attachLatestReportRisk(rows);
+    const hasMore = enriched.length > limit;
+    const items = hasMore ? enriched.slice(0, limit) : enriched;
+    const lastItem = items[items.length - 1];
+    const nextCursor = hasMore && lastItem?.updatedAt ? lastItem.updatedAt.toISOString() : null;
+    return { items, next_cursor: nextCursor, has_more: hasMore };
   }
 
   async getPullRequest(pullRequestId: string): Promise<any | null> {
@@ -752,13 +795,27 @@ export class PrismaShipGuardStore implements ShipGuardStore {
     return task ? this.toAgentTaskRecord(task) : null;
   }
 
-  async listAgentTasksByReport(reportId: string): Promise<AgentTaskRecord[]> {
-    const tasks = await (this.prisma as any).agentTask.findMany({
-      where: { analysisReportId: reportId },
+  async listAgentTasksByReport(
+    reportId: string,
+    pagination?: { cursor?: string; limit?: number }
+  ): Promise<{ items: AgentTaskRecord[]; next_cursor: string | null; has_more: boolean }> {
+    const limit = pagination?.limit ?? 50;
+    const where: Record<string, unknown> = { analysisReportId: reportId };
+    if (pagination?.cursor) {
+      where.createdAt = { lt: new Date(pagination.cursor) };
+    }
+    const rows = await (this.prisma as any).agentTask.findMany({
+      where,
       include: { patch: true, sandboxRun: true },
-      orderBy: { createdAt: "desc" }
+      orderBy: { createdAt: "desc" },
+      take: limit + 1
     });
-    return tasks.map((task: any) => this.toAgentTaskRecord(task));
+    const hasMore = rows.length > limit;
+    const sliced = hasMore ? rows.slice(0, limit) : rows;
+    const items = sliced.map((task: any) => this.toAgentTaskRecord(task));
+    const lastItem = items[items.length - 1];
+    const nextCursor = hasMore && lastItem?.createdAt ? lastItem.createdAt.toISOString() : null;
+    return { items, next_cursor: nextCursor, has_more: hasMore };
   }
 
   async cancelAgentTask(taskId: string): Promise<AgentTaskRecord | null> {
@@ -780,6 +837,212 @@ export class PrismaShipGuardStore implements ShipGuardStore {
       status: "rejected",
       rejectedAt: new Date()
     });
+  }
+
+  async upsertUser(input: UserUpsertInput): Promise<UserRecord> {
+    const id = stableId("user", `${input.provider}_${input.providerUserId}`);
+    const user = await (this.prisma as any).user.upsert({
+      where: { id },
+      create: {
+        id,
+        email: input.email,
+        name: input.name ?? null,
+        avatarUrl: input.avatarUrl ?? null,
+        provider: input.provider,
+        providerUserId: input.providerUserId
+      },
+      update: {
+        email: input.email,
+        name: input.name ?? null,
+        avatarUrl: input.avatarUrl ?? null
+      }
+    });
+    return this.toUserRecord(user);
+  }
+
+  async getUserByEmail(email: string): Promise<UserRecord | null> {
+    const user = await (this.prisma as any).user.findFirst({
+      where: { email }
+    });
+    return user ? this.toUserRecord(user) : null;
+  }
+
+  async listOrganizationMembers(organizationId: string): Promise<OrganizationMemberRecord[]> {
+    const members = await (this.prisma as any).organizationMember.findMany({
+      where: { organizationId },
+      include: { user: true },
+      orderBy: { createdAt: "asc" }
+    });
+    return members.map((m: any) => this.toOrganizationMemberRecord(m));
+  }
+
+  async addOrganizationMember(input: CreateMemberInput): Promise<OrganizationMemberRecord> {
+    const id = stableId("member", `${input.organizationId}_${input.userId}`);
+    const member = await (this.prisma as any).organizationMember.upsert({
+      where: {
+        organizationId_userId: {
+          organizationId: input.organizationId,
+          userId: input.userId
+        }
+      },
+      create: {
+        id,
+        organizationId: input.organizationId,
+        userId: input.userId,
+        role: input.role
+      },
+      update: {
+        role: input.role
+      },
+      include: { user: true }
+    });
+    return this.toOrganizationMemberRecord(member);
+  }
+
+  async updateOrganizationMemberRole(input: UpdateMemberRoleInput): Promise<OrganizationMemberRecord> {
+    const member = await (this.prisma as any).organizationMember.update({
+      where: { id: input.memberId },
+      data: { role: input.role },
+      include: { user: true }
+    });
+    return this.toOrganizationMemberRecord(member);
+  }
+
+  async removeOrganizationMember(memberId: string): Promise<void> {
+    await (this.prisma as any).organizationMember.delete({
+      where: { id: memberId }
+    });
+  }
+
+  async getOrganizationMember(organizationId: string, userId: string): Promise<OrganizationMemberRecord | null> {
+    const member = await (this.prisma as any).organizationMember.findUnique({
+      where: {
+        organizationId_userId: { organizationId, userId }
+      },
+      include: { user: true }
+    });
+    return member ? this.toOrganizationMemberRecord(member) : null;
+  }
+
+  async listOrganizationsForUser(userId: string): Promise<(OrganizationRecord & { role: string })[]> {
+    const memberships = await (this.prisma as any).organizationMember.findMany({
+      where: { userId },
+      include: { organization: true }
+    });
+    return memberships.map((m: any) => ({
+      id: m.organization.id,
+      name: m.organization.name,
+      slug: m.organization.slug,
+      plan: m.organization.plan,
+      role: m.role
+    }));
+  }
+
+  async createRule(input: CreateRuleInput): Promise<RuleRecord> {
+    const id = stableId("rule", `${input.organizationId}_${Date.now()}`);
+    const rule = await (this.prisma as any).rule.create({
+      data: {
+        id,
+        organizationId: input.organizationId,
+        name: input.name,
+        description: input.description,
+        ruleType: input.ruleType ?? "custom_natural_language",
+        severity: input.severity ?? "medium",
+        enabled: input.enabled ?? true,
+        scope: input.scope ?? {},
+        currentVersion: 1,
+        createdBy: input.createdBy ?? null,
+        updatedBy: input.createdBy ?? null
+      }
+    });
+    if (input.content) {
+      await (this.prisma as any).ruleVersion.create({
+        data: {
+          id: stableId("rv", `${id}_v1`),
+          ruleId: id,
+          version: 1,
+          content: input.content
+        }
+      });
+    }
+    return this.toRuleRecord(rule, input.content ?? null);
+  }
+
+  async getRule(ruleId: string): Promise<RuleRecord | null> {
+    const rule = await (this.prisma as any).rule.findUnique({
+      where: { id: ruleId },
+      include: { versions: { orderBy: { version: "desc" }, take: 1 } }
+    });
+    if (!rule) return null;
+    return this.toRuleRecord(rule, rule.versions?.[0]?.content ?? null);
+  }
+
+  async listRulesByOrganization(organizationId: string): Promise<RuleRecord[]> {
+    const rules = await (this.prisma as any).rule.findMany({
+      where: { organizationId },
+      include: { versions: { orderBy: { version: "desc" }, take: 1 } },
+      orderBy: { createdAt: "desc" }
+    });
+    return rules.map((r: any) => this.toRuleRecord(r, r.versions?.[0]?.content ?? null));
+  }
+
+  async updateRule(input: UpdateRuleInput): Promise<RuleRecord | null> {
+    const existing = await (this.prisma as any).rule.findUnique({
+      where: { id: input.ruleId }
+    });
+    if (!existing) return null;
+
+    const data: Record<string, unknown> = {
+      updatedBy: input.updatedBy ?? null
+    };
+    if (input.name !== undefined) data.name = input.name;
+    if (input.description !== undefined) data.description = input.description;
+    if (input.severity !== undefined) data.severity = input.severity;
+    if (input.enabled !== undefined) data.enabled = input.enabled;
+    if (input.scope !== undefined) data.scope = input.scope;
+
+    if (input.content !== undefined) {
+      data.currentVersion = existing.currentVersion + 1;
+    }
+
+    const rule = await (this.prisma as any).rule.update({
+      where: { id: input.ruleId },
+      data,
+      include: { versions: { orderBy: { version: "desc" }, take: 1 } }
+    });
+
+    if (input.content !== undefined) {
+      await (this.prisma as any).ruleVersion.create({
+        data: {
+          id: stableId("rv", `${input.ruleId}_v${rule.currentVersion}`),
+          ruleId: input.ruleId,
+          version: rule.currentVersion,
+          content: input.content
+        }
+      });
+    }
+
+    return this.toRuleRecord(rule, input.content ?? rule.versions?.[0]?.content ?? null);
+  }
+
+  async getLatestRuleVersion(ruleId: string): Promise<RuleVersionRecord | null> {
+    const version = await (this.prisma as any).ruleVersion.findFirst({
+      where: { ruleId },
+      orderBy: { version: "desc" }
+    });
+    return version ? this.toRuleVersionRecord(version) : null;
+  }
+
+  async appendRuleVersion(input: { ruleId: string; version: number; content: string }): Promise<RuleVersionRecord> {
+    const rv = await (this.prisma as any).ruleVersion.create({
+      data: {
+        id: stableId("rv", `${input.ruleId}_v${input.version}`),
+        ruleId: input.ruleId,
+        version: input.version,
+        content: input.content
+      }
+    });
+    return this.toRuleVersionRecord(rv);
   }
 
   private async upsertRepository(repository: RepositoryRecord): Promise<void> {
@@ -830,6 +1093,60 @@ export class PrismaShipGuardStore implements ShipGuardStore {
       primaryLanguage: repository.primaryLanguage,
       isActive: repository.isActive,
       settings: repository.settings
+    };
+  }
+
+  private toUserRecord(user: any): UserRecord {
+    return {
+      id: user.id,
+      email: user.email,
+      name: user.name,
+      avatarUrl: user.avatarUrl,
+      provider: user.provider,
+      providerUserId: user.providerUserId
+    };
+  }
+
+  private toOrganizationMemberRecord(member: any): OrganizationMemberRecord {
+    return {
+      id: member.id,
+      organizationId: member.organizationId,
+      userId: member.userId,
+      role: member.role,
+      userEmail: member.user?.email ?? null,
+      userName: member.user?.name ?? null,
+      userAvatarUrl: member.user?.avatarUrl ?? null,
+      createdAt: member.createdAt,
+      updatedAt: member.updatedAt
+    };
+  }
+
+  private toRuleRecord(rule: any, latestContent: string | null): RuleRecord {
+    return {
+      id: rule.id,
+      organizationId: rule.organizationId,
+      name: rule.name,
+      description: rule.description,
+      ruleType: rule.ruleType,
+      severity: rule.severity,
+      enabled: rule.enabled,
+      scope: rule.scope ?? {},
+      currentVersion: rule.currentVersion,
+      createdBy: rule.createdBy,
+      updatedBy: rule.updatedBy,
+      latestContent,
+      createdAt: rule.createdAt,
+      updatedAt: rule.updatedAt
+    };
+  }
+
+  private toRuleVersionRecord(rv: any): RuleVersionRecord {
+    return {
+      id: rv.id,
+      ruleId: rv.ruleId,
+      version: rv.version,
+      content: rv.content,
+      createdAt: rv.createdAt
     };
   }
 
@@ -1053,6 +1370,291 @@ export class PrismaShipGuardStore implements ShipGuardStore {
       sandboxRun: task.sandboxRun ? toSandboxRunRecord(task.sandboxRun) : null
     };
   }
+
+  async createTeamMemory(input: CreateTeamMemoryInput): Promise<TeamMemoryRecord> {
+    const id = stableId("tmem", `${input.organizationId}_${Date.now()}`);
+    const row = await (this.prisma as any).teamMemory.create({
+      data: {
+        id,
+        organizationId: input.organizationId,
+        repoId: input.repoId ?? null,
+        scope: input.scope ?? "organization",
+        memoryType: input.memoryType,
+        content: input.content,
+        source: input.source ?? "manual",
+        confidence: input.confidence ?? 1.0,
+        status: "active",
+        currentVersion: 1,
+        createdBy: input.createdBy ?? null,
+        updatedBy: null
+      }
+    });
+    await (this.prisma as any).teamMemoryVersion.create({
+      data: {
+        id: stableId("tmemv", `${id}_v1`),
+        memoryId: id,
+        version: 1,
+        content: input.content
+      }
+    });
+    return toTeamMemoryRecord(row, input.content);
+  }
+
+  async getTeamMemory(memoryId: string): Promise<TeamMemoryRecord | null> {
+    const row = await (this.prisma as any).teamMemory.findUnique({ where: { id: memoryId } });
+    if (!row) return null;
+    const latestVersion = await this.getLatestTeamMemoryVersion(memoryId);
+    return toTeamMemoryRecord(row, latestVersion?.content ?? null);
+  }
+
+  async listTeamMemoriesByOrganization(organizationId: string, filters?: { memoryType?: string; status?: string }): Promise<TeamMemoryRecord[]> {
+    const where: any = { organizationId };
+    if (filters?.memoryType) where.memoryType = filters.memoryType;
+    if (filters?.status) where.status = filters.status;
+    const rows = await (this.prisma as any).teamMemory.findMany({ where, orderBy: { createdAt: "desc" } });
+    return rows.map((row: any) => toTeamMemoryRecord(row, row.content));
+  }
+
+  async updateTeamMemory(input: UpdateTeamMemoryInput): Promise<TeamMemoryRecord | null> {
+    const existing = await (this.prisma as any).teamMemory.findUnique({ where: { id: input.memoryId } });
+    if (!existing) return null;
+
+    const data: any = { updatedBy: input.updatedBy ?? null };
+    if (input.status !== undefined) data.status = input.status;
+    if (input.confidence !== undefined) data.confidence = input.confidence;
+
+    if (input.content !== undefined && input.content !== existing.content) {
+      data.content = input.content;
+      data.currentVersion = existing.currentVersion + 1;
+      await (this.prisma as any).teamMemoryVersion.create({
+        data: {
+          id: stableId("tmemv", `${input.memoryId}_v${data.currentVersion}`),
+          memoryId: input.memoryId,
+          version: data.currentVersion,
+          content: input.content
+        }
+      });
+    }
+
+    const row = await (this.prisma as any).teamMemory.update({
+      where: { id: input.memoryId },
+      data
+    });
+    const latestVersion = await this.getLatestTeamMemoryVersion(input.memoryId);
+    return toTeamMemoryRecord(row, latestVersion?.content ?? null);
+  }
+
+  async getLatestTeamMemoryVersion(memoryId: string): Promise<TeamMemoryVersionRecord | null> {
+    const row = await (this.prisma as any).teamMemoryVersion.findFirst({
+      where: { memoryId },
+      orderBy: { version: "desc" }
+    });
+    return row ? toTeamMemoryVersionRecord(row) : null;
+  }
+
+  async appendTeamMemoryVersion(input: { memoryId: string; version: number; content: string }): Promise<TeamMemoryVersionRecord> {
+    const row = await (this.prisma as any).teamMemoryVersion.create({
+      data: {
+        id: stableId("tmemv", `${input.memoryId}_v${input.version}`),
+        memoryId: input.memoryId,
+        version: input.version,
+        content: input.content
+      }
+    });
+    return toTeamMemoryVersionRecord(row);
+  }
+
+  async createFindingFeedback(input: { reportId: string; findingIndex: number; findingTitle: string; feedback: string; githubLogin: string; comment?: string | null }): Promise<FindingFeedbackRecord> {
+    const report = await (this.prisma as any).analysisReport.findUnique({ where: { id: input.reportId } });
+    if (!report) throw new Error("Report not found");
+
+    const id = stableId("ffb", `${input.reportId}_${input.findingIndex}_${Date.now()}`);
+    const row = await (this.prisma as any).findingFeedback.create({
+      data: {
+        id,
+        organizationId: report.organizationId,
+        reportId: input.reportId,
+        findingIndex: input.findingIndex,
+        findingTitle: input.findingTitle,
+        feedback: input.feedback,
+        githubLogin: input.githubLogin,
+        comment: input.comment ?? null
+      }
+    });
+    return toFindingFeedbackRecord(row);
+  }
+
+  async listFindingFeedbackByReport(reportId: string): Promise<FindingFeedbackRecord[]> {
+    const rows = await (this.prisma as any).findingFeedback.findMany({
+      where: { reportId },
+      orderBy: { createdAt: "asc" }
+    });
+    return rows.map(toFindingFeedbackRecord);
+  }
+
+  async getFindingFeedbackSummary(reportId: string): Promise<FindingFeedbackSummaryDto> {
+    const feedbacks = await (this.prisma as any).findingFeedback.findMany({ where: { reportId } });
+    const byFeedback: Record<string, number> = {};
+    for (const fb of feedbacks) {
+      byFeedback[fb.feedback] = (byFeedback[fb.feedback] ?? 0) + 1;
+    }
+    return { total: feedbacks.length, by_feedback: byFeedback };
+  }
+
+  async getRiskSummary(organizationId: string, since: Date): Promise<RiskSummaryDto> {
+    const reports = await (this.prisma as any).analysisReport.findMany({
+      where: { organizationId, generatedAt: { gte: since } },
+      select: { riskLevel: true, recommendation: true }
+    });
+
+    const riskDistribution: Record<string, number> = {};
+    for (const level of RISK_LEVELS) riskDistribution[level] = 0;
+    const recommendationDistribution: Record<string, number> = {};
+    for (const rec of MERGE_RECOMMENDATIONS) recommendationDistribution[rec] = 0;
+
+    let blockerCount = 0;
+    let highRiskCount = 0;
+    for (const report of reports) {
+      const rl = report.riskLevel as string;
+      if (rl in riskDistribution) riskDistribution[rl] += 1;
+      const rec = report.recommendation as string;
+      if (rec in recommendationDistribution) recommendationDistribution[rec] += 1;
+      if (rec === "blocker") blockerCount += 1;
+      if (rl === "high" || rl === "critical") highRiskCount += 1;
+    }
+
+    const prCount = await (this.prisma as any).pullRequest.count({
+      where: { organizationId, updatedAt: { gte: since } }
+    });
+
+    return {
+      window_hours: windowHoursSince(since),
+      total_prs: prCount,
+      risk_distribution: riskDistribution as any,
+      recommendation_distribution: recommendationDistribution as any,
+      blocker_pr_count: blockerCount,
+      high_risk_pr_count: highRiskCount
+    };
+  }
+
+  async getFindingBreakdown(organizationId: string, since: Date): Promise<FindingBreakdownDto> {
+    const reports = await (this.prisma as any).analysisReport.findMany({
+      where: { organizationId, generatedAt: { gte: since } },
+      select: { id: true, findings: true }
+    });
+
+    const bySeverity: Record<string, number> = {};
+    for (const level of RISK_LEVELS) bySeverity[level] = 0;
+    const fileCounts: Record<string, number> = {};
+    let totalFindings = 0;
+
+    for (const report of reports) {
+      const findings = Array.isArray(report.findings) ? report.findings : [];
+      for (const finding of findings) {
+        totalFindings += 1;
+        const sev = (finding as any).severity as string;
+        if (sev in bySeverity) bySeverity[sev] += 1;
+        const fp = (finding as any).file_path as string | null;
+        if (fp) fileCounts[fp] = (fileCounts[fp] ?? 0) + 1;
+      }
+    }
+
+    const topFiles = Object.entries(fileCounts)
+      .sort((a, b) => b[1] - a[1])
+      .slice(0, 10)
+      .map(([file_path, count]) => ({ file_path, count }));
+
+    const reportIds = reports.map((r: any) => r.id);
+    const [findingFeedbacks] = await Promise.all([
+      reportIds.length > 0
+        ? (this.prisma as any).findingFeedback.findMany({
+            where: { reportId: { in: reportIds }, createdAt: { gte: since } },
+            select: { feedback: true }
+          })
+        : []
+    ]);
+
+    const findingFeedbackRate = reportIds.length > 0
+      ? findingFeedbacks.length / reportIds.length
+      : 0;
+    const falsePositiveCount = findingFeedbacks.filter(
+      (fb: any) => fb.feedback === "false_positive"
+    ).length;
+    const falsePositiveRate = findingFeedbacks.length > 0
+      ? falsePositiveCount / findingFeedbacks.length
+      : 0;
+
+    return {
+      window_hours: windowHoursSince(since),
+      total_findings: totalFindings,
+      by_severity: bySeverity as any,
+      top_files: topFiles,
+      finding_feedback_rate: Math.round(findingFeedbackRate * 100) / 100,
+      false_positive_rate: Math.round(falsePositiveRate * 100) / 100
+    };
+  }
+
+  async getValueReport(organizationId: string, since: Date): Promise<ValueReportDto> {
+    const reports = await (this.prisma as any).analysisReport.findMany({
+      where: { organizationId, generatedAt: { gte: since } },
+      select: { id: true, riskLevel: true, generatedAt: true }
+    });
+    const reportIds = reports.map((r: any) => r.id);
+
+    const [reportFeedbacks, findingFeedbacks, ruleCount, memoryCount] = await Promise.all([
+      reportIds.length > 0
+        ? (this.prisma as any).reportFeedback.findMany({
+            where: { analysisReportId: { in: reportIds }, createdAt: { gte: since } },
+            select: { rating: true }
+          })
+        : [],
+      reportIds.length > 0
+        ? (this.prisma as any).findingFeedback.findMany({
+            where: { reportId: { in: reportIds }, createdAt: { gte: since } },
+            select: { feedback: true }
+          })
+        : [],
+      (this.prisma as any).rule.count({ where: { organizationId, enabled: true } }),
+      (this.prisma as any).teamMemory.count({ where: { organizationId, status: "active" } })
+    ]);
+
+    const reportFeedbackRate = reportIds.length > 0
+      ? reportFeedbacks.length / reportIds.length
+      : 0;
+
+    const ratings = { accurate: 0, partially_useful: 0, incorrect: 0 };
+    for (const fb of reportFeedbacks) {
+      if (fb.rating === "accurate") ratings.accurate += 1;
+      if (fb.rating === "partially_useful") ratings.partially_useful += 1;
+      if (fb.rating === "incorrect") ratings.incorrect += 1;
+    }
+
+    const highRiskReports = reports.filter(
+      (r: any) => r.riskLevel === "high" || r.riskLevel === "critical"
+    );
+    const highRiskByDate: Record<string, number> = {};
+    for (const r of highRiskReports) {
+      const date = new Date((r as any).generatedAt).toISOString().slice(0, 10);
+      highRiskByDate[date] = (highRiskByDate[date] ?? 0) + 1;
+    }
+    const highRiskTrend = Object.entries(highRiskByDate)
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([date, count]) => ({ date, count }));
+
+    return {
+      window_hours: windowHoursSince(since),
+      total_reports: reportIds.length,
+      report_feedback_rate: Math.round(reportFeedbackRate * 100) / 100,
+      report_feedback_summary: {
+        total: reportFeedbacks.length,
+        ratings
+      },
+      finding_feedback_total: findingFeedbacks.length,
+      high_risk_pr_trend: highRiskTrend,
+      rules_configured: ruleCount,
+      memories_active: memoryCount
+    };
+  }
 }
 
 function groupBy<T extends Record<string, unknown>>(
@@ -1251,5 +1853,49 @@ function jsonStable(value: unknown): string {
       .join(",")}}`;
   }
   return JSON.stringify(value);
+}
+
+function toTeamMemoryRecord(row: any, latestContent: string | null): TeamMemoryRecord {
+  return {
+    id: row.id,
+    organizationId: row.organizationId,
+    repoId: row.repoId,
+    scope: row.scope,
+    memoryType: row.memoryType,
+    content: row.content,
+    source: row.source,
+    confidence: row.confidence,
+    status: row.status,
+    currentVersion: row.currentVersion,
+    createdBy: row.createdBy,
+    updatedBy: row.updatedBy,
+    latestContent,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt
+  };
+}
+
+function toTeamMemoryVersionRecord(row: any): TeamMemoryVersionRecord {
+  return {
+    id: row.id,
+    memoryId: row.memoryId,
+    version: row.version,
+    content: row.content,
+    createdAt: row.createdAt
+  };
+}
+
+function toFindingFeedbackRecord(row: any): FindingFeedbackRecord {
+  return {
+    id: row.id,
+    organizationId: row.organizationId,
+    reportId: row.reportId,
+    findingIndex: row.findingIndex,
+    findingTitle: row.findingTitle,
+    feedback: row.feedback,
+    githubLogin: row.githubLogin,
+    comment: row.comment,
+    createdAt: row.createdAt
+  };
 }
 

@@ -1,4 +1,4 @@
-import { Controller, Get, Inject, NotFoundException, Param, Req } from "@nestjs/common";
+import { Controller, Get, Inject, NotFoundException, Param, Query, Req } from "@nestjs/common";
 import { PullRequestDetailDto, PullRequestListItemDto } from "@shipguard/shared";
 import { Request } from "express";
 import { apiOk } from "./common/api-response";
@@ -16,13 +16,23 @@ export class PullRequestsController {
   @Get("/api/v1/repositories/:repoId/pull-requests")
   async list(
     @Param("repoId") repositoryId: string,
+    @Query() query: { cursor?: string; limit?: string },
     @Req() request: Request
   ): Promise<unknown> {
-    const pullRequests = await this.store.listPullRequestsByRepository(
-      repositoryId
+    const limit = Math.min(Math.max(parseInt(query.limit ?? "50", 10) || 50, 1), 200);
+    const result = await this.store.listPullRequestsByRepository(
+      repositoryId,
+      { cursor: query.cursor, limit }
     );
 
-    return apiOk(pullRequests.map(toPullRequestListItemDto), request);
+    return apiOk(
+      {
+        items: result.items.map(toPullRequestListItemDto),
+        next_cursor: result.next_cursor,
+        has_more: result.has_more
+      },
+      request
+    );
   }
 
   @Get("/api/v1/pull-requests/:prId")
