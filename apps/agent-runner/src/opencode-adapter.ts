@@ -21,8 +21,6 @@ export class OpenCodeCliAdapter implements OpenCodeAdapter {
       "run",
       "--format",
       "json",
-      "--agent",
-      this.agentName,
       ...(this.model ? ["--model", this.model] : []),
       input.prompt ?? ""
     ];

@@ -396,20 +396,47 @@ async function shouldRunPnpmTest(cwd: string): Promise<boolean> {
 
 function parseOpenCodeOutput(stdout: string): ParsedOpenCodeOutput {
   try {
-    const parsed = JSON.parse(stdout) as Record<string, unknown>;
-    return {
-      explanation:
-        typeof parsed.explanation === "string"
-          ? parsed.explanation
-          : "OpenCode generated a patch suggestion.",
-      confidence:
-        typeof parsed.confidence === "number" ? parsed.confidence : null,
-      knownLimitations: Array.isArray(parsed.known_limitations)
-        ? parsed.known_limitations.filter(
-            (entry): entry is string => typeof entry === "string"
+    const lines = stdout.split("\n").filter((l) => l.trim().startsWith("{"));
+    let explanation = "OpenCode generated a patch suggestion.";
+    let confidence: number | null = null;
+    const knownLimitations: string[] = [];
+
+    for (const line of lines) {
+      try {
+        const obj = JSON.parse(line) as Record<string, unknown>;
+        if (obj.part && typeof obj.part === "object") {
+          const part = obj.part as Record<string, unknown>;
+          if (part.type === "text" && typeof part.text === "string") {
+            explanation = part.text;
+          }
+          if (part.state && typeof part.state === "object") {
+            const state = part.state as Record<string, unknown>;
+            if (typeof state.output === "string" && state.output.trim()) {
+              explanation = state.output.trim();
+            }
+          }
+        }
+      } catch {
+        // skip unparseable lines
+      }
+    }
+
+    try {
+      const legacy = JSON.parse(stdout) as Record<string, unknown>;
+      if (typeof legacy.explanation === "string") explanation = legacy.explanation;
+      if (typeof legacy.confidence === "number") confidence = legacy.confidence;
+      if (Array.isArray(legacy.known_limitations)) {
+        knownLimitations.push(
+          ...(legacy.known_limitations as unknown[]).filter(
+            (e): e is string => typeof e === "string"
           )
-        : []
-    };
+        );
+      }
+    } catch {
+      // not legacy format, that's fine
+    }
+
+    return { explanation, confidence, knownLimitations };
   } catch {
     return {
       explanation: "OpenCode generated a patch suggestion.",
