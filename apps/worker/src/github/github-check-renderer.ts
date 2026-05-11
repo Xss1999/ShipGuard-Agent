@@ -49,9 +49,16 @@ export function renderGithubCheckOutput(
     ].join("\n")
   );
 
-  const findings = report.findings.slice(0, 5).map((finding, index) =>
-    [
-      `${index + 1}. **${finding.title}** (${finding.severity})`,
+  const findings = report.findings.slice(0, 5).map((finding, index) => {
+    const categoryTag = finding.category ? ` [${finding.category}]` : "";
+    const confidenceTag = typeof finding.confidence === "number"
+      ? ` (${Math.round(finding.confidence * 100)}% confidence)`
+      : "";
+    const lowConfidence = typeof finding.confidence === "number" && finding.confidence < 0.5
+      ? " ⚠ Low confidence"
+      : "";
+    return [
+      `${index + 1}. **${categoryTag}${finding.title}** — ${finding.severity}${confidenceTag}${lowConfidence}`,
       finding.file_path ? `   - File: \`${finding.file_path}\`` : null,
       `   - ${finding.description}`,
       finding.recommendation
@@ -59,8 +66,8 @@ export function renderGithubCheckOutput(
         : null
     ]
       .filter(Boolean)
-      .join("\n")
-  );
+      .join("\n");
+  });
   const missingTests = report.missingTests.slice(0, 5).map((missingTest, index) =>
     `${index + 1}. **${missingTest.area}**: ${missingTest.suggested_test}`
   );

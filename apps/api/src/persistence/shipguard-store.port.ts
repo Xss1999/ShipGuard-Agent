@@ -1,6 +1,7 @@
 import type {
   AgentTaskStatus,
   AgentTaskType,
+  AuditLogDto,
   CreateReportSessionInput,
   ExternalAgentProvider,
   ReportFeedbackDto,
@@ -466,6 +467,13 @@ export interface ShipGuardStore {
     viewerGithubLogin: string;
     data: CreateReportSessionInput;
   }): Promise<ReportSessionDto>;
+  listAuditLogs(query: {
+    organizationId: string;
+    action?: string;
+    resourceType?: string;
+    limit?: number;
+    cursor?: string;
+  }): Promise<{ items: AuditLogDto[]; next_cursor: string | null; has_more: boolean }>;
 }
 
 export interface RuleRecord {

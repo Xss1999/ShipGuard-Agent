@@ -25,11 +25,17 @@ export default async function RulesPage() {
             {org ? `${org.name} · ${session.login}` : session.login}
           </p>
         </div>
-        <div style={{ display: "flex", gap: 12 }}>
-          <Link href="/dashboard" className="secondaryAction">Dashboard</Link>
-          <Link href="/dashboard/memories" className="secondaryAction">Memory</Link>
+        <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
+          <Link href="/dashboard" className="secondaryAction smallAction">Dashboard</Link>
+          <Link href="/dashboard/rules" className="secondaryAction smallAction">Rules</Link>
+          <Link href="/dashboard/memories" className="secondaryAction smallAction">Memory</Link>
+          <Link href="/dashboard/analytics" className="secondaryAction smallAction">Analytics</Link>
+          <Link href="/dashboard/reports" className="secondaryAction smallAction">Reports</Link>
+          <Link href="/dashboard/members" className="secondaryAction smallAction">Members</Link>
+          <Link href="/dashboard/settings" className="secondaryAction smallAction">Settings</Link>
+          <Link href="/dashboard/audit-logs" className="secondaryAction smallAction">Audit Log</Link>
           <form action="/auth/logout" method="post">
-            <button className="secondaryAction" type="submit">Sign out</button>
+            <button className="secondaryAction smallAction" type="submit">Sign out</button>
           </form>
         </div>
       </section>

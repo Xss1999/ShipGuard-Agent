@@ -1,5 +1,5 @@
 import { Injectable } from "@nestjs/common";
-import { CreateReportSessionInput, RepositorySettingsDto, RISK_LEVELS, MERGE_RECOMMENDATIONS, ReportSessionDto } from "@shipguard/shared";
+import { CreateReportSessionInput, RepositorySettingsDto, RISK_LEVELS, MERGE_RECOMMENDATIONS, ReportSessionDto, AuditLogDto } from "@shipguard/shared";
 import type {
   FindingBreakdownDto,
   FindingFeedbackSummaryDto,
@@ -1831,6 +1831,48 @@ export class PrismaShipGuardStore implements ShipGuardStore {
       scroll_depth_percent: session.scrollDepthPercent,
       sections_viewed: session.sectionsViewed,
       closed_at: session.closedAt?.toISOString() ?? null
+    };
+  }
+
+  async listAuditLogs(query: {
+    organizationId: string;
+    action?: string;
+    resourceType?: string;
+    limit?: number;
+    cursor?: string;
+  }): Promise<{ items: AuditLogDto[]; next_cursor: string | null; has_more: boolean }> {
+    const limit = query.limit ?? 50;
+    const where: Record<string, unknown> = { organizationId: query.organizationId };
+    if (query.action) where.action = query.action;
+    if (query.resourceType) where.resourceType = query.resourceType;
+    if (query.cursor) where.createdAt = { lt: new Date(query.cursor) };
+
+    const logs = await (this.prisma as any).auditLog.findMany({
+      where,
+      orderBy: { createdAt: "desc" },
+      take: limit + 1
+    });
+
+    const has_more = logs.length > limit;
+    const items = has_more ? logs.slice(0, limit) : logs;
+    const next_cursor = has_more && items.length > 0
+      ? items[items.length - 1].createdAt.toISOString()
+      : null;
+
+    return {
+      items: items.map((l: any) => ({
+        id: l.id,
+        organization_id: l.organizationId,
+        actor_user_id: l.actorUserId,
+        actor_type: l.actorType,
+        action: l.action,
+        resource_type: l.resourceType,
+        resource_id: l.resourceId,
+        metadata: l.metadata ?? {},
+        created_at: l.createdAt.toISOString()
+      })),
+      next_cursor,
+      has_more
     };
   }
 }

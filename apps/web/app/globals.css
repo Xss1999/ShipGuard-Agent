@@ -440,3 +440,135 @@ dd {
   }
 }
 
+.categoryBadge {
+  border-radius: 999px;
+  background: #eef2f7;
+  color: var(--muted);
+  padding: 4px 10px;
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.categoryBadge.cat-security,
+.categoryBadge.cat-prompt_injection {
+  background: #fef2f2;
+  color: var(--danger);
+}
+
+.categoryBadge.cat-test_gap {
+  background: #fefce8;
+  color: var(--warning);
+}
+
+.categoryBadge.cat-migration {
+  background: #eff6ff;
+  color: var(--info);
+}
+
+.confidenceBar {
+  height: 4px;
+  border-radius: 2px;
+  background: #eef2f7;
+  overflow: hidden;
+  width: 60px;
+  display: inline-block;
+  vertical-align: middle;
+}
+
+.confidenceBarFill {
+  height: 100%;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.navTabs {
+  display: flex;
+  gap: 0;
+  border-bottom: 1px solid var(--line);
+  margin-bottom: 16px;
+}
+
+.navTabs a {
+  padding: 10px 16px;
+  font-weight: 700;
+  font-size: 14px;
+  color: var(--muted);
+  text-decoration: none;
+  border-bottom: 2px solid transparent;
+}
+
+.navTabs a:hover {
+  color: var(--ink);
+  background: #f7f8fb;
+}
+
+.navTabs a.active {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+}
+
+.roleBadge {
+  border-radius: 999px;
+  padding: 4px 10px;
+  font-size: 12px;
+  font-weight: 700;
+  text-transform: capitalize;
+}
+
+.roleBadge.role-owner {
+  background: #fefce8;
+  color: var(--warning);
+}
+
+.roleBadge.role-admin {
+  background: #eff6ff;
+  color: var(--info);
+}
+
+.roleBadge.role-maintainer {
+  background: #f0fdf4;
+  color: #16a34a;
+}
+
+.roleBadge.role-reviewer {
+  background: #faf5ff;
+  color: #7c3aed;
+}
+
+.roleBadge.role-viewer {
+  background: #eef2f7;
+  color: var(--muted);
+}
+
+.deleteAction {
+  border: 1px solid var(--danger);
+  display: inline-flex;
+  min-height: 34px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  background: #ffffff;
+  color: var(--danger);
+  cursor: pointer;
+  font: inherit;
+  padding: 0 10px;
+  font-weight: 700;
+  font-size: 13px;
+}
+
+.deleteAction:hover {
+  background: #fef2f2;
+}
+
+.inlineSelect {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #ffffff;
+  color: var(--ink);
+  font: inherit;
+  padding: 6px 10px;
+  font-size: 13px;
+}
+

@@ -1229,6 +1229,46 @@ export class InMemoryShipGuardStore implements ShipGuardStore {
       closed_at: null
     };
   }
+
+  async listAuditLogs(query: {
+    organizationId: string;
+    action?: string;
+    resourceType?: string;
+    limit?: number;
+    cursor?: string;
+  }): Promise<{ items: any[]; next_cursor: string | null; has_more: boolean }> {
+    let filtered = this.auditLogs.filter(
+      (l) => l.organizationId === query.organizationId
+    );
+    if (query.action) filtered = filtered.filter((l) => l.action === query.action);
+    if (query.resourceType) filtered = filtered.filter((l) => l.resourceType === query.resourceType);
+    if (query.cursor) {
+      const cursorDate = new Date(query.cursor);
+      filtered = filtered.filter((l) => (l as any).createdAt < cursorDate);
+    }
+    filtered.sort((a, b) => ((b as any).createdAt?.getTime?.() ?? 0) - ((a as any).createdAt?.getTime?.() ?? 0));
+    const limit = query.limit ?? 50;
+    const has_more = filtered.length > limit;
+    const items = has_more ? filtered.slice(0, limit) : filtered;
+    const next_cursor = has_more && items.length > 0
+      ? ((items[items.length - 1] as any).createdAt?.toISOString?.() ?? null)
+      : null;
+    return {
+      items: items.map((l: any) => ({
+        id: l.id ?? `audit_${Date.now()}`,
+        organization_id: l.organizationId,
+        actor_user_id: l.actorUserId,
+        actor_type: l.actorType,
+        action: l.action,
+        resource_type: l.resourceType,
+        resource_id: l.resourceId,
+        metadata: l.metadata ?? {},
+        created_at: l.createdAt?.toISOString?.() ?? new Date().toISOString()
+      })),
+      next_cursor,
+      has_more
+    };
+  }
 }
 
 function emptyFeedbackLabelCounts(): Record<ReportFeedbackLabel, number> {

@@ -207,3 +207,15 @@ export interface MemberDto {
   created_at: string;
   updated_at: string;
 }
+
+export interface AuditLogEntryDto {
+  id: string;
+  organization_id: string | null;
+  actor_user_id: string | null;
+  actor_type: string;
+  action: string;
+  resource_type: string;
+  resource_id: string | null;
+  metadata: Record<string, unknown>;
+  created_at: string;
+}

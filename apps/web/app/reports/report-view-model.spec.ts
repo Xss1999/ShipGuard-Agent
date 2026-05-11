@@ -18,12 +18,17 @@ describe("buildReportViewModel", () => {
       recommendation: "merge_with_caution",
       findings: [
         {
+          id: "finding_abc123",
           severity: "medium",
+          category: "test_gap",
+          confidence: 0.8,
           title: "Billing path changed",
           description: "Billing behavior changed without coverage.",
           file_path: "src/billing.ts",
+          source_refs: [{ type: "file", path: "src/billing.ts", start_line: null, end_line: null, commit_sha: null }],
           evidence: "@@ patch",
-          recommendation: "Add tests."
+          recommendation: "Add tests.",
+          status: "open"
         }
       ],
       missing_tests: [

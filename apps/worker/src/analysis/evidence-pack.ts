@@ -13,8 +13,12 @@ import {
   SecuritySignalsDto,
   TemplateRulesEvidenceDto,
   BUILTIN_TEMPLATE_RULES,
-  UncertaintyNoteDto
+  UncertaintyNoteDto,
+  FINDING_CATEGORIES,
+  FindingCategory,
+  SourceRefDto
 } from "@shipguard/shared";
+import { generateFindingId } from "./finding-id";
 import {
   AnalysisJobExecutionBundle,
   AnalysisReportRecord,
@@ -141,7 +145,9 @@ export function composeAnalysisReport(
     "recommendation"
   );
 
-  const findings = normalizeFindings(input.riskOutput.findings);
+  const reportIdStr = reportId(input.analysisJob.id);
+
+  const findings = normalizeFindings(input.riskOutput.findings, reportIdStr);
   const missingTests = normalizeMissingTests(
     input.missingTestsOutput.missing_tests
   );
@@ -149,13 +155,13 @@ export function composeAnalysisReport(
   const allowedPaths = buildAllowedPathSet(input.evidencePack);
   const validationErrors: Record<string, unknown>[] = [];
 
-  const verifiedFindings = findings.filter((finding, index) => {
+  const verifiedFindings = findings.filter((finding) => {
     if (finding.file_path === null) return true;
     if (!allowedPaths.has(finding.file_path)) {
       validationErrors.push({
         level: "warning",
         code: "finding_unknown_file",
-        message: `Finding ${index} references file outside evidence pack: ${finding.file_path}`
+        message: `Finding ${finding.id} references file outside evidence pack: ${finding.file_path}`
       });
       return false;
     }
@@ -164,11 +170,12 @@ export function composeAnalysisReport(
   const templateRuleFindings = templateRuleMatchesToFindings(
     input.evidencePack.template_rules,
     allowedPaths,
-    validationErrors
+    validationErrors,
+    reportIdStr
   );
 
   return {
-    id: reportId(input.analysisJob.id),
+    id: reportIdStr,
     organizationId: input.analysisJob.organizationId,
     repositoryId: input.analysisJob.repositoryId,
     pullRequestId: input.analysisJob.pullRequestId,
@@ -193,33 +200,50 @@ export function composeAnalysisReport(
 function templateRuleMatchesToFindings(
   templateRules: TemplateRulesEvidenceDto | undefined,
   allowedPaths: Set<string>,
-  validationErrors: Record<string, unknown>[]
+  validationErrors: Record<string, unknown>[],
+  reportIdStr: string
 ): AnalysisFindingDto[] {
   if (!templateRules) {
     return [];
   }
 
-  return templateRules.matches.flatMap((match, index) => {
+  let findingOffset = 0;
+  return templateRules.matches.flatMap((match) => {
     if (!allowedPaths.has(match.file_path)) {
       validationErrors.push({
         level: "warning",
         code: "template_rule_unknown_file",
-        message: `Template rule match ${index} references file outside evidence pack: ${match.file_path}`
+        message: `Template rule match for ${match.rule_id} references file outside evidence pack: ${match.file_path}`
       });
       return [];
     }
     const rule = BUILTIN_TEMPLATE_RULES.find((item) => item.id === match.rule_id);
-    return [
-      {
-        severity: match.severity,
-        title: rule?.name ?? match.rule_id,
-        description: match.evidence,
-        file_path: match.file_path,
-        evidence: match.evidence,
-        recommendation: match.recommendation
-      }
-    ];
+    const title = rule?.name ?? match.rule_id;
+    const category = templateRuleCategory(match.rule_id);
+    const finding: AnalysisFindingDto = {
+      id: generateFindingId(reportIdStr, findingOffset, title),
+      severity: match.severity,
+      category,
+      confidence: 0.9,
+      title,
+      description: match.evidence,
+      file_path: match.file_path,
+      source_refs: match.file_path ? [{ type: "file", path: match.file_path, start_line: null, end_line: null, commit_sha: null }] : [],
+      evidence: match.evidence,
+      recommendation: match.recommendation,
+      status: "open"
+    };
+    findingOffset++;
+    return [finding];
   });
+}
+
+function templateRuleCategory(ruleId: string): FindingCategory {
+  if (ruleId.includes("migration")) return "migration";
+  if (ruleId.includes("auth") || ruleId.includes("security")) return "security";
+  if (ruleId.includes("dependency") || ruleId.includes("manifest")) return "dependency_risk";
+  if (ruleId.includes("ci") || ruleId.includes("deploy")) return "maintainability";
+  return "unknown_risk";
 }
 
 export function toAnalysisReportDto(
@@ -247,7 +271,7 @@ export function toAnalysisReportDto(
   };
 }
 
-function normalizeFindings(value: unknown): AnalysisFindingDto[] {
+function normalizeFindings(value: unknown, reportIdStr: string): AnalysisFindingDto[] {
   if (!Array.isArray(value)) {
     throw new EvidencePackValidationError("findings must be an array");
   }
@@ -257,22 +281,63 @@ function normalizeFindings(value: unknown): AnalysisFindingDto[] {
       throw new EvidencePackValidationError(`findings[${index}] must be an object`);
     }
 
+    const title = requireNonEmptyString(finding.title, `findings[${index}].title`);
+    const filePath = optionalString(finding.file_path);
+    const category = parseCategory(finding.category);
+    const confidence = parseConfidence(finding.confidence);
+    const sourceRefs = parseSourceRefs(finding.source_refs, filePath);
+
     return {
+      id: generateFindingId(reportIdStr, index, title),
       severity: requireEnum<RiskLevel>(
         finding.severity,
         RISK_LEVELS,
         `findings[${index}].severity`
       ),
-      title: requireNonEmptyString(finding.title, `findings[${index}].title`),
+      category,
+      confidence,
+      title,
       description: requireNonEmptyString(
         finding.description,
         `findings[${index}].description`
       ),
-      file_path: optionalString(finding.file_path),
+      file_path: filePath,
+      source_refs: sourceRefs,
       evidence: optionalString(finding.evidence),
-      recommendation: optionalString(finding.recommendation)
+      recommendation: optionalString(finding.recommendation),
+      status: "open" as const
     };
   });
+}
+
+function parseCategory(value: unknown): FindingCategory {
+  if (typeof value === "string" && FINDING_CATEGORIES.includes(value as FindingCategory)) {
+    return value as FindingCategory;
+  }
+  return "unknown_risk";
+}
+
+function parseConfidence(value: unknown): number {
+  if (typeof value === "number" && isFinite(value)) {
+    return Math.max(0, Math.min(1, value));
+  }
+  return 0.7;
+}
+
+function parseSourceRefs(value: unknown, fallbackPath: string | null): SourceRefDto[] {
+  if (Array.isArray(value) && value.length > 0) {
+    return value.filter(isRecord).map((ref) => ({
+      type: "file" as const,
+      path: typeof ref.path === "string" ? ref.path : (fallbackPath ?? ""),
+      start_line: typeof ref.start_line === "number" ? ref.start_line : null,
+      end_line: typeof ref.end_line === "number" ? ref.end_line : null,
+      commit_sha: typeof ref.commit_sha === "string" ? ref.commit_sha : null
+    }));
+  }
+  if (fallbackPath) {
+    return [{ type: "file", path: fallbackPath, start_line: null, end_line: null, commit_sha: null }];
+  }
+  return [];
 }
 
 function normalizeMissingTests(value: unknown) {

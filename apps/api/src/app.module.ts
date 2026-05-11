@@ -46,6 +46,7 @@ import { TeamMemoryController } from "./team-memory.controller";
 import { AnalyticsController } from "./analytics.controller";
 import { ReportsController } from "./reports.controller";
 import { ReportSessionsController } from "./report-sessions.controller";
+import { AuditLogController } from "./audit-log.controller";
 
 @Module({
   controllers: [
@@ -66,7 +67,8 @@ import { ReportSessionsController } from "./report-sessions.controller";
     TeamMemoryController,
     AnalyticsController,
     ReportsController,
-    ReportSessionsController
+    ReportSessionsController,
+    AuditLogController
   ],
   providers: [
     PrismaService,

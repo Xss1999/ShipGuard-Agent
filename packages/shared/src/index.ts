@@ -668,13 +668,51 @@ export interface FindingFeedbackSummaryDto {
   by_feedback: Record<string, number>;
 }
 
+export const FINDING_CATEGORIES = [
+  "test_gap",
+  "migration",
+  "security",
+  "performance",
+  "compatibility",
+  "maintainability",
+  "requirement_mismatch",
+  "dependency_risk",
+  "prompt_injection",
+  "unknown_risk"
+] as const;
+
+export type FindingCategory = (typeof FINDING_CATEGORIES)[number];
+
+export const FINDING_STATUSES = [
+  "open",
+  "acknowledged",
+  "fixed",
+  "dismissed",
+  "false_positive"
+] as const;
+
+export type FindingStatus = (typeof FINDING_STATUSES)[number];
+
+export interface SourceRefDto {
+  type: "file";
+  path: string;
+  start_line: number | null;
+  end_line: number | null;
+  commit_sha: string | null;
+}
+
 export interface AnalysisFindingDto {
+  id: string;
   severity: RiskLevel;
+  category: FindingCategory;
+  confidence: number;
   title: string;
   description: string;
   file_path: string | null;
+  source_refs: SourceRefDto[];
   evidence: string | null;
   recommendation: string | null;
+  status: FindingStatus;
 }
 
 export interface MissingTestDto {
@@ -817,6 +855,18 @@ function normalizeRiskPaths(value: unknown): RepositoryRiskPathDto[] {
       enabled: booleanValue(record.enabled, true)
     };
   });
+}
+
+export interface AuditLogDto {
+  id: string;
+  organization_id: string | null;
+  actor_user_id: string | null;
+  actor_type: string;
+  action: string;
+  resource_type: string;
+  resource_id: string | null;
+  metadata: Record<string, unknown>;
+  created_at: string;
 }
 
 function asRecord(value: unknown): Record<string, unknown> {

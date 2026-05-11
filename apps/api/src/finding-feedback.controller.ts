@@ -34,19 +34,31 @@ export class FindingFeedbackController {
       throw new NotFoundException(`Invalid feedback. Must be one of: ${FINDING_FEEDBACK_LABELS.join(", ")}`);
     }
 
-    const idx = parseInt(findingIndex, 10);
-    if (isNaN(idx) || idx < 0) {
-      throw new NotFoundException("findingIndex must be a non-negative number");
-    }
-
     const report = await this.store.getAnalysisReport(reportId);
     if (!report) {
       throw new NotFoundException("Report not found");
     }
 
     const findings = report.findings ?? [];
+    let idx: number;
+    let resolvedTitle: string | undefined;
+
+    if (findingIndex.startsWith("finding_")) {
+      const byId = findings.findIndex((f: any) => f.id === findingIndex);
+      if (byId === -1) {
+        throw new NotFoundException("Finding not found by ID");
+      }
+      idx = byId;
+      resolvedTitle = findings[byId]?.title;
+    } else {
+      idx = parseInt(findingIndex, 10);
+      if (isNaN(idx) || idx < 0) {
+        throw new NotFoundException("findingIndex must be a non-negative number or a finding ID");
+      }
+    }
+
     const finding = findings[idx];
-    const findingTitle = body.finding_title ?? finding?.title ?? `Finding #${idx}`;
+    const findingTitle = body.finding_title ?? resolvedTitle ?? finding?.title ?? `Finding #${idx}`;
 
     const comment = body.comment?.slice(0, 2000) ?? null;
     const githubLogin = body.github_login ?? "anonymous";

@@ -29,12 +29,17 @@ describe("GitHub Check renderer", () => {
         recommendation: "merge_with_caution",
         findings: [
           {
+            id: "finding_abc123",
             severity: "medium",
+            category: "test_gap",
+            confidence: 0.8,
             title: "Billing path changed",
             description: "The billing path changed without a matching test.",
             file_path: "src/billing.ts",
+            source_refs: [{ type: "file", path: "src/billing.ts", start_line: null, end_line: null, commit_sha: null }],
             evidence: "@@ patch",
-            recommendation: "Add a regression test."
+            recommendation: "Add a regression test.",
+            status: "open"
           }
         ],
         missingTests: [

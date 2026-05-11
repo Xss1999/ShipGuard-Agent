@@ -119,14 +119,43 @@ export default async function ReportPage({
             {viewModel.findings.length > 0 ? (
               <div className="stack">
                 {viewModel.findings.map((finding, index) => (
-                  <article className="findingItem" key={`${finding.title}-${index}`}>
+                  <article className="findingItem" key={finding.id ?? `${finding.title}-${index}`}>
                     <div className="itemHeader">
                       <strong>{finding.title}</strong>
-                      <span>{finding.severity}</span>
+                      <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
+                        {(finding as any).category ? (
+                          <span className={`categoryBadge cat-${(finding as any).category}`}>
+                            {(finding as any).category}
+                          </span>
+                        ) : null}
+                        <span>{finding.severity}</span>
+                        {typeof (finding as any).confidence === "number" ? (
+                          <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--muted)" }}>
+                            <span className="confidenceBar">
+                              <span className="confidenceBarFill" style={{ width: `${Math.round((finding as any).confidence * 100)}%` }} />
+                            </span>
+                            {Math.round((finding as any).confidence * 100)}%
+                          </span>
+                        ) : null}
+                        {finding.id ? (
+                          <code style={{ fontSize: 10, color: "var(--muted)", cursor: "pointer" }} title="Click to copy" onClick={() => navigator.clipboard?.writeText(finding.id)}>
+                            {finding.id.slice(0, 16)}…
+                          </code>
+                        ) : null}
+                      </div>
                     </div>
                     <p>{finding.description}</p>
                     {finding.file_path ? (
                       <code className="inlineCode">{finding.file_path}</code>
+                    ) : null}
+                    {Array.isArray((finding as any).source_refs) && (finding as any).source_refs.length > 0 ? (
+                      <div style={{ marginTop: 4 }}>
+                        {(finding as any).source_refs.map((ref: any, ri: number) => (
+                          <code key={ri} className="inlineCode" style={{ fontSize: 12, marginRight: 8 }}>
+                            {ref.path}{ref.start_line != null ? `:${ref.start_line}${ref.end_line != null ? `-${ref.end_line}` : ""}` : ""}
+                          </code>
+                        ))}
+                      </div>
                     ) : null}
                     {finding.recommendation ? (
                       <p className="muted">{finding.recommendation}</p>
