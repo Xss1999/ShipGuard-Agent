@@ -48,6 +48,7 @@ import { ReportsController } from "./reports.controller";
 import { ReportSessionsController } from "./report-sessions.controller";
 import { AuditLogController } from "./audit-log.controller";
 import { PlansController } from "./plans.controller";
+import { RuleCandidateGenerator } from "./rule-candidate-generator.service";
 
 @Module({
   controllers: [
@@ -77,6 +78,7 @@ import { PlansController } from "./plans.controller";
     PrismaShipGuardStore,
     BullMqAnalysisQueue,
     BullMqAgentTaskQueue,
+    RuleCandidateGenerator,
     {
       provide: SHIPGUARD_STORE,
       useExisting: PrismaShipGuardStore

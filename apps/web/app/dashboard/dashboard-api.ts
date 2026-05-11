@@ -120,6 +120,8 @@ export interface RuleDto {
   rule_type: string;
   severity: string;
   enabled: boolean;
+  source: string;
+  auto_source: { candidateKey?: string; sourceFindings?: Array<{ reportId: string; findingIndex: number; title: string }>; findingCount?: number } | null;
   scope: Record<string, unknown>;
   current_version: number;
   latest_content: string;

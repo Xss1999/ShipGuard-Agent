@@ -39,7 +39,18 @@ export class RulesController {
   @Get("/api/v1/orgs/:orgId/rules")
   @RequirePermission("report:read")
   async list(@Param("orgId") orgId: string, @Req() request: Request): Promise<unknown> {
-    const rules = await this.store.listRulesByOrganization(orgId);
+    const source = request.query.source as string | undefined;
+    const rules = await this.store.listRulesByOrganization(orgId, source ? { source } : undefined);
+    return apiOk(
+      rules.map((rule) => this.toResponse(rule)),
+      request
+    );
+  }
+
+  @Get("/api/v1/orgs/:orgId/rules/candidates")
+  @RequirePermission("report:read")
+  async listCandidates(@Param("orgId") orgId: string, @Req() request: Request): Promise<unknown> {
+    const rules = await this.store.listRulesByOrganization(orgId, { source: "auto_generated" });
     return apiOk(
       rules.map((rule) => this.toResponse(rule)),
       request
@@ -200,6 +211,8 @@ export class RulesController {
       rule_type: rule.ruleType,
       severity: rule.severity,
       enabled: rule.enabled,
+      source: rule.source ?? "manual",
+      auto_source: rule.autoSource ?? null,
       scope: rule.scope,
       current_version: rule.currentVersion,
       latest_content: rule.latestContent,

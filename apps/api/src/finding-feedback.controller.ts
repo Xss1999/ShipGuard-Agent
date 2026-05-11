@@ -15,11 +15,13 @@ import {
   SHIPGUARD_STORE,
   ShipGuardStore
 } from "./persistence/shipguard-store.port";
+import { RuleCandidateGenerator } from "./rule-candidate-generator.service";
 
 @Controller()
 export class FindingFeedbackController {
   constructor(
-    @Inject(SHIPGUARD_STORE) private readonly store: ShipGuardStore
+    @Inject(SHIPGUARD_STORE) private readonly store: ShipGuardStore,
+    private readonly ruleCandidateGenerator: RuleCandidateGenerator
   ) {}
 
   @Post("/api/v1/reports/:reportId/findings/:findingIndex/feedback")
@@ -84,6 +86,13 @@ export class FindingFeedbackController {
         has_comment: Boolean(body.comment)
       }
     });
+
+    this.ruleCandidateGenerator.generateFromFeedback(
+      report.organizationId,
+      reportId,
+      idx,
+      body.feedback
+    ).catch(() => {});
 
     return apiOk(
       {

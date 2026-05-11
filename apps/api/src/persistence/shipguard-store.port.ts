@@ -448,8 +448,9 @@ export interface ShipGuardStore {
   listOrganizationsForUser(userId: string): Promise<(OrganizationRecord & { role: string })[]>;
   createRule(input: CreateRuleInput): Promise<RuleRecord>;
   getRule(ruleId: string): Promise<RuleRecord | null>;
-  listRulesByOrganization(organizationId: string): Promise<RuleRecord[]>;
+  listRulesByOrganization(organizationId: string, filters?: { source?: string }): Promise<RuleRecord[]>;
   updateRule(input: UpdateRuleInput): Promise<RuleRecord | null>;
+  findAcceptedFindingsByCategory(organizationId: string, category: string, filePathPattern: string): Promise<Array<{ reportId: string; findingIndex: number; findingTitle: string; filePath: string | null; severity: string }>>;
   getLatestRuleVersion(ruleId: string): Promise<RuleVersionRecord | null>;
   appendRuleVersion(input: { ruleId: string; version: number; content: string }): Promise<RuleVersionRecord>;
   createTeamMemory(input: CreateTeamMemoryInput): Promise<TeamMemoryRecord>;
@@ -494,6 +495,8 @@ export interface RuleRecord {
   ruleType: string;
   severity: string;
   enabled: boolean;
+  source: string;
+  autoSource: Record<string, unknown> | null;
   scope: Record<string, unknown>;
   currentVersion: number;
   createdBy: string | null;
@@ -521,6 +524,8 @@ export interface CreateRuleInput {
   scope?: Record<string, unknown>;
   content: string;
   createdBy?: string;
+  source?: string;
+  autoSource?: Record<string, unknown> | null;
 }
 
 export interface UpdateRuleInput {

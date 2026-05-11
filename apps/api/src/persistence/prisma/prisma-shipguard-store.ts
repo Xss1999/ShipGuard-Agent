@@ -1079,6 +1079,8 @@ export class PrismaShipGuardStore implements ShipGuardStore {
         ruleType: input.ruleType ?? "custom_natural_language",
         severity: input.severity ?? "medium",
         enabled: input.enabled ?? true,
+        source: input.source ?? "manual",
+        autoSource: input.autoSource ?? null,
         scope: input.scope ?? {},
         currentVersion: 1,
         createdBy: input.createdBy ?? null,
@@ -1107,9 +1109,11 @@ export class PrismaShipGuardStore implements ShipGuardStore {
     return this.toRuleRecord(rule, rule.versions?.[0]?.content ?? null);
   }
 
-  async listRulesByOrganization(organizationId: string): Promise<RuleRecord[]> {
+  async listRulesByOrganization(organizationId: string, filters?: { source?: string }): Promise<RuleRecord[]> {
+    const where: Record<string, unknown> = { organizationId };
+    if (filters?.source) where.source = filters.source;
     const rules = await (this.prisma as any).rule.findMany({
-      where: { organizationId },
+      where,
       include: { versions: { orderBy: { version: "desc" }, take: 1 } },
       orderBy: { createdAt: "desc" }
     });
@@ -1260,6 +1264,8 @@ export class PrismaShipGuardStore implements ShipGuardStore {
       ruleType: rule.ruleType,
       severity: rule.severity,
       enabled: rule.enabled,
+      source: rule.source ?? "manual",
+      autoSource: rule.autoSource ?? null,
       scope: rule.scope ?? {},
       currentVersion: rule.currentVersion,
       createdBy: rule.createdBy,
@@ -1630,6 +1636,38 @@ export class PrismaShipGuardStore implements ShipGuardStore {
       byFeedback[fb.feedback] = (byFeedback[fb.feedback] ?? 0) + 1;
     }
     return { total: feedbacks.length, by_feedback: byFeedback };
+  }
+
+  async findAcceptedFindingsByCategory(organizationId: string, category: string, filePathPattern: string): Promise<Array<{ reportId: string; findingIndex: number; findingTitle: string; filePath: string | null; severity: string }>> {
+    const positiveFeedbacks = await (this.prisma as any).findingFeedback.findMany({
+      where: {
+        feedback: { in: ["accepted_recommendation", "useful"] },
+      },
+      include: {
+        report: {
+          select: { organizationId: true, findings: true }
+        }
+      }
+    });
+
+    const orgFeedbacks = positiveFeedbacks.filter((fb: any) => fb.report?.organizationId === organizationId);
+    const results: Array<{ reportId: string; findingIndex: number; findingTitle: string; filePath: string | null; severity: string }> = [];
+
+    for (const fb of orgFeedbacks) {
+      const findings = fb.report?.findings ?? [];
+      const finding = findings[fb.findingIndex];
+      if (!finding || finding.category !== category) continue;
+      const fp = finding.file_path ?? null;
+      if (filePathPattern && fp && !fp.includes(filePathPattern)) continue;
+      results.push({
+        reportId: fb.reportId,
+        findingIndex: fb.findingIndex,
+        findingTitle: fb.findingTitle,
+        filePath: fp,
+        severity: finding.severity ?? "medium"
+      });
+    }
+    return results;
   }
 
   async getRiskSummary(organizationId: string, since: Date): Promise<RiskSummaryDto> {

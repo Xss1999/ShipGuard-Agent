@@ -11,8 +11,14 @@ export default async function RulesPage() {
   const orgs = await apiGet<OrgDto[]>("/api/v1/organizations", session.login, session.githubId);
   const org = orgs[0];
   let rules: RuleDto[] = [];
+  let candidates: RuleDto[] = [];
   if (org) {
-    rules = await apiGet<RuleDto[]>(`/api/v1/orgs/${org.id}/rules`, session.login, session.githubId);
+    const [allRules, autoRules] = await Promise.all([
+      apiGet<RuleDto[]>(`/api/v1/orgs/${org.id}/rules`, session.login, session.githubId),
+      apiGet<RuleDto[]>(`/api/v1/orgs/${org.id}/rules/candidates`, session.login, session.githubId).catch(() => [])
+    ]);
+    rules = allRules.filter((r) => r.source !== "auto_generated");
+    candidates = autoRules;
   }
 
   return (
@@ -41,7 +47,7 @@ export default async function RulesPage() {
       </section>
 
       {org ? (
-        <RulesClient initialRules={rules} orgId={org.id} login={session.login} />
+        <RulesClient initialRules={rules} initialCandidates={candidates} orgId={org.id} login={session.login} />
       ) : (
         <p className="muted" style={{ marginTop: 24 }}>No organization found.</p>
       )}

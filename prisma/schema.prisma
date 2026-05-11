@@ -79,6 +79,8 @@ model Rule {
   ruleType       String   @default("custom_natural_language") @map("rule_type")
   severity       String   @default("medium")
   enabled        Boolean  @default(true)
+  source         String   @default("manual")
+  autoSource     Json?    @map("auto_source")
   scope          Json     @default("{}")
   currentVersion Int      @default(1) @map("current_version")
   createdBy      String?  @map("created_by")
@@ -90,6 +92,7 @@ model Rule {
   versions     RuleVersion[]
 
   @@index([organizationId])
+  @@index([organizationId, source])
   @@map("rules")
 }
 

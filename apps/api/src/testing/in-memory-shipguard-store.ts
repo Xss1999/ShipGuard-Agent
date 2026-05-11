@@ -180,6 +180,8 @@ export class InMemoryShipGuardStore implements ShipGuardStore {
       ruleType: input.ruleType ?? "custom_natural_language",
       severity: input.severity ?? "medium",
       enabled: input.enabled ?? true,
+      source: input.source ?? "manual",
+      autoSource: input.autoSource ?? null,
       scope: input.scope ?? {},
       currentVersion: 1,
       createdBy: input.createdBy ?? null,
@@ -210,8 +212,12 @@ export class InMemoryShipGuardStore implements ShipGuardStore {
     return { ...rule, latestContent: latest?.content ?? rule.latestContent };
   }
 
-  async listRulesByOrganization(organizationId: string): Promise<RuleRecord[]> {
-    return this.rules.filter((r) => r.organizationId === organizationId);
+  async listRulesByOrganization(organizationId: string, filters?: { source?: string }): Promise<RuleRecord[]> {
+    return this.rules.filter((r) => {
+      if (r.organizationId !== organizationId) return false;
+      if (filters?.source && r.source !== filters.source) return false;
+      return true;
+    });
   }
 
   async updateRule(input: UpdateRuleInput): Promise<RuleRecord | null> {
@@ -257,6 +263,10 @@ export class InMemoryShipGuardStore implements ShipGuardStore {
     };
     this.ruleVersions.push(rv);
     return rv;
+  }
+
+  async findAcceptedFindingsByCategory(organizationId: string, category: string, filePathPattern: string): Promise<Array<{ reportId: string; findingIndex: number; findingTitle: string; filePath: string | null; severity: string }>> {
+    return [];
   }
 
   async createWebhookEventIfNew(

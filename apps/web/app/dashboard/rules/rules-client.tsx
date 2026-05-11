@@ -5,14 +5,17 @@ import type { RuleDto } from "../dashboard-api";
 
 export function RulesClient({
   initialRules,
+  initialCandidates,
   orgId,
   login
 }: {
   initialRules: RuleDto[];
+  initialCandidates: RuleDto[];
   orgId: string;
   login: string;
 }) {
   const [rules, setRules] = useState(initialRules);
+  const [candidates, setCandidates] = useState(initialCandidates);
   const [showCreate, setShowCreate] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const [name, setName] = useState("");
@@ -124,7 +127,39 @@ export function RulesClient({
   }
 
   const severities = ["low", "medium", "high", "critical"];
-  const ruleTypes = [
+
+  async function approveCandidate(rule: RuleDto) {
+    try {
+      const res = await fetch(`/dashboard/rules/api?action=update&ruleId=${rule.id}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-shipguard-user-id": login },
+        body: JSON.stringify({ enabled: true })
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error ?? "Failed");
+      setRules((r) => [...r, json.data]);
+      setCandidates((c) => c.filter((x) => x.id !== rule.id));
+    } catch (err: any) {
+      setError(err.message);
+    }
+  }
+
+  async function rejectCandidate(rule: RuleDto) {
+    try {
+      const res = await fetch(`/dashboard/rules/api?action=update&ruleId=${rule.id}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", "x-shipguard-user-id": login },
+        body: JSON.stringify({ enabled: false, name: `[Dismissed] ${rule.name}` })
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error ?? "Failed");
+      setCandidates((c) => c.filter((x) => x.id !== rule.id));
+    } catch (err: any) {
+      setError(err.message);
+    }
+  }
+
+  const ruleTypesList = [
     "path_based",
     "file_pattern",
     "migration",
@@ -200,7 +235,7 @@ export function RulesClient({
               <label>
                 <strong>Type</strong>
                 <select value={ruleType} onChange={(e) => setRuleType(e.target.value)}>
-                  {ruleTypes.map((t) => (
+                  {ruleTypesList.map((t) => (
                     <option key={t} value={t}>{t}</option>
                   ))}
                 </select>
@@ -262,6 +297,46 @@ export function RulesClient({
           <p className="muted">No custom rules configured. Click &quot;Create Rule&quot; to add one.</p>
         )}
       </div>
+
+      {candidates.length > 0 && (
+        <div style={{ marginTop: 24 }}>
+          <h2>Auto-Suggested Rules ({candidates.length})</h2>
+          <p className="muted">These rules were automatically generated from repeated finding patterns. Review and approve or dismiss them.</p>
+          <div className="stack" style={{ marginTop: 12 }}>
+            {candidates.map((rule) => (
+              <div key={rule.id} className="findingItem" style={{ borderLeft: "3px solid #f59e0b" }}>
+                <div className="itemHeader">
+                  <div>
+                    <strong>{rule.name}</strong>
+                    <span className="muted" style={{ marginLeft: 8 }}>auto-generated</span>
+                  </div>
+                  <span className={`riskBadge risk-${rule.severity}`}>{rule.severity}</span>
+                </div>
+                <p style={{ margin: "8px 0 0" }}>{rule.description}</p>
+                {rule.auto_source?.findingCount && (
+                  <small className="muted">Based on {rule.auto_source.findingCount} accepted findings</small>
+                )}
+                {rule.latest_content && (
+                  <pre style={{ fontSize: 12, marginTop: 8, padding: 8, background: "#f8fafc", borderRadius: 4, overflow: "auto" }}>
+                    {rule.latest_content}
+                  </pre>
+                )}
+                <div style={{ display: "flex", gap: 8, marginTop: 8 }}>
+                  <button className="primaryAction smallAction" onClick={() => approveCandidate(rule)}>
+                    Approve
+                  </button>
+                  <button className="secondaryAction smallAction" style={{ color: "#ef4444" }} onClick={() => rejectCandidate(rule)}>
+                    Dismiss
+                  </button>
+                  <button className="secondaryAction smallAction" onClick={() => startEdit(rule)}>
+                    Edit & Approve
+                  </button>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       {testResult && (
         <div className="opsPanel" style={{ marginTop: 16 }}>
