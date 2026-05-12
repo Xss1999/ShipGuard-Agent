@@ -352,6 +352,10 @@ export class InMemoryShipGuardStore implements ShipGuardStore {
     return repository;
   }
 
+  async updateFindingStatus(): Promise<import("../persistence/shipguard-store.port").AnalysisReportRecord | null> {
+    throw new Error("Not implemented");
+  }
+
   async listPullRequestsByRepository(
     repositoryId: string,
     pagination?: { cursor?: string; limit?: number }

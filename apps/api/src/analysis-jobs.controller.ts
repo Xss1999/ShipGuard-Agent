@@ -1,20 +1,25 @@
 import {
   Body,
+  BadRequestException,
   Controller,
   Get,
   Inject,
   NotFoundException,
   Param,
+  Patch,
   Post,
-  Req
+  Req,
+  UseGuards
 } from "@nestjs/common";
 import {
   AnalysisJobDetailDto,
   AnalysisReportDto,
-  GithubCheckRunDto
+  GithubCheckRunDto,
+  FindingStatus
 } from "@shipguard/shared";
 import { Request } from "express";
 import { apiOk } from "./common/api-response";
+import { RequirePermission } from "./authz/rbac.guard";
 import { ANALYSIS_QUEUE, AnalysisQueue } from "./queues/analysis-queue.port";
 import {
   AnalysisJobRecord,
@@ -130,6 +135,37 @@ export class AnalysisJobsController {
     }
 
     return apiOk(toGithubCheckRunDto(checkRun), request);
+  }
+
+  /** 更新报告中指定 finding 的状态 */
+  @Patch("/api/v1/reports/:reportId/findings/:findingIndex/status")
+  @RequirePermission("report:feedback")
+  async updateFindingStatus(
+    @Param("reportId") reportId: string,
+    @Param("findingIndex") findingIndexStr: string,
+    @Body() body: { status: string },
+    @Req() request: Request
+  ): Promise<unknown> {
+    // 只允许这三种状态变更
+    const validStatuses: FindingStatus[] = ["acknowledged", "dismissed", "fixed"];
+    if (!validStatuses.includes(body.status as FindingStatus)) {
+      throw new BadRequestException(
+        `Invalid status. Must be one of: ${validStatuses.join(", ")}`
+      );
+    }
+    const findingIndex = parseInt(findingIndexStr, 10);
+    if (isNaN(findingIndex) || findingIndex < 0) {
+      throw new BadRequestException("Invalid finding index");
+    }
+    const updated = await this.store.updateFindingStatus(
+      reportId,
+      findingIndex,
+      body.status as FindingStatus
+    );
+    if (!updated) {
+      throw new NotFoundException("Report or finding not found");
+    }
+    return apiOk(toAnalysisReportDto(updated), request);
   }
 }
 

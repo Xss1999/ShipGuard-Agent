@@ -10,11 +10,13 @@ import {
   ReportApiError,
   rejectAgentTask,
   requestManualRerun,
-  submitFeedback
+  submitFeedback,
+  updateFindingStatus
 } from "../report-api";
-import type { AgentTaskDto, AgentTaskType } from "@shipguard/shared";
+import type { AgentTaskDto, AgentTaskType, AnalysisReportDto } from "@shipguard/shared";
 import { buildReportViewModel, ChangeGraphViewModel } from "../report-view-model";
 import { ReportSessionTracker } from "./report-session-tracker";
+import { FindingsPanelClient } from "./findings-panel-client";
 
 const REPORT_FEEDBACK_LABEL_VALUES = [
   "false_positive",
@@ -114,73 +116,11 @@ export default async function ReportPage({
             <p>{viewModel.summary}</p>
           </section>
 
-          <section>
-            <h2>Findings</h2>
-            {viewModel.findings.length > 0 ? (
-              <div className="stack">
-                {viewModel.findings.map((finding, index) => (
-                  <article className="findingItem" key={finding.id ?? `${finding.title}-${index}`}>
-                    <div className="itemHeader">
-                      <strong>{finding.title}</strong>
-                      <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-                        {(finding as any).category ? (
-                          <span className={`categoryBadge cat-${(finding as any).category}`}>
-                            {(finding as any).category}
-                          </span>
-                        ) : null}
-                        <span>{finding.severity}</span>
-                        {typeof (finding as any).confidence === "number" ? (
-                          <span style={{ display: "inline-flex", alignItems: "center", gap: 6, fontSize: 12, color: "var(--muted)" }}>
-                            <span className="confidenceBar">
-                              <span className="confidenceBarFill" style={{ width: `${Math.round((finding as any).confidence * 100)}%` }} />
-                            </span>
-                            {Math.round((finding as any).confidence * 100)}%
-                          </span>
-                        ) : null}
-                        {finding.id ? (
-                          <code style={{ fontSize: 10, color: "var(--muted)", cursor: "pointer" }} title="Click to copy" onClick={() => navigator.clipboard?.writeText(finding.id)}>
-                            {finding.id.slice(0, 16)}…
-                          </code>
-                        ) : null}
-                      </div>
-                    </div>
-                    <p>{finding.description}</p>
-                    {finding.file_path ? (
-                      <code className="inlineCode">{finding.file_path}</code>
-                    ) : null}
-                    {Array.isArray((finding as any).source_refs) && (finding as any).source_refs.length > 0 ? (
-                      <div style={{ marginTop: 4 }}>
-                        {(finding as any).source_refs.map((ref: any, ri: number) => (
-                          <code key={ri} className="inlineCode" style={{ fontSize: 12, marginRight: 8 }}>
-                            {ref.path}{ref.start_line != null ? `:${ref.start_line}${ref.end_line != null ? `-${ref.end_line}` : ""}` : ""}
-                          </code>
-                        ))}
-                      </div>
-                    ) : null}
-                    {finding.recommendation ? (
-                      <p className="muted">{finding.recommendation}</p>
-                    ) : null}
-                    <form action={requestAgentTask} className="inlineForm">
-                      <input type="hidden" name="reportId" value={viewModel.reportId} />
-                      <input type="hidden" name="taskType" value="implement_fix" />
-                      <input type="hidden" name="sourceType" value="finding" />
-                      <input type="hidden" name="sourceIndex" value={index} />
-                      <input
-                        type="hidden"
-                        name="instructions"
-                        value="Generate a focused patch suggestion for this finding."
-                      />
-                      <button className="secondaryAction smallAction" type="submit">
-                        Request agent fix
-                      </button>
-                    </form>
-                  </article>
-                ))}
-              </div>
-            ) : (
-              <p className="muted">No findings were reported.</p>
-            )}
-          </section>
+          <FindingsPanelClient
+            findings={viewModel.findings}
+            reportId={viewModel.reportId}
+            onReportUpdate={() => {}}
+          />
 
           <section>
             <h2>Missing Tests</h2>

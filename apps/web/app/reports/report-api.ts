@@ -168,6 +168,27 @@ async function transitionAgentTask(
   return readApiResponse<AgentTaskDto>(response);
 }
 
+/** 更新报告中指定 finding 的状态（acknowledge/dismiss/fixed） */
+export async function updateFindingStatus(
+  reportId: string,
+  findingIndex: number,
+  status: string
+): Promise<AnalysisReportDto> {
+  const response = await fetch(
+    `${apiBaseUrl()}/api/v1/reports/${reportId}/findings/${findingIndex}/status`,
+    {
+      method: "PATCH",
+      headers: {
+        ...internalHeaders(),
+        "Content-Type": "application/json"
+      },
+      body: JSON.stringify({ status }),
+      cache: "no-store"
+    }
+  );
+  return readApiResponse<AnalysisReportDto>(response);
+}
+
 async function readApiResponse<T>(response: Response): Promise<T> {
   const body = (await response.json().catch(() => null)) as
     | ApiResponse<T>

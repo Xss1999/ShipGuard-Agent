@@ -412,6 +412,12 @@ export interface ShipGuardStore {
   getGithubCheckRunByReport(
     reportId: string
   ): Promise<GithubCheckRunRecord | null>;
+  /** 更新报告中指定 finding 的状态 */
+  updateFindingStatus(
+    reportId: string,
+    findingIndex: number,
+    status: import("@shipguard/shared").FindingStatus
+  ): Promise<AnalysisReportRecord | null>;
   getReportAccessContext(reportId: string): Promise<ReportAccessContext | null>;
   createManualAnalysisJob(input: ManualAnalysisJobInput): Promise<PullRequestSyncResult | null>;
   createReportFeedback(input: {

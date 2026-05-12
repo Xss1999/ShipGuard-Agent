@@ -1420,6 +1420,26 @@ export class PrismaShipGuardStore implements ShipGuardStore {
     });
   }
 
+  /** 更新报告中指定 finding 的状态（JSON 列内修改） */
+  async updateFindingStatus(
+    reportId: string,
+    findingIndex: number,
+    status: import("@shipguard/shared").FindingStatus
+  ): Promise<AnalysisReportRecord | null> {
+    const report = await (this.prisma as any).analysisReport.findUnique({
+      where: { id: reportId }
+    });
+    if (!report) return null;
+    const findings = report.findings as any[];
+    if (findingIndex < 0 || findingIndex >= findings.length) return null;
+    findings[findingIndex] = { ...findings[findingIndex], status };
+    const updated = await (this.prisma as any).analysisReport.update({
+      where: { id: reportId },
+      data: { findings }
+    });
+    return this.toAnalysisReportRecord(updated);
+  }
+
   private toAnalysisReportRecord(report: any): AnalysisReportRecord {
     return {
       id: report.id,

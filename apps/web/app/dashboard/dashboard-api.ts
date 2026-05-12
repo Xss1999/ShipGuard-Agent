@@ -221,3 +221,38 @@ export interface AuditLogEntryDto {
   metadata: Record<string, unknown>;
   created_at: string;
 }
+
+/* 仓库设置相关类型 */
+
+export interface RiskPathDto {
+  id: string;
+  name: string;
+  patterns: string[];
+  severity: string;
+  enabled: boolean;
+}
+
+export interface RepositorySettingsDto {
+  auto_analyze_pr: boolean;
+  publish_pr_comment: boolean;
+  fail_check_on_high_risk: boolean;
+  ruleset_version: string;
+  enabled_template_rules: Record<string, boolean>;
+  risk_paths: RiskPathDto[];
+}
+
+/** 获取仓库设置 */
+export async function fetchRepoSettings(repoId: string): Promise<RepositorySettingsDto> {
+  return apiGet<RepositorySettingsDto>(`/api/v1/repositories/${repoId}/settings`);
+}
+
+/** 更新仓库设置 */
+export async function updateRepoSettings(
+  repoId: string,
+  settings: Partial<RepositorySettingsDto>
+): Promise<RepositorySettingsDto> {
+  return apiPatch<RepositorySettingsDto>(
+    `/api/v1/repositories/${repoId}/settings`,
+    settings
+  );
+}
