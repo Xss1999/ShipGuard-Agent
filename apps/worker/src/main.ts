@@ -1,7 +1,9 @@
 import "dotenv/config";
-import { ANALYSIS_QUEUE_NAME, AnalysisJobQueuePayload } from "@shipguard/shared";
+import { ANALYSIS_QUEUE_NAME, AnalysisJobQueuePayload, PLAN_ANALYSIS_QUEUE_NAME, PlanAnalysisJobQueuePayload } from "@shipguard/shared";
 import { Worker as BullMqWorker } from "bullmq";
 import { AnalysisJobProcessor } from "./analysis/analysis-job-processor";
+import { PlanAnalysisProcessor } from "./analysis/plan-analysis-processor";
+import { IssueToPlanEngine } from "./analysis/issue-to-plan-engine";
 import { LlmAnalysisEngine } from "./analysis/llm-analysis-engine";
 import { GitHubAppPrContextClient } from "./github/github-app-pr-context-client";
 import { GitHubAppCheckPublisher } from "./github/github-check-publisher";
@@ -13,10 +15,12 @@ async function bootstrap(): Promise<void> {
   const store = new PrismaWorkerStore();
   await store.connect();
 
+  const llmGateway = new DeepSeekLlmGateway();
+
   const processor = new AnalysisJobProcessor(
     store,
     new GitHubAppPrContextClient(),
-    new LlmAnalysisEngine(new DeepSeekLlmGateway()),
+    new LlmAnalysisEngine(llmGateway),
     new GitHubAppCheckPublisher()
   );
   const worker = new BullMqWorker<AnalysisJobQueuePayload>(
@@ -32,8 +36,25 @@ async function bootstrap(): Promise<void> {
     }
   );
 
+  const planProcessor = new PlanAnalysisProcessor(
+    store,
+    new IssueToPlanEngine(llmGateway)
+  );
+  const planWorker = new BullMqWorker<PlanAnalysisJobQueuePayload>(
+    PLAN_ANALYSIS_QUEUE_NAME,
+    async (job) => {
+      await planProcessor.process(job.data);
+    },
+    {
+      connection: redisOptionsFromUrl(
+        process.env.REDIS_URL ?? "redis://127.0.0.1:6379/0"
+      ),
+      concurrency: 1
+    }
+  );
+
   const shutdown = async () => {
-    await worker.close();
+    await Promise.all([worker.close(), planWorker.close()]);
     await store.disconnect();
   };
 

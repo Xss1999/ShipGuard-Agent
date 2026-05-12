@@ -170,6 +170,11 @@ export interface WorkerStore {
   saveGithubCheckRun(record: GithubCheckRunRecord): Promise<void>;
   listEnabledRulesByOrganization(organizationId: string): Promise<CustomRuleForAnalysis[]>;
   listActiveTeamMemories(organizationId: string, repoId?: string): Promise<TeamMemoryForAnalysis[]>;
+  getEngineeringPlan(planId: string): Promise<EngineeringPlanRecord | null>;
+  updateEngineeringPlan(planId: string, data: Partial<Pick<EngineeringPlanRecord, "status" | "requirementSummary" | "clarifyingQuestions" | "affectedModules" | "riskPaths" | "relevantHistory" | "recommendedSteps" | "testPlan" | "ownerSuggestions" | "agentSuitability" | "uncertaintyNotes" | "sourceRefs" | "planVersion" | "error">>): Promise<void>;
+  getRepositoryWithLanguages(repositoryId: string): Promise<{ fullName: string; primaryLanguage: string | null } | null>;
+  listRecentPRs(repositoryId: string, limit: number): Promise<RecentPrRecord[]>;
+  listRepositoryRiskPaths(repositoryId: string): Promise<RepositoryRiskPathRecord[]>;
 }
 
 export interface CustomRuleForAnalysis {
@@ -187,4 +192,37 @@ export interface TeamMemoryForAnalysis {
   scope: string;
   content: string;
   confidence: number;
+}
+
+export interface EngineeringPlanRecord {
+  id: string;
+  organizationId: string;
+  repositoryId: string;
+  sourceType: string;
+  sourceId: string;
+  sourceUrl: string | null;
+  status: string;
+  requirementSummary: string;
+  clarifyingQuestions: unknown[];
+  affectedModules: unknown[];
+  riskPaths: unknown[];
+  relevantHistory: unknown[];
+  recommendedSteps: unknown[];
+  testPlan: unknown[];
+  ownerSuggestions: unknown[];
+  agentSuitability: unknown | null;
+  uncertaintyNotes: unknown[];
+  sourceRefs: unknown[];
+  planVersion: number;
+  error: string | null;
+}
+
+export interface RepositoryRiskPathRecord {
+  pattern: string;
+  reason: string;
+}
+
+export interface RecentPrRecord {
+  title: string;
+  riskLevel: string;
 }

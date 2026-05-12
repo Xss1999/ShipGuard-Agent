@@ -966,6 +966,33 @@ export interface EngineeringPlanDto {
 
 export const PLAN_ANALYSIS_QUEUE_NAME = "shipguard.plan_analysis" as const;
 
+export interface SourceProviderType {
+  key: "github" | "jira" | "linear";
+  label: string;
+}
+
+export interface SourceIssue {
+  title: string;
+  body: string | null;
+  labels: string[];
+  url: string;
+  author: string;
+  created_at: string;
+}
+
+export type NotificationType = "high_risk_pr" | "blocker_finding" | "report_ready" | "plan_ready" | "rule_violation";
+
+export type NotificationSeverity = "info" | "warning" | "critical";
+
+export interface NotificationPayload {
+  organizationId: string;
+  type: NotificationType;
+  title: string;
+  message: string;
+  url?: string;
+  severity: NotificationSeverity;
+}
+
 export interface PlanAnalysisJobQueuePayload {
   plan_id: string;
   organization_id: string;

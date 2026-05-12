@@ -7,7 +7,10 @@ import {
   GithubCheckRunRecord,
   PullRequestContextRecord,
   TeamMemoryForAnalysis,
-  WorkerStore
+  WorkerStore,
+  EngineeringPlanRecord,
+  RecentPrRecord,
+  RepositoryRiskPathRecord
 } from "./worker-store.port";
 
 export class PrismaWorkerStore implements WorkerStore {
@@ -250,6 +253,101 @@ export class PrismaWorkerStore implements WorkerStore {
       content: m.content,
       confidence: m.confidence
     }));
+  }
+
+  async getEngineeringPlan(planId: string): Promise<EngineeringPlanRecord | null> {
+    const plan = await (this.prisma as any).engineeringPlan.findUnique({
+      where: { id: planId }
+    });
+    if (!plan) return null;
+    return {
+      id: plan.id,
+      organizationId: plan.organizationId,
+      repositoryId: plan.repositoryId,
+      sourceType: plan.sourceType,
+      sourceId: plan.sourceId,
+      sourceUrl: plan.sourceUrl,
+      status: plan.status,
+      requirementSummary: plan.requirementSummary,
+      clarifyingQuestions: plan.clarifyingQuestions ?? [],
+      affectedModules: plan.affectedModules ?? [],
+      riskPaths: plan.riskPaths ?? [],
+      relevantHistory: plan.relevantHistory ?? [],
+      recommendedSteps: plan.recommendedSteps ?? [],
+      testPlan: plan.testPlan ?? [],
+      ownerSuggestions: plan.ownerSuggestions ?? [],
+      agentSuitability: plan.agentSuitability ?? null,
+      uncertaintyNotes: plan.uncertaintyNotes ?? [],
+      sourceRefs: plan.sourceRefs ?? [],
+      planVersion: plan.planVersion ?? 1,
+      error: plan.error ?? null
+    };
+  }
+
+  async updateEngineeringPlan(planId: string, data: Partial<Pick<EngineeringPlanRecord, "status" | "requirementSummary" | "clarifyingQuestions" | "affectedModules" | "riskPaths" | "relevantHistory" | "recommendedSteps" | "testPlan" | "ownerSuggestions" | "agentSuitability" | "uncertaintyNotes" | "sourceRefs" | "planVersion" | "error">>): Promise<void> {
+    const updateData: Record<string, unknown> = {};
+    if (data.status !== undefined) updateData.status = data.status;
+    if (data.requirementSummary !== undefined) updateData.requirementSummary = data.requirementSummary;
+    if (data.clarifyingQuestions !== undefined) updateData.clarifyingQuestions = data.clarifyingQuestions;
+    if (data.affectedModules !== undefined) updateData.affectedModules = data.affectedModules;
+    if (data.riskPaths !== undefined) updateData.riskPaths = data.riskPaths;
+    if (data.relevantHistory !== undefined) updateData.relevantHistory = data.relevantHistory;
+    if (data.recommendedSteps !== undefined) updateData.recommendedSteps = data.recommendedSteps;
+    if (data.testPlan !== undefined) updateData.testPlan = data.testPlan;
+    if (data.ownerSuggestions !== undefined) updateData.ownerSuggestions = data.ownerSuggestions;
+    if (data.agentSuitability !== undefined) updateData.agentSuitability = data.agentSuitability;
+    if (data.uncertaintyNotes !== undefined) updateData.uncertaintyNotes = data.uncertaintyNotes;
+    if (data.sourceRefs !== undefined) updateData.sourceRefs = data.sourceRefs;
+    if (data.planVersion !== undefined) updateData.planVersion = data.planVersion;
+    if (data.error !== undefined) updateData.error = data.error;
+    await (this.prisma as any).engineeringPlan.update({
+      where: { id: planId },
+      data: updateData
+    });
+  }
+
+  async getRepositoryWithLanguages(repositoryId: string): Promise<{ fullName: string; primaryLanguage: string | null } | null> {
+    const repo = await (this.prisma as any).repository.findUnique({
+      where: { id: repositoryId }
+    });
+    if (!repo) return null;
+    return {
+      fullName: repo.fullName,
+      primaryLanguage: repo.settings ? (repo.settings as any).primaryLanguage ?? null : null
+    };
+  }
+
+  async listRecentPRs(repositoryId: string, limit: number): Promise<RecentPrRecord[]> {
+    const reports = await (this.prisma as any).analysisReport.findMany({
+      where: { repositoryId },
+      orderBy: { generatedAt: "desc" },
+      take: limit,
+      select: { summary: true, riskLevel: true }
+    });
+    return reports.map((r: any) => ({
+      title: r.summary ?? "",
+      riskLevel: r.riskLevel ?? "medium"
+    }));
+  }
+
+  async listRepositoryRiskPaths(repositoryId: string): Promise<RepositoryRiskPathRecord[]> {
+    const repo = await (this.prisma as any).repository.findUnique({
+      where: { id: repositoryId }
+    });
+    if (!repo?.settings) return [];
+    const settings = repo.settings as any;
+    const riskPaths: Array<{ patterns?: string[]; name?: string; severity?: string }> = settings.risk_paths ?? [];
+    const result: RepositoryRiskPathRecord[] = [];
+    for (const rp of riskPaths) {
+      if (!rp.patterns) continue;
+      for (const pattern of rp.patterns) {
+        result.push({
+          pattern,
+          reason: rp.name ?? pattern
+        });
+      }
+    }
+    return result;
   }
 
   private toChangeGraphData(graph: ChangeGraphRecord): Record<string, unknown> {

@@ -19,6 +19,7 @@ import {
   ShipGuardStore
 } from "./persistence/shipguard-store.port";
 import { RequirePermission } from "./authz/rbac.guard";
+import { RuleCandidateBatchScannerService } from "./rule-candidate-batch-scanner.service";
 
 const VALID_SEVERITIES = new Set(["low", "medium", "high", "critical"]);
 const VALID_RULE_TYPES = new Set([
@@ -34,7 +35,10 @@ const VALID_RULE_TYPES = new Set([
 
 @Controller()
 export class RulesController {
-  constructor(@Inject(SHIPGUARD_STORE) private readonly store: ShipGuardStore) {}
+  constructor(
+    @Inject(SHIPGUARD_STORE) private readonly store: ShipGuardStore,
+    private readonly batchScanner: RuleCandidateBatchScannerService
+  ) {}
 
   @Get("/api/v1/orgs/:orgId/rules")
   @RequirePermission("report:read")
@@ -55,6 +59,14 @@ export class RulesController {
       rules.map((rule) => this.toResponse(rule)),
       request
     );
+  }
+
+  @Post("/api/v1/orgs/:orgId/rules/candidates/scan")
+  @RequirePermission("repo:rules")
+  @HttpCode(200)
+  async scanCandidates(@Param("orgId") orgId: string, @Req() request: Request): Promise<unknown> {
+    const created = await this.batchScanner.scanOrganization(orgId);
+    return apiOk({ candidates_created: created }, request);
   }
 
   @Post("/api/v1/orgs/:orgId/rules")

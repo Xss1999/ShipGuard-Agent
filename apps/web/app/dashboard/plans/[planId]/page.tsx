@@ -71,7 +71,7 @@ export default async function PlanDetailPage({
         </div>
       </section>
 
-      {plan ? <PlanDetailClient plan={plan} /> : (
+      {plan ? <PlanDetailClient plan={plan} githubLogin={login} githubId={gid} /> : (
         <p className="muted" style={{ marginTop: 24 }}>Plan not found.</p>
       )}
     </main>

@@ -1,5 +1,8 @@
 "use client";
 
+import { useState } from "react";
+import { apiPatch, apiPost } from "../../dashboard-api";
+
 const SEVERITY_COLORS: Record<string, string> = {
   low: "text-green-600 bg-green-50",
   medium: "text-yellow-600 bg-yellow-50",
@@ -47,19 +50,75 @@ interface PlanDetail {
   updated_at: string;
 }
 
-export function PlanDetailClient({ plan }: { plan: PlanDetail }) {
+export function PlanDetailClient({ plan, githubLogin, githubId }: { plan: PlanDetail; githubLogin: string; githubId?: number }) {
+  const [status, setStatus] = useState(plan.status);
+  const [loading, setLoading] = useState(false);
+
+  async function handleStatusUpdate(newStatus: string) {
+    setLoading(true);
+    try {
+      const updated = await apiPatch<PlanDetail>(`/api/v1/plans/${plan.id}/status`, { status: newStatus }, githubLogin, githubId);
+      setStatus(updated.status);
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Failed to update plan status");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleReAnalyze() {
+    setLoading(true);
+    try {
+      const updated = await apiPost<PlanDetail>(`/api/v1/plans/${plan.id}/re-analyze`, {}, githubLogin, githubId);
+      setStatus(updated.status);
+    } catch (e) {
+      alert(e instanceof Error ? e.message : "Failed to re-analyze plan");
+    } finally {
+      setLoading(false);
+    }
+  }
+
   return (
     <div className="space-y-6 mt-4">
       {/* Header */}
       <div className="flex items-center gap-3">
-        <span className={`text-xs px-2 py-0.5 rounded ${STATUS_BADGE[plan.status] ?? ""}`}>
-          {plan.status}
+        <span className={`text-xs px-2 py-0.5 rounded ${STATUS_BADGE[status] ?? ""}`}>
+          {status}
         </span>
         {plan.source_url && (
           <a href={plan.source_url} target="_blank" rel="noopener noreferrer" className="text-xs text-blue-600 hover:underline">
             View Source →
           </a>
         )}
+        <div className="flex gap-2 ml-auto">
+          {status === "ready" && (
+            <>
+              <button
+                onClick={() => handleStatusUpdate("adopted")}
+                disabled={loading}
+                className="text-xs px-3 py-1 rounded bg-green-600 text-white hover:bg-green-700 disabled:opacity-50"
+              >
+                Adopt
+              </button>
+              <button
+                onClick={() => handleStatusUpdate("dismissed")}
+                disabled={loading}
+                className="text-xs px-3 py-1 rounded bg-gray-500 text-white hover:bg-gray-600 disabled:opacity-50"
+              >
+                Dismiss
+              </button>
+            </>
+          )}
+          {status !== "analyzing" && (
+            <button
+              onClick={handleReAnalyze}
+              disabled={loading}
+              className="text-xs px-3 py-1 rounded bg-blue-600 text-white hover:bg-blue-700 disabled:opacity-50"
+            >
+              Re-analyze
+            </button>
+          )}
+        </div>
       </div>
 
       {/* Clarifying Questions */}

@@ -11,7 +11,10 @@ import {
   WorkerRepositoryRecord,
   WorkerStore,
   CustomRuleForAnalysis,
-  TeamMemoryForAnalysis
+  TeamMemoryForAnalysis,
+  EngineeringPlanRecord,
+  RecentPrRecord,
+  RepositoryRiskPathRecord
 } from "../persistence/worker-store.port";
 
 interface QueuedJobOptions {
@@ -225,6 +228,9 @@ export class InMemoryWorkerStore implements WorkerStore {
   }
 
   readonly customRules: CustomRuleForAnalysis[] = [];
+  readonly engineeringPlans: EngineeringPlanRecord[] = [];
+  readonly recentPRs: RecentPrRecord[] = [];
+  readonly repositoryRiskPaths: RepositoryRiskPathRecord[] = [];
 
   async listEnabledRulesByOrganization(organizationId: string): Promise<CustomRuleForAnalysis[]> {
     return this.customRules.filter((r) => (r.scope as any)?.organizationId === organizationId || r.id.includes(organizationId));
@@ -232,6 +238,30 @@ export class InMemoryWorkerStore implements WorkerStore {
 
   async listActiveTeamMemories(): Promise<TeamMemoryForAnalysis[]> {
     return [];
+  }
+
+  async getEngineeringPlan(planId: string): Promise<EngineeringPlanRecord | null> {
+    return this.engineeringPlans.find((p) => p.id === planId) ?? null;
+  }
+
+  async updateEngineeringPlan(planId: string, data: Partial<Pick<EngineeringPlanRecord, "status" | "requirementSummary" | "clarifyingQuestions" | "affectedModules" | "riskPaths" | "relevantHistory" | "recommendedSteps" | "testPlan" | "ownerSuggestions" | "agentSuitability" | "uncertaintyNotes" | "sourceRefs" | "planVersion" | "error">>): Promise<void> {
+    const plan = this.engineeringPlans.find((p) => p.id === planId);
+    if (!plan) throw new Error(`Plan not found: ${planId}`);
+    Object.assign(plan, data);
+  }
+
+  async getRepositoryWithLanguages(repositoryId: string): Promise<{ fullName: string; primaryLanguage: string | null } | null> {
+    const repo = this.repositories.find((r) => r.id === repositoryId);
+    if (!repo) return null;
+    return { fullName: repo.fullName, primaryLanguage: null };
+  }
+
+  async listRecentPRs(_repositoryId: string, _limit: number): Promise<RecentPrRecord[]> {
+    return this.recentPRs;
+  }
+
+  async listRepositoryRiskPaths(_repositoryId: string): Promise<RepositoryRiskPathRecord[]> {
+    return this.repositoryRiskPaths;
   }
 
   private mustGetJob(analysisJobId: string): WorkerAnalysisJobRecord {

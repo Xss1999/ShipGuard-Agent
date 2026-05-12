@@ -2,6 +2,7 @@ import { Inject, Injectable, Optional } from "@nestjs/common";
 import { GITHUB_PROVIDER, PlanSource } from "@shipguard/shared";
 import { stableId } from "../ids";
 import { ANALYSIS_QUEUE, AnalysisQueue } from "../queues/analysis-queue.port";
+import { PLAN_ANALYSIS_QUEUE, PlanAnalysisQueue } from "../queues/plan-analysis-queue.port";
 import { ShipGuardStore } from "../persistence/shipguard-store.port";
 import {
   mapInstallationCreatedPayload,
@@ -37,7 +38,10 @@ export class GitHubWebhookService {
     private readonly store: ShipGuardStore,
     @Optional()
     @Inject(ANALYSIS_QUEUE)
-    private readonly queue?: AnalysisQueue
+    private readonly queue?: AnalysisQueue,
+    @Optional()
+    @Inject(PLAN_ANALYSIS_QUEUE)
+    private readonly planAnalysisQueue?: PlanAnalysisQueue
   ) {}
 
   async handle(envelope: GitHubWebhookEnvelope): Promise<GitHubWebhookResult> {
@@ -136,6 +140,14 @@ export class GitHubWebhookService {
           sourceUrl: mapped.issue.htmlUrl,
           status: "draft",
           requirementSummary: mapped.issue.title
+        });
+
+        await this.planAnalysisQueue?.enqueue({
+          plan_id: planId,
+          organization_id: mapped.organization.id,
+          repository_id: mapped.repository.id,
+          source_type: "github_issue",
+          source_id: String(mapped.issue.number)
         });
 
         await this.store.appendAuditLog({
