@@ -1,13 +1,19 @@
 "use client";
 
 import { useState, useCallback } from "react";
-import {
-  FINDING_CATEGORIES,
-  FINDING_STATUSES,
-  type AnalysisFindingDto,
-  type AnalysisReportDto
-} from "@shipguard/shared";
+import type { AnalysisFindingDto, AnalysisReportDto } from "@shipguard/shared";
 import { updateFindingStatus } from "../report-api";
+
+/** 内联常量 — 避免从 @shipguard/shared 导入运行时值触发 Turbopack ESM/CJS 冲突 */
+const FINDING_CATEGORIES = [
+  "test_gap", "migration", "security", "performance",
+  "compatibility", "maintainability", "requirement_mismatch",
+  "dependency_risk", "prompt_injection", "unknown_risk"
+] as const;
+
+const FINDING_STATUSES = [
+  "open", "acknowledged", "fixed", "dismissed", "false_positive"
+] as const;
 
 /** 状态 badge 颜色映射 */
 const STATUS_STYLES: Record<string, string> = {
