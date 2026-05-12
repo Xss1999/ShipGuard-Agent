@@ -12,6 +12,7 @@ import {
   OpenCodeAdapter
 } from "./ports";
 import { redactSecrets } from "./security/redaction";
+import { logger } from "./structured-logger";
 
 const execFileAsync = promisify(execFile);
 
@@ -63,24 +64,24 @@ export class AgentTaskProcessor implements AgentTaskProcessorPort {
     }
 
     await this.store.markTaskRunning(task.id);
-    console.log(`[agent-runner] task ${task.id} running (type=${task.taskType}, repo=${task.repositoryFullName})`);
+    logger.info("AgentRunner", `Task ${task.id} running`, { type: task.taskType, repo: task.repositoryFullName });
     try {
-      console.log(`[agent-runner] task ${task.id} preparing workspace`);
+      logger.info("AgentRunner", `Task ${task.id} preparing workspace`);
       const workspace = await this.workspace.prepareWorkspace({
         agentTaskId: task.id,
         repositoryFullName: task.repositoryFullName,
         headSha: task.headSha,
         providerInstallationId: task.providerInstallationId
       });
-      console.log(`[agent-runner] task ${task.id} workspace ready at ${workspace.cwd}`);
+      logger.info("AgentRunner", `Task ${task.id} workspace ready`, { cwd: workspace.cwd });
       const prompt = buildPrompt(task);
-      console.log(`[agent-runner] task ${task.id} starting OpenCode (prompt=${prompt.length} chars)`);
+      logger.info("AgentRunner", `Task ${task.id} starting OpenCode`, { promptLength: prompt.length });
       const result = await this.opencode.run({
         cwd: workspace.cwd,
         prompt,
         env: buildSanitizedChildEnv()
       });
-      console.log(`[agent-runner] task ${task.id} OpenCode finished (exit=${result.exitCode}, duration=${result.durationMs}ms, stdout=${result.stdout.length}b, stderr=${result.stderr.length}b)`);
+      logger.info("AgentRunner", `Task ${task.id} OpenCode finished`, { exitCode: result.exitCode, durationMs: result.durationMs, stdoutBytes: result.stdout.length, stderrBytes: result.stderr.length });
       await this.store.saveActionLog({
         id: `action_log_${task.id}_${Date.now()}`,
         agentTaskId: task.id,
@@ -108,15 +109,15 @@ export class AgentTaskProcessor implements AgentTaskProcessorPort {
       const changedFiles = splitLines(
         await gitOutput(workspace.cwd, ["diff", "--name-only"])
       );
-      console.log(`[agent-runner] task ${task.id} patch extracted (${patchText.length} chars, ${changedFiles.length} files)`);
+      logger.info("AgentRunner", `Task ${task.id} patch extracted`, { patchChars: patchText.length, fileCount: changedFiles.length });
       if (patchText.trim().length === 0) {
-        console.log(`[agent-runner] task ${task.id} no patch produced`);
+        logger.warn("AgentRunner", `Task ${task.id} no patch produced`);
         await this.store.markTaskFailed(task.id, "opencode_no_patch", "OpenCode produced no patch");
         return;
       }
 
       const parsed = parseOpenCodeOutput(result.stdout);
-      console.log(`[agent-runner] task ${task.id} saving patch (confidence=${parsed.confidence})`);
+      logger.info("AgentRunner", `Task ${task.id} saving patch`, { confidence: parsed.confidence });
       await this.store.savePatch({
         id: `patch_${task.id}`,
         agentTaskId: task.id,
@@ -135,7 +136,7 @@ export class AgentTaskProcessor implements AgentTaskProcessorPort {
         patchText,
         changedFiles
       });
-      console.log(`[agent-runner] task ${task.id} verification ${verification.status} (${verification.steps.map((s) => `${s.name}=${s.status}`).join(", ")})`);
+      logger.info("AgentRunner", `Task ${task.id} verification complete`, { status: verification.status, steps: verification.steps.map((s) => `${s.name}=${s.status}`).join(", ") });
       await this.store.saveSandboxRun({
         id: `sandbox_${task.id}`,
         agentTaskId: task.id,
@@ -151,17 +152,17 @@ export class AgentTaskProcessor implements AgentTaskProcessorPort {
       });
 
       if (verification.status === "passed") {
-        console.log(`[agent-runner] task ${task.id} completed successfully`);
+        logger.info("AgentRunner", `Task ${task.id} completed successfully`);
         await this.store.markTaskCompleted(task.id);
       } else {
-        console.log(`[agent-runner] task ${task.id} verification failed: ${firstFailureMessage(verification.steps)}`);
+        logger.warn("AgentRunner", `Task ${task.id} verification failed`, { reason: firstFailureMessage(verification.steps) });
         await this.store.markTaskVerificationFailed(
           task.id,
           firstFailureMessage(verification.steps)
         );
       }
     } catch (error) {
-      console.error(`[agent-runner] task ${task.id} error:`, error instanceof Error ? error.message : error);
+      logger.error("AgentRunner", `Task ${task.id} error`, { error: error instanceof Error ? redactSecrets(error.message) : String(error) });
       await this.store.markTaskFailed(
         task.id,
         "agent_runner_error",

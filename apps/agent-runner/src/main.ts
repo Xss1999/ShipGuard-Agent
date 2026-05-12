@@ -4,10 +4,11 @@ import { AgentTaskProcessor } from "./agent-task-processor";
 import { GitHubAppWorkspaceClient } from "./github-workspace-client";
 import { OpenCodeCliAdapter } from "./opencode-adapter";
 import { PrismaAgentRunnerStore } from "./persistence/prisma-agent-runner-store";
+import { logger } from "./structured-logger";
 
 async function main(): Promise<void> {
   if (process.env.OPENCODE_ENABLED !== "true") {
-    console.log("shipguard_agent_runner disabled because OPENCODE_ENABLED is not true");
+    logger.info("AgentRunner", "Disabled: OPENCODE_ENABLED is not true");
     setInterval(() => undefined, 60_000);
     return;
   }
@@ -44,11 +45,11 @@ async function main(): Promise<void> {
     process.exit(0);
   });
 
-  console.log(`shipguard_agent_runner consuming ${AGENT_TASK_QUEUE_NAME}`);
+  logger.info("AgentRunner", `Consuming queue: ${AGENT_TASK_QUEUE_NAME}`);
 }
 
 void main().catch((error) => {
-  console.error(error);
+  logger.error("AgentRunner", "Fatal error", { error: error instanceof Error ? error.message : String(error) });
   process.exit(1);
 });
 

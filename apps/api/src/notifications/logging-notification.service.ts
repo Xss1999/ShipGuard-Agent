@@ -1,10 +1,15 @@
 import { Injectable } from "@nestjs/common";
 import { NotificationPayload } from "@shipguard/shared";
 import { NotificationPort } from "./notification.port";
+import { logger } from "../common/structured-logger";
 
 @Injectable()
 export class LoggingNotificationService implements NotificationPort {
   async send(payload: NotificationPayload): Promise<void> {
-    console.log(`[Notification] [${payload.severity}] [${payload.type}] ${payload.title}: ${payload.message}${payload.url ? ` (${payload.url})` : ""}`);
+    logger.info("Notification", `${payload.title}: ${payload.message}`, {
+      severity: payload.severity,
+      type: payload.type,
+      url: payload.url
+    });
   }
 }

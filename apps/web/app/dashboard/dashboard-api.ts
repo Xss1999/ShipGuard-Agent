@@ -294,3 +294,13 @@ export async function updateNotificationConfig(
     config
   );
 }
+
+/**
+ * 构建导出下载 URL（用于浏览器端下载）
+ * 返回可直接用于 window.open / fetch 的完整 URL
+ */
+export function buildExportUrl(path: string, format: "json" | "csv"): string {
+  const base = apiBaseUrl();
+  const sep = path.includes("?") ? "&" : "?";
+  return `${base}${path}${sep}format=${format}`;
+}

@@ -21,7 +21,7 @@ import {
 import {
   RATE_LIMITER,
   RATE_LIMIT_CONFIGS,
-  RateLimitConfigs
+  TieredRateLimitConfigs
 } from "./common/rate-limit.guard";
 import { SlidingWindowRateLimiter } from "./common/sliding-window-rate-limiter";
 
@@ -1035,14 +1035,15 @@ describe("ShipGuard Sprint 1 API", () => {
 describe("Rate limiting", () => {
   let app: INestApplication;
 
-  const tightConfigs: RateLimitConfigs = {
-    api: { windowMs: 1000, maxRequests: 3 },
+  const tightConfigs: TieredRateLimitConfigs = {
+    apiRead: { windowMs: 1000, maxRequests: 3 },
+    apiWrite: { windowMs: 1000, maxRequests: 3 },
     webhook: { windowMs: 1000, maxRequests: 2 }
   };
 
   beforeEach(async () => {
     process.env.SHIPGUARD_INTERNAL_API_TOKEN = INTERNAL_TOKEN;
-    const limiter = new SlidingWindowRateLimiter(tightConfigs.api);
+    const limiter = new SlidingWindowRateLimiter(tightConfigs.apiRead);
     const store = new InMemoryShipGuardStore();
     const queue = new InMemoryAnalysisQueue();
     const agentTaskQueue = new InMemoryAgentTaskQueue();

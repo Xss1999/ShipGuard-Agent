@@ -1,8 +1,9 @@
 "use client";
 
-import { useState, useCallback } from "react";
+import { useState, useCallback, useRef, useEffect } from "react";
 import Link from "next/link";
 import type { RepoDto, ReportListItemDto, ReportListResultDto } from "../dashboard-api";
+import { buildExportUrl } from "../dashboard-api";
 
 const RISK_LEVELS = ["low", "medium", "high", "critical"];
 const RECOMMENDATIONS = [
@@ -40,6 +41,19 @@ export function ReportsClient({
   const [findingSeverity, setFindingSeverity] = useState(initialFilters.finding_severity ?? "");
   const [search, setSearch] = useState(initialFilters.search ?? "");
   const [sort, setSort] = useState(initialFilters.sort ?? "newest");
+  const [exportOpen, setExportOpen] = useState(false);
+  const exportRef = useRef<HTMLDivElement>(null);
+
+  // 点击外部关闭导出下拉
+  useEffect(() => {
+    function handleClick(e: MouseEvent) {
+      if (exportRef.current && !exportRef.current.contains(e.target as Node)) {
+        setExportOpen(false);
+      }
+    }
+    if (exportOpen) document.addEventListener("mousedown", handleClick);
+    return () => document.removeEventListener("mousedown", handleClick);
+  }, [exportOpen]);
 
   const buildUrl = useCallback(
     (cursor?: string) => {
@@ -133,6 +147,67 @@ export function ReportsClient({
             {activeFilterCount > 0 && (
               <span className="muted">{activeFilterCount} active</span>
             )}
+            <div ref={exportRef} style={{ position: "relative" }}>
+              <button
+                className="secondaryAction smallAction"
+                onClick={() => setExportOpen((p) => !p)}
+              >
+                Export
+              </button>
+              {exportOpen && (
+                <div
+                  style={{
+                    position: "absolute",
+                    right: 0,
+                    top: "100%",
+                    marginTop: 4,
+                    background: "var(--surface)",
+                    border: "1px solid var(--border)",
+                    borderRadius: 6,
+                    boxShadow: "0 4px 12px rgba(0,0,0,0.15)",
+                    zIndex: 50,
+                    minWidth: 140
+                  }}
+                >
+                  <button
+                    style={{
+                      display: "block",
+                      width: "100%",
+                      padding: "8px 14px",
+                      border: "none",
+                      background: "none",
+                      cursor: "pointer",
+                      textAlign: "left",
+                      fontSize: 14
+                    }}
+                    onClick={() => {
+                      setExportOpen(false);
+                      window.open(buildExportUrl(`/api/v1/orgs/${orgId}/reports/export`, "csv"), "_blank");
+                    }}
+                  >
+                    Export CSV
+                  </button>
+                  <button
+                    style={{
+                      display: "block",
+                      width: "100%",
+                      padding: "8px 14px",
+                      border: "none",
+                      background: "none",
+                      cursor: "pointer",
+                      textAlign: "left",
+                      fontSize: 14
+                    }}
+                    onClick={() => {
+                      setExportOpen(false);
+                      window.open(buildExportUrl(`/api/v1/orgs/${orgId}/reports/export`, "json"), "_blank");
+                    }}
+                  >
+                    Export JSON
+                  </button>
+                </div>
+              )}
+            </div>
             <button className="secondaryAction smallAction" onClick={resetFilters}>
               Reset
             </button>

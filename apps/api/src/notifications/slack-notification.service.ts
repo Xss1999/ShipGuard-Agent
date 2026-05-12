@@ -1,6 +1,7 @@
 import { Injectable } from "@nestjs/common";
 import { NotificationPayload } from "@shipguard/shared";
 import { NotificationPort } from "./notification.port";
+import { logger } from "../common/structured-logger";
 
 @Injectable()
 export class SlackNotificationService implements NotificationPort {
@@ -12,7 +13,7 @@ export class SlackNotificationService implements NotificationPort {
 
   async send(payload: NotificationPayload): Promise<void> {
     if (!this.webhookUrl) {
-      console.log(`[SlackNotification] SLACK_WEBHOOK_URL not configured, skipping: ${payload.title}`);
+      logger.info("SlackNotification", "SLACK_WEBHOOK_URL not configured, skipping notification", { title: payload.title });
       return;
     }
 
@@ -54,7 +55,7 @@ export class SlackNotificationService implements NotificationPort {
     });
 
     if (!response.ok) {
-      console.error(`[SlackNotification] Failed to send: ${response.status} ${response.statusText}`);
+      logger.error("SlackNotification", "Failed to send Slack notification", { status: response.status, statusText: response.statusText });
     }
   }
 }

@@ -61,6 +61,7 @@ import { NotificationService } from "./notifications/notification.service";
 import { RuleCandidateGenerator } from "./rule-candidate-generator.service";
 import { RuleCandidateBatchScannerService } from "./rule-candidate-batch-scanner.service";
 import { NotificationConfigController } from "./notification-config.controller";
+import { ExportController } from "./export.controller";
 
 @Module({
   controllers: [
@@ -84,7 +85,8 @@ import { NotificationConfigController } from "./notification-config.controller";
     ReportSessionsController,
     AuditLogController,
     PlansController,
-    NotificationConfigController
+    NotificationConfigController,
+    ExportController
   ],
   providers: [
     PrismaService,

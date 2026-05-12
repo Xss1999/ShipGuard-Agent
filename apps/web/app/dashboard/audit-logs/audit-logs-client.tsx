@@ -2,6 +2,7 @@
 
 import { useState, Fragment } from "react";
 import type { AuditLogEntryDto } from "../dashboard-api";
+import { buildExportUrl } from "../dashboard-api";
 
 const ACTIONS = [
   "create",
@@ -139,6 +140,18 @@ export function AuditLogsClient({
               }}
             >
               Reset
+            </button>
+            <button
+              className="secondaryAction smallAction"
+              onClick={() => {
+                const params = new URLSearchParams();
+                params.set("format", "csv");
+                if (actionFilter) params.set("action", actionFilter);
+                if (resourceTypeFilter) params.set("resource_type", resourceTypeFilter);
+                window.open(buildExportUrl(`/api/v1/orgs/${orgId}/audit-logs/export?${params.toString()}`, "csv"), "_blank");
+              }}
+            >
+              Export CSV
             </button>
           </div>
         </div>

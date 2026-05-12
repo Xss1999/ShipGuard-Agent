@@ -1,7 +1,13 @@
 import { Controller, Get, Inject, Req } from "@nestjs/common";
 import { Request } from "express";
+import { ANALYSIS_QUEUE_NAME, PLAN_ANALYSIS_QUEUE_NAME, AGENT_TASK_QUEUE_NAME } from "@shipguard/shared";
+import { Queue } from "bullmq";
 import { apiOk } from "./common/api-response";
 import { SHIPGUARD_STORE, ShipGuardStore } from "./persistence/shipguard-store.port";
+import { redisOptionsFromUrl } from "./queues/redis-options";
+
+/** 应用启动时间，用于计算 uptime */
+const STARTED_AT = Date.now();
 
 @Controller()
 export class HealthController {
@@ -31,26 +37,56 @@ export class HealthController {
       dbStatus = "error";
     }
 
-    // Redis 连通性 — 通过环境变量检查
-    const redisUrl = process.env.REDIS_URL;
-    let redisStatus = redisUrl ? "ok" : "not_configured";
-    // 尝试通过 BullMQ queue 检查 Redis 连通性
-    // （BullMQ 连接失败会在启动时暴露，此处简化判断）
+    // Redis 连通性 + 队列深度
+    let redisStatus = "ok";
+    let queues = { analysis: -1, plan_analysis: -1, agent_task: -1 };
+    try {
+      const redisUrl = process.env.REDIS_URL ?? "redis://127.0.0.1:6379/0";
+      const connection = redisOptionsFromUrl(redisUrl);
+
+      const [analysisQ, planQ, agentQ] = await Promise.all([
+        this.getQueueWaitingCount(ANALYSIS_QUEUE_NAME, connection),
+        this.getQueueWaitingCount(PLAN_ANALYSIS_QUEUE_NAME, connection),
+        this.getQueueWaitingCount(AGENT_TASK_QUEUE_NAME, connection)
+      ]);
+
+      queues = { analysis: analysisQ, plan_analysis: planQ, agent_task: agentQ };
+    } catch {
+      redisStatus = "error";
+    }
+
+    const uptimeSeconds = Math.floor((Date.now() - STARTED_AT) / 1000);
 
     const result = {
       api: "ok" as const,
       db: dbStatus,
       redis: redisStatus,
+      queues,
+      uptime_seconds: uptimeSeconds,
       node_env: process.env.NODE_ENV ?? "unknown",
       version: process.env.npm_package_version ?? "unknown",
       timestamp: new Date().toISOString()
     };
 
-    const overallStatus = dbStatus === "ok" ? "ok" : "degraded";
+    const overallStatus = dbStatus === "ok" && redisStatus === "ok" ? "ok" : "degraded";
 
     return apiOk(
       { status: overallStatus, ...result },
       request
     );
+  }
+
+  /** 获取 BullMQ Queue 的 waiting 数量，用完即关闭连接 */
+  private async getQueueWaitingCount(
+    queueName: string,
+    connection: ReturnType<typeof redisOptionsFromUrl>
+  ): Promise<number> {
+    const queue = new Queue(queueName, { connection });
+    try {
+      const counts = await queue.getJobCounts("waiting", "delayed", "prioritized");
+      return counts.waiting + counts.delayed + (counts.prioritized ?? 0);
+    } finally {
+      await queue.close();
+    }
   }
 }
