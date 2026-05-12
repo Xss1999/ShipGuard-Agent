@@ -1,0 +1,64 @@
+import { redirect } from "next/navigation";
+import { currentSession } from "../../auth/server-session";
+import Link from "next/link";
+import { apiGet, type OrgDto, type RepoDto, type MemberDto, type Paginated } from "../dashboard-api";
+import { AdminClient } from "./admin-client";
+
+export default async function AdminPage() {
+  const session = await currentSession();
+  if (!session) redirect("/auth/github/start?return_to=/dashboard/admin");
+
+  const orgs = await apiGet<OrgDto[]>("/api/v1/organizations", session.login, session.githubId);
+  const org = orgs[0];
+  let repos: RepoDto[] = [];
+  let members: MemberDto[] = [];
+  if (org) {
+    const reposResult = await apiGet<Paginated<RepoDto>>(
+      `/api/v1/orgs/${org.id}/repositories?limit=50`,
+      session.login,
+      session.githubId
+    );
+    repos = reposResult.items;
+    members = await apiGet<MemberDto[]>(
+      `/api/v1/orgs/${org.id}/members`,
+      session.login,
+      session.githubId
+    );
+  }
+
+  const currentUserId = `user_github_${session.githubId}`;
+
+  return (
+    <main className="shell">
+      <section className="topbar">
+        <div>
+          <p className="eyebrow">Admin</p>
+          <h1>Admin Panel</h1>
+          <p className="muted">
+            {org ? `${org.name} · ${session.login}` : session.login}
+          </p>
+        </div>
+        <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
+          <Link href="/dashboard" className="secondaryAction smallAction">Dashboard</Link>
+          <Link href="/dashboard/settings" className="secondaryAction smallAction">Settings</Link>
+          <Link href="/dashboard/rules" className="secondaryAction smallAction">Rules</Link>
+          <Link href="/dashboard/reports" className="secondaryAction smallAction">Reports</Link>
+          <form action="/auth/logout" method="post">
+            <button className="secondaryAction smallAction" type="submit">Sign out</button>
+          </form>
+        </div>
+      </section>
+
+      {org ? (
+        <AdminClient
+          org={org}
+          repos={repos}
+          members={members}
+          currentUserId={currentUserId}
+        />
+      ) : (
+        <p className="muted" style={{ marginTop: 24 }}>No organization found.</p>
+      )}
+    </main>
+  );
+}

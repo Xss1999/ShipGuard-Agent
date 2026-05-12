@@ -60,6 +60,7 @@ import { SlackNotificationService } from "./notifications/slack-notification.ser
 import { NotificationService } from "./notifications/notification.service";
 import { RuleCandidateGenerator } from "./rule-candidate-generator.service";
 import { RuleCandidateBatchScannerService } from "./rule-candidate-batch-scanner.service";
+import { NotificationConfigController } from "./notification-config.controller";
 
 @Module({
   controllers: [
@@ -82,7 +83,8 @@ import { RuleCandidateBatchScannerService } from "./rule-candidate-batch-scanner
     ReportsController,
     ReportSessionsController,
     AuditLogController,
-    PlansController
+    PlansController,
+    NotificationConfigController
   ],
   providers: [
     PrismaService,

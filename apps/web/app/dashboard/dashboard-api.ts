@@ -256,3 +256,41 @@ export async function updateRepoSettings(
     settings
   );
 }
+
+/* Admin 相关类型 */
+
+export interface HealthDetailDto {
+  status: string;
+  api: string;
+  db: string;
+  redis: string;
+  node_env: string;
+  version: string;
+  timestamp: string;
+}
+
+export interface NotificationConfigDto {
+  slack_webhook_url: string;
+  enabled_types: Record<string, boolean>;
+}
+
+/** 获取系统健康详情 */
+export async function fetchHealthDetail(): Promise<HealthDetailDto> {
+  return apiGet<HealthDetailDto>("/healthz/detail");
+}
+
+/** 获取通知配置 */
+export async function fetchNotificationConfig(orgId: string): Promise<NotificationConfigDto> {
+  return apiGet<NotificationConfigDto>(`/api/v1/orgs/${orgId}/notifications/config`);
+}
+
+/** 更新通知配置 */
+export async function updateNotificationConfig(
+  orgId: string,
+  config: Partial<NotificationConfigDto>
+): Promise<NotificationConfigDto> {
+  return apiPatch<NotificationConfigDto>(
+    `/api/v1/orgs/${orgId}/notifications/config`,
+    config
+  );
+}
