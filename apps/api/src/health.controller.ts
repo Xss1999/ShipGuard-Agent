@@ -12,7 +12,7 @@ const STARTED_AT = Date.now();
 @Controller()
 export class HealthController {
   constructor(
-    private readonly prisma: PrismaService
+    @Inject(PrismaService) private readonly prisma: PrismaService
   ) {}
 
   @Get("/healthz")
