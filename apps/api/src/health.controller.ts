@@ -3,7 +3,7 @@ import { Request } from "express";
 import { ANALYSIS_QUEUE_NAME, PLAN_ANALYSIS_QUEUE_NAME, AGENT_TASK_QUEUE_NAME } from "@shipguard/shared";
 import { Queue } from "bullmq";
 import { apiOk } from "./common/api-response";
-import { SHIPGUARD_STORE, ShipGuardStore } from "./persistence/shipguard-store.port";
+import { PrismaService } from "./persistence/prisma/prisma.service";
 import { redisOptionsFromUrl } from "./queues/redis-options";
 
 /** 应用启动时间，用于计算 uptime */
@@ -12,7 +12,7 @@ const STARTED_AT = Date.now();
 @Controller()
 export class HealthController {
   constructor(
-    @Inject(SHIPGUARD_STORE) private readonly store: ShipGuardStore
+    private readonly prisma: PrismaService
   ) {}
 
   @Get("/healthz")
@@ -29,10 +29,10 @@ export class HealthController {
   /** 详细健康检查 — 供 Admin 面板使用 */
   @Get("/healthz/detail")
   async getHealthDetail(@Req() request: Request): Promise<unknown> {
-    // DB 连通性
+    // DB 连通性 — 使用简单 SELECT 1，不依赖业务方法
     let dbStatus = "ok";
     try {
-      await this.store.getAlphaMetrics(new Date());
+      await this.prisma.$queryRaw`SELECT 1`;
     } catch {
       dbStatus = "error";
     }
