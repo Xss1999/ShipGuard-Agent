@@ -4,6 +4,7 @@ import {
   Controller,
   Get,
   Inject,
+  Logger,
   NotFoundException,
   Param,
   Post,
@@ -19,6 +20,7 @@ import {
 } from "@shipguard/shared";
 import { Request } from "express";
 import { apiOk } from "./common/api-response";
+import { GitHubPrService } from "./github-pr.service";
 import {
   AgentPatchRecord,
   AgentTaskRecord,
@@ -30,9 +32,12 @@ import { AGENT_TASK_QUEUE, AgentTaskQueue } from "./queues/agent-task-queue.port
 
 @Controller()
 export class AgentTasksController {
+  private readonly logger = new Logger(AgentTasksController.name);
+
   constructor(
     @Inject(SHIPGUARD_STORE) private readonly store: ShipGuardStore,
-    @Inject(AGENT_TASK_QUEUE) private readonly queue: AgentTaskQueue
+    @Inject(AGENT_TASK_QUEUE) private readonly queue: AgentTaskQueue,
+    private readonly githubPrService: GitHubPrService
   ) {}
 
   @Post("/api/v1/agent-tasks")
@@ -76,6 +81,27 @@ export class AgentTasksController {
       throw new NotFoundException("Agent task not found");
     }
     return apiOk(toAgentTaskDto(task), request);
+  }
+
+  @Get("/api/v1/orgs/:orgId/agent-tasks")
+  async listByOrg(
+    @Param("orgId") orgId: string,
+    @Query() query: { cursor?: string; limit?: string },
+    @Req() request: Request
+  ): Promise<unknown> {
+    const limit = Math.min(Math.max(parseInt(query.limit ?? "50", 10) || 50, 1), 200);
+    const result = await this.store.listAgentTasksByOrg(
+      orgId,
+      { cursor: query.cursor, limit }
+    );
+    return apiOk(
+      {
+        items: result.items.map(toAgentTaskDto),
+        next_cursor: result.next_cursor,
+        has_more: result.has_more
+      },
+      request
+    );
   }
 
   @Get("/api/v1/reports/:reportId/agent-tasks")
@@ -141,6 +167,48 @@ export class AgentTasksController {
     return apiOk(toAgentTaskDto(task!), request);
   }
 
+  @Post("/api/v1/agent-tasks/:taskId/draft-pr")
+  async createDraftPR(
+    @Param("taskId") taskId: string,
+    @Req() request: Request
+  ): Promise<unknown> {
+    const current = await this.requireTask(taskId);
+    if (current.status !== "approved") {
+      throw new BadRequestException("Only approved agent tasks can create draft PRs");
+    }
+
+    try {
+      const result = await this.githubPrService.createDraftPR(taskId);
+
+      await this.store.appendAuditLog({
+        organizationId: current.organizationId,
+        actorType: "internal",
+        action: "agent_task_draft_pr_created",
+        resourceType: "agent_task",
+        resourceId: taskId,
+        metadata: {
+          report_id: current.analysisReportId,
+          task_type: current.taskType,
+          pr_number: result.prNumber,
+          pr_url: result.prUrl,
+          branch_name: result.branchName
+        }
+      });
+
+      return apiOk({
+        task_id: taskId,
+        draft_pr: {
+          pr_number: result.prNumber,
+          pr_url: result.prUrl,
+          branch_name: result.branchName
+        }
+      }, request);
+    } catch (err: any) {
+      this.logger.error(`Failed to create draft PR for task ${taskId}: ${err.message}`, err.stack);
+      throw new BadRequestException(`Failed to create draft PR: ${err.message}`);
+    }
+  }
+
   private async requireTask(taskId: string): Promise<AgentTaskRecord> {
     const task = await this.store.getAgentTask(taskId);
     if (!task) {
@@ -178,6 +246,7 @@ function normalizeCreateInput(
   taskType: AgentTaskType;
   source: Record<string, unknown>;
   instructions: string;
+  provider?: string;
 } {
   if (!body || typeof body !== "object") {
     throw new BadRequestException("Request body is required");
@@ -197,7 +266,8 @@ function normalizeCreateInput(
     reportId: body.report_id,
     taskType: body.task_type as AgentTaskType,
     source,
-    instructions
+    instructions,
+    provider: body.provider
   };
 }
 

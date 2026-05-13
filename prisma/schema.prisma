@@ -36,6 +36,9 @@ model Organization {
   findingFeedbacks  FindingFeedback[]
   reportSessions    ReportSession[]
   engineeringPlans  EngineeringPlan[]
+  releases          Release[]
+  releaseReports    ReleaseReport[]
+  rolloutPlans      RolloutPlan[]
 
   @@map("organizations")
 }
@@ -159,6 +162,9 @@ model Repository {
   agentActionLogs    AgentActionLog[]
   sandboxRuns        SandboxRun[]
   engineeringPlans   EngineeringPlan[]
+  releases           Release[]
+  releaseReports     ReleaseReport[]
+  rolloutPlans       RolloutPlan[]
 
   @@unique([provider, providerRepoId])
   @@index([organizationId])
@@ -678,4 +684,81 @@ model EngineeringPlan {
   @@index([repositoryId])
   @@index([status])
   @@map("engineering_plans")
+}
+
+model Release {
+  id                String   @id
+  organizationId    String   @map("organization_id")
+  repositoryId      String   @map("repository_id")
+  versionTag        String   @map("version_tag")
+  targetBranch      String   @default("main") @map("target_branch")
+  headSha           String?  @map("head_sha")
+  status            String   @default("planned")
+  releaseType       String   @default("standard") @map("release_type")
+  includedPrIds     Json     @default("[]") @map("included_pr_ids")
+  releaseRecommendation String? @map("release_recommendation")
+  riskSummary       String?  @map("risk_summary")
+  createdBy         String?  @map("created_by")
+  releasedAt        DateTime? @map("released_at") @db.Timestamptz(6)
+  rolledBackAt      DateTime? @map("rolled_back_at") @db.Timestamptz(6)
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization  Organization    @relation(fields: [organizationId], references: [id])
+  repository    Repository      @relation(fields: [repositoryId], references: [id])
+  releaseReport ReleaseReport?
+  rolloutPlan   RolloutPlan?
+
+  @@unique([repositoryId, versionTag])
+  @@index([organizationId])
+  @@index([status])
+  @@map("releases")
+}
+
+model ReleaseReport {
+  id                         String   @id
+  organizationId             String   @map("organization_id")
+  repositoryId               String   @map("repository_id")
+  releaseId                  String   @unique @map("release_id")
+  riskLevel                  String   @map("risk_level")
+  releaseRecommendation      String   @map("release_recommendation")
+  includedPrs                Json     @default("[]") @map("included_prs")
+  migrationRisks             Json     @default("[]") @map("migration_risks")
+  featureFlagRecommendations Json     @default("[]") @map("feature_flag_recommendations")
+  monitoringPlan             Json     @default("[]") @map("monitoring_plan")
+  riskJustification          String?  @map("risk_justification")
+  sourceRefs                 Json     @default("[]") @map("source_refs")
+  generatedAt                DateTime @default(now()) @map("generated_at") @db.Timestamptz(6)
+  createdAt                  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                  DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  repository   Repository   @relation(fields: [repositoryId], references: [id])
+  release      Release      @relation(fields: [releaseId], references: [id])
+
+  @@index([organizationId])
+  @@map("release_reports")
+}
+
+model RolloutPlan {
+  id                       String   @id
+  organizationId           String   @map("organization_id")
+  repositoryId             String   @map("repository_id")
+  releaseId                String   @unique @map("release_id")
+  rolloutStrategy          String   @default("full") @map("rollout_strategy")
+  rolloutSteps             Json     @default("[]") @map("rollout_steps")
+  rollbackSteps            Json     @default("[]") @map("rollback_steps")
+  approvalRequirements     Json     @default("[]") @map("approval_requirements")
+  rollbackTriggers         Json     @default("[]") @map("rollback_triggers")
+  estimatedDurationMinutes Int?     @map("estimated_duration_minutes")
+  uncertaintyNotes         Json     @default("[]") @map("uncertainty_notes")
+  createdAt                DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  repository   Repository   @relation(fields: [repositoryId], references: [id])
+  release      Release      @relation(fields: [releaseId], references: [id])
+
+  @@index([organizationId])
+  @@map("rollout_plans")
 }

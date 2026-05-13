@@ -550,7 +550,7 @@ export interface ValueReportDto {
   total_sessions: number;
 }
 
-export const EXTERNAL_AGENT_PROVIDERS = ["opencode_cli"] as const;
+export const EXTERNAL_AGENT_PROVIDERS = ["opencode_cli", "deepseek_api", "openai_api"] as const;
 
 export type ExternalAgentProvider = (typeof EXTERNAL_AGENT_PROVIDERS)[number];
 
@@ -629,6 +629,7 @@ export interface CreateAgentTaskInput {
   task_type: AgentTaskType;
   source: Record<string, unknown>;
   instructions?: string;
+  provider?: ExternalAgentProvider;
 }
 
 export interface AgentTaskQueuePayload {
@@ -980,7 +981,7 @@ export interface SourceIssue {
   created_at: string;
 }
 
-export type NotificationType = "high_risk_pr" | "blocker_finding" | "report_ready" | "plan_ready" | "rule_violation";
+export type NotificationType = "high_risk_pr" | "blocker_finding" | "report_ready" | "plan_ready" | "rule_violation" | "test";
 
 export type NotificationSeverity = "info" | "warning" | "critical";
 

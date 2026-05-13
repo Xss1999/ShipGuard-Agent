@@ -5,6 +5,8 @@ import { OpenCodeAdapter, OpenCodeRunResult } from "./ports";
 const MAX_OUTPUT_BYTES = 20 * 1024 * 1024;
 
 export class OpenCodeCliAdapter implements OpenCodeAdapter {
+  readonly name = "opencode_cli";
+
   constructor(
     private readonly command = process.env.OPENCODE_COMMAND ?? "opencode",
     private readonly agentName = process.env.OPENCODE_AGENT_NAME ?? "shipguard-patch",

@@ -10,6 +10,9 @@ import { OrganizationsController } from "./organizations.controller";
 import { OpsController } from "./ops.controller";
 import { PullRequestsController } from "./pull-requests.controller";
 import { RepositoriesController } from "./repositories.controller";
+import { GitHubPrService } from "./github-pr.service";
+import { ReleaseAnalysisService } from "./release-analysis.service";
+import { ReleasesController } from "./releases.controller";
 import {
   GITHUB_REPO_PERMISSION_CHECKER,
   GitHubAppRepoPermissionChecker
@@ -61,6 +64,7 @@ import { NotificationService } from "./notifications/notification.service";
 import { RuleCandidateGenerator } from "./rule-candidate-generator.service";
 import { RuleCandidateBatchScannerService } from "./rule-candidate-batch-scanner.service";
 import { NotificationConfigController } from "./notification-config.controller";
+import { MetricsController } from "./metrics.controller";
 import { ExportController } from "./export.controller";
 
 @Module({
@@ -86,11 +90,15 @@ import { ExportController } from "./export.controller";
     AuditLogController,
     PlansController,
     NotificationConfigController,
-    ExportController
+    ExportController,
+    MetricsController,
+    ReleasesController
   ],
   providers: [
     PrismaService,
     PrismaShipGuardStore,
+    GitHubPrService,
+    ReleaseAnalysisService,
     BullMqAnalysisQueue,
     BullMqAgentTaskQueue,
     BullMqPlanAnalysisQueue,

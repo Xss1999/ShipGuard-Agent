@@ -43,6 +43,7 @@ export default async function AdminPage() {
           <Link href="/dashboard/settings" className="secondaryAction smallAction">Settings</Link>
           <Link href="/dashboard/rules" className="secondaryAction smallAction">Rules</Link>
           <Link href="/dashboard/reports" className="secondaryAction smallAction">Reports</Link>
+          <Link href="/dashboard/agent-tasks" className="secondaryAction smallAction">Agent Tasks</Link><Link href="/dashboard/releases" className="secondaryAction smallAction">Releases</Link>
           <form action="/auth/logout" method="post">
             <button className="secondaryAction smallAction" type="submit">Sign out</button>
           </form>

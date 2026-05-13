@@ -55,6 +55,7 @@ export default async function DashboardPage() {
           <Link href="/dashboard/members" className="secondaryAction smallAction">Members</Link>
           <Link href="/dashboard/settings" className="secondaryAction smallAction">Settings</Link>
           <Link href="/dashboard/audit-logs" className="secondaryAction smallAction">Audit Log</Link>
+          <Link href="/dashboard/agent-tasks" className="secondaryAction smallAction">Agent Tasks</Link><Link href="/dashboard/releases" className="secondaryAction smallAction">Releases</Link>
           <form action="/auth/logout" method="post">
             <button className="secondaryAction smallAction" type="submit">Sign out</button>
           </form>
@@ -68,9 +69,7 @@ export default async function DashboardPage() {
           <PrTable prs={prs} repos={repos} />
         </>
       ) : (
-        <p className="muted" style={{ marginTop: 24 }}>
-          No organizations found. Install ShipGuard on a GitHub repository to get started.
-        </p>
+        <EmptyStateNoOrg />
       )}
     </main>
   );
@@ -195,8 +194,31 @@ function PrTable({ prs, repos }: { prs: PrListItemDto[]; repos: RepoDto[] }) {
           </table>
         </div>
       ) : (
-        <p className="muted">No pull requests found.</p>
+        <div style={{ padding: 24, textAlign: "center" }}>
+          <p className="muted" style={{ fontSize: 16 }}>No pull requests found yet.</p>
+          <p className="muted">Open a PR on a monitored repository to see your first analysis.</p>
+        </div>
       )}
+    </section>
+  );
+}
+
+function EmptyStateNoOrg() {
+  const installUrl =
+    process.env.NEXT_PUBLIC_GITHUB_APP_INSTALL_URL ??
+    "https://github.com/apps/ShipGuard-Agent/installations/new";
+
+  return (
+    <section className="opsPanel" style={{ marginTop: 24 }}>
+      <div style={{ padding: 40, textAlign: "center" }}>
+        <h2 style={{ marginBottom: 8 }}>Welcome to ShipGuard!</h2>
+        <p className="muted" style={{ maxWidth: 480, margin: "0 auto 16px" }}>
+          No organizations found. Install the ShipGuard GitHub App on a repository to get started with automated PR analysis.
+        </p>
+        <a className="primaryAction" href={installUrl} style={{ display: "inline-block" }}>
+          Install GitHub App
+        </a>
+      </div>
     </section>
   );
 }

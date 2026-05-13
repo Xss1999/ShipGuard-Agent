@@ -5,12 +5,16 @@ import {
   Inject,
   Patch,
   Param,
+  Post,
   Req
 } from "@nestjs/common";
 import { Request } from "express";
 import { apiOk } from "./common/api-response";
 import { RequirePermission } from "./authz/rbac.guard";
 import { PrismaService } from "./persistence/prisma/prisma.service";
+import { NOTIFICATION_PORT } from "./notifications/notification.port";
+import { NotificationPort } from "./notifications/notification.port";
+import { logger } from "./common/structured-logger";
 
 /** 通知配置 DTO */
 interface NotificationConfigDto {
@@ -31,7 +35,10 @@ const DEFAULT_CONFIG: NotificationConfigDto = {
 
 @Controller()
 export class NotificationConfigController {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Inject(NOTIFICATION_PORT) private readonly notifier: NotificationPort
+  ) {}
 
   @Get("/api/v1/orgs/:orgId/notifications/config")
   @RequirePermission("report:read")
@@ -64,6 +71,38 @@ export class NotificationConfigController {
     await this.upsertConfig(orgId, current);
 
     return apiOk(current, request);
+  }
+
+  /** 测试 Slack 通知 — 发送一条测试消息验证 Webhook 配置 */
+  @Post("/api/v1/orgs/:orgId/notifications/test")
+  @RequirePermission("repo:rules")
+  async testNotification(
+    @Param("orgId") orgId: string,
+    @Req() request: Request
+  ): Promise<unknown> {
+    const config = await this.loadConfig(orgId);
+    if (!config.slack_webhook_url) {
+      return apiOk({ sent: false, reason: "slack_webhook_url not configured" }, request);
+    }
+
+    try {
+      await this.notifier.send({
+        type: "test",
+        organizationId: orgId,
+        title: "ShipGuard Test Notification",
+        message: `This is a test notification from ShipGuard.\nOrganization: ${orgId}\nTime: ${new Date().toISOString()}`,
+        severity: "info",
+        url: undefined
+      });
+      logger.info("NotificationConfig", "Test notification sent", { orgId });
+      return apiOk({ sent: true }, request);
+    } catch (error) {
+      logger.error("NotificationConfig", "Test notification failed", {
+        orgId,
+        error: error instanceof Error ? error.message : String(error)
+      });
+      return apiOk({ sent: false, reason: error instanceof Error ? error.message : "Unknown error" }, request);
+    }
   }
 
   private async loadConfig(orgId: string): Promise<NotificationConfigDto> {

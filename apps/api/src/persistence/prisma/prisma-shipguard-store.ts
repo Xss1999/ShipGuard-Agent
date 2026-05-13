@@ -26,7 +26,14 @@ import {
   EngineeringPlanRecord,
   FindingFeedbackRecord,
   GithubCheckRunRecord,
+  GitHubInstallationRecord,
   InstallationSyncInput,
+  CreateReleaseInput,
+  CreateReleaseReportInput,
+  CreateRolloutPlanInput,
+  ReleaseRecord,
+  ReleaseReportRecord,
+  RolloutPlanRecord,
   ManualAnalysisJobInput,
   OrganizationMemberRecord,
   OrganizationRecord,
@@ -219,6 +226,23 @@ export class PrismaShipGuardStore implements ShipGuardStore {
       where: { id: repositoryId }
     });
     return repository ? this.toRepositoryRecord(repository) : null;
+  }
+
+  async getGitHubInstallation(installationId: string): Promise<GitHubInstallationRecord | null> {
+    const installation = await (this.prisma as any).githubInstallation.findUnique({
+      where: { id: installationId }
+    });
+    if (!installation) return null;
+    return {
+      id: installation.id,
+      organizationId: installation.organizationId,
+      providerInstallationId: Number(installation.providerInstallationId),
+      accountLogin: installation.accountLogin,
+      accountType: installation.accountType,
+      permissions: installation.permissions ?? {},
+      repositorySelection: installation.repositorySelection ?? null,
+      suspendedAt: installation.suspendedAt ?? null
+    };
   }
 
   async updateRepositorySettings(
@@ -931,6 +955,29 @@ export class PrismaShipGuardStore implements ShipGuardStore {
   ): Promise<{ items: AgentTaskRecord[]; next_cursor: string | null; has_more: boolean }> {
     const limit = pagination?.limit ?? 50;
     const where: Record<string, unknown> = { analysisReportId: reportId };
+    if (pagination?.cursor) {
+      where.createdAt = { lt: new Date(pagination.cursor) };
+    }
+    const rows = await (this.prisma as any).agentTask.findMany({
+      where,
+      include: { patch: true, sandboxRun: true },
+      orderBy: { createdAt: "desc" },
+      take: limit + 1
+    });
+    const hasMore = rows.length > limit;
+    const sliced = hasMore ? rows.slice(0, limit) : rows;
+    const items = sliced.map((task: any) => this.toAgentTaskRecord(task));
+    const lastItem = items[items.length - 1];
+    const nextCursor = hasMore && lastItem?.createdAt ? lastItem.createdAt.toISOString() : null;
+    return { items, next_cursor: nextCursor, has_more: hasMore };
+  }
+
+  async listAgentTasksByOrg(
+    organizationId: string,
+    pagination?: { cursor?: string; limit?: number }
+  ): Promise<{ items: AgentTaskRecord[]; next_cursor: string | null; has_more: boolean }> {
+    const limit = pagination?.limit ?? 50;
+    const where: Record<string, unknown> = { organizationId };
     if (pagination?.cursor) {
       where.createdAt = { lt: new Date(pagination.cursor) };
     }
@@ -2015,6 +2062,143 @@ export class PrismaShipGuardStore implements ShipGuardStore {
     }).catch(() => null);
     return row ? toEngineeringPlanRecord(row) : null;
   }
+
+  // Release Guard (P4)
+  async createRelease(input: CreateReleaseInput): Promise<ReleaseRecord> {
+    const row = await (this.prisma as any).release.create({
+      data: {
+        id: input.id,
+        organizationId: input.organizationId,
+        repositoryId: input.repositoryId,
+        versionTag: input.versionTag,
+        targetBranch: input.targetBranch ?? "main",
+        headSha: input.headSha ?? null,
+        releaseType: input.releaseType ?? "standard",
+        includedPrIds: input.includedPrIds ?? [],
+        createdBy: input.createdBy ?? null
+      }
+    });
+    return toReleaseRecord(row);
+  }
+
+  async getRelease(releaseId: string): Promise<ReleaseRecord | null> {
+    const row = await (this.prisma as any).release.findUnique({
+      where: { id: releaseId }
+    });
+    return row ? toReleaseRecord(row) : null;
+  }
+
+  async listReleasesByOrganization(
+    organizationId: string,
+    filters?: { repositoryId?: string; status?: string },
+    pagination?: { cursor?: string; limit?: number }
+  ): Promise<{ items: ReleaseRecord[]; next_cursor: string | null; has_more: boolean }> {
+    const limit = pagination?.limit ?? 50;
+    const where: any = { organizationId };
+    if (filters?.repositoryId) where.repositoryId = filters.repositoryId;
+    if (filters?.status) where.status = filters.status;
+
+    const rows = await (this.prisma as any).release.findMany({
+      where,
+      orderBy: { createdAt: "desc" },
+      take: limit + 1,
+      cursor: pagination?.cursor ? { id: pagination.cursor } : undefined,
+      skip: pagination?.cursor ? 1 : 0
+    });
+
+    const has_more = rows.length > limit;
+    const items = has_more ? rows.slice(0, -1) : rows;
+    return {
+      items: items.map(toReleaseRecord),
+      next_cursor: has_more ? items[items.length - 1].id : null,
+      has_more
+    };
+  }
+
+  async updateReleaseStatus(releaseId: string, status: string): Promise<ReleaseRecord | null> {
+    const data: any = { status };
+    if (status === "rolled_out") data.releasedAt = new Date();
+    if (status === "rolled_back") data.rolledBackAt = new Date();
+    const row = await (this.prisma as any).release.update({
+      where: { id: releaseId },
+      data
+    }).catch(() => null);
+    return row ? toReleaseRecord(row) : null;
+  }
+
+  async saveReleaseReport(input: CreateReleaseReportInput): Promise<ReleaseReportRecord> {
+    const row = await (this.prisma as any).releaseReport.upsert({
+      where: { releaseId: input.releaseId },
+      create: {
+        id: input.id,
+        organizationId: input.organizationId,
+        repositoryId: input.repositoryId,
+        releaseId: input.releaseId,
+        riskLevel: input.riskLevel,
+        releaseRecommendation: input.releaseRecommendation,
+        includedPrs: input.includedPrs ?? [],
+        migrationRisks: input.migrationRisks ?? [],
+        featureFlagRecommendations: input.featureFlagRecommendations ?? [],
+        monitoringPlan: input.monitoringPlan ?? [],
+        riskJustification: input.riskJustification ?? null,
+        sourceRefs: input.sourceRefs ?? []
+      },
+      update: {
+        riskLevel: input.riskLevel,
+        releaseRecommendation: input.releaseRecommendation,
+        includedPrs: input.includedPrs ?? [],
+        migrationRisks: input.migrationRisks ?? [],
+        featureFlagRecommendations: input.featureFlagRecommendations ?? [],
+        monitoringPlan: input.monitoringPlan ?? [],
+        riskJustification: input.riskJustification ?? null,
+        sourceRefs: input.sourceRefs ?? []
+      }
+    });
+    return toReleaseReportRecord(row);
+  }
+
+  async getReleaseReport(releaseId: string): Promise<ReleaseReportRecord | null> {
+    const row = await (this.prisma as any).releaseReport.findUnique({
+      where: { releaseId }
+    });
+    return row ? toReleaseReportRecord(row) : null;
+  }
+
+  async saveRolloutPlan(input: CreateRolloutPlanInput): Promise<RolloutPlanRecord> {
+    const row = await (this.prisma as any).rolloutPlan.upsert({
+      where: { releaseId: input.releaseId },
+      create: {
+        id: input.id,
+        organizationId: input.organizationId,
+        repositoryId: input.repositoryId,
+        releaseId: input.releaseId,
+        rolloutStrategy: input.rolloutStrategy ?? "full",
+        rolloutSteps: input.rolloutSteps ?? [],
+        rollbackSteps: input.rollbackSteps ?? [],
+        approvalRequirements: input.approvalRequirements ?? [],
+        rollbackTriggers: input.rollbackTriggers ?? [],
+        estimatedDurationMinutes: input.estimatedDurationMinutes ?? null,
+        uncertaintyNotes: input.uncertaintyNotes ?? []
+      },
+      update: {
+        rolloutStrategy: input.rolloutStrategy ?? undefined,
+        rolloutSteps: input.rolloutSteps ?? undefined,
+        rollbackSteps: input.rollbackSteps ?? undefined,
+        approvalRequirements: input.approvalRequirements ?? undefined,
+        rollbackTriggers: input.rollbackTriggers ?? undefined,
+        estimatedDurationMinutes: input.estimatedDurationMinutes ?? undefined,
+        uncertaintyNotes: input.uncertaintyNotes ?? undefined
+      }
+    });
+    return toRolloutPlanRecord(row);
+  }
+
+  async getRolloutPlan(releaseId: string): Promise<RolloutPlanRecord | null> {
+    const row = await (this.prisma as any).rolloutPlan.findUnique({
+      where: { releaseId }
+    });
+    return row ? toRolloutPlanRecord(row) : null;
+  }
 }
 
 function groupBy<T extends Record<string, unknown>>(
@@ -2283,6 +2467,65 @@ function toEngineeringPlanRecord(row: any): EngineeringPlanRecord {
     sourceRefs: row.sourceRefs ?? [],
     planVersion: row.planVersion,
     error: row.error,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt
+  };
+}
+
+function toReleaseRecord(row: any): ReleaseRecord {
+  return {
+    id: row.id,
+    organizationId: row.organizationId,
+    repositoryId: row.repositoryId,
+    versionTag: row.versionTag,
+    targetBranch: row.targetBranch,
+    headSha: row.headSha,
+    status: row.status,
+    releaseType: row.releaseType,
+    includedPrIds: row.includedPrIds ?? [],
+    releaseRecommendation: row.releaseRecommendation,
+    riskSummary: row.riskSummary,
+    createdBy: row.createdBy,
+    releasedAt: row.releasedAt,
+    rolledBackAt: row.rolledBackAt,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt
+  };
+}
+
+function toReleaseReportRecord(row: any): ReleaseReportRecord {
+  return {
+    id: row.id,
+    organizationId: row.organizationId,
+    repositoryId: row.repositoryId,
+    releaseId: row.releaseId,
+    riskLevel: row.riskLevel,
+    releaseRecommendation: row.releaseRecommendation,
+    includedPrs: row.includedPrs ?? [],
+    migrationRisks: row.migrationRisks ?? [],
+    featureFlagRecommendations: row.featureFlagRecommendations ?? [],
+    monitoringPlan: row.monitoringPlan ?? [],
+    riskJustification: row.riskJustification,
+    sourceRefs: row.sourceRefs ?? [],
+    generatedAt: row.generatedAt,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt
+  };
+}
+
+function toRolloutPlanRecord(row: any): RolloutPlanRecord {
+  return {
+    id: row.id,
+    organizationId: row.organizationId,
+    repositoryId: row.repositoryId,
+    releaseId: row.releaseId,
+    rolloutStrategy: row.rolloutStrategy,
+    rolloutSteps: row.rolloutSteps ?? [],
+    rollbackSteps: row.rollbackSteps ?? [],
+    approvalRequirements: row.approvalRequirements ?? [],
+    rollbackTriggers: row.rollbackTriggers ?? [],
+    estimatedDurationMinutes: row.estimatedDurationMinutes,
+    uncertaintyNotes: row.uncertaintyNotes ?? [],
     createdAt: row.createdAt,
     updatedAt: row.updatedAt
   };

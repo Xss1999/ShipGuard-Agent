@@ -1,7 +1,7 @@
 import { AgentTaskQueuePayload } from "@shipguard/shared";
 import { execFile } from "node:child_process";
-import { readFile, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { lstat, readdir, readFile, realpath, rm, writeFile } from "node:fs/promises";
+import { join, relative } from "node:path";
 import { promisify } from "node:util";
 import {
   AgentTaskProcessorOptions,
@@ -11,10 +11,14 @@ import {
   GitHubWorkspaceClient,
   OpenCodeAdapter
 } from "./ports";
+import { AgentRegistry } from "./agent-registry";
 import { redactSecrets } from "./security/redaction";
 import { logger } from "./structured-logger";
 
 const execFileAsync = promisify(execFile);
+
+/** 最大允许变更文件数 */
+const MAX_CHANGED_FILES = 200;
 
 const FORBIDDEN_PATHS = [
   /^\.env(?:\.|$)/,
@@ -22,16 +26,35 @@ const FORBIDDEN_PATHS = [
   /\.pem$/,
   /private-key/i,
   /secret/i,
-  /^deploy\/online\/.*\.env/i
+  /^deploy\/online\/.*\.env/i,
+  // 加固：阻止更多敏感文件路径
+  /\.key$/,
+  /\.p12$/,
+  /\.pfx$/,
+  /\.jks$/,
+  /\.keystore$/i,
+  /\.htpasswd$/i,
+  /\.netrc$/i,
+  /\.npmrc$/i,
+  /(^|\/)credentials(?:\.json)?$/i,
+  /(^|\/)service-account[^/]*\.json$/i,
+  /(^|\/)\.aws\//,
+  /(^|\/)\.ssh\//,
+  /(^|\/)id_rsa(?:\.pub)?$/,
+  /(^|\/)id_ed25519(?:\.pub)?$/
 ];
 
 const SECRET_LIKE_PATCH_PATTERNS = [
   /gh[pousr]_[A-Za-z0-9_]+/,
   /sk-[A-Za-z0-9_-]{12,}/,
+  /AKIA[A-Z0-9]{16}/,
   /postgres(?:ql)?:\/\/[^\s'"]+/i,
+  /mysql:\/\/[^\s'"]+/i,
+  /mongodb(?:\+srv)?:\/\/[^\s'"]+/i,
   /redis:\/\/[^\s'"]+/i,
-  /(?:api[_-]?key|token|secret|password)\s*[=:]\s*[^\s'"]+/i,
-  /-----BEGIN [^-]+ PRIVATE KEY-----/
+  /(?:api[_-]?key|token|secret|password|auth[_-]?token|access[_-]?key|private[_-]?key)\s*[=:]\s*[^\s'"]+/i,
+  /-----BEGIN [^-]+ PRIVATE KEY-----/,
+  /eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/
 ];
 
 interface VerificationStep {
@@ -50,7 +73,7 @@ export class AgentTaskProcessor implements AgentTaskProcessorPort {
   constructor(
     private readonly store: AgentRunnerStore,
     private readonly workspace: GitHubWorkspaceClient,
-    private readonly opencode: OpenCodeAdapter,
+    private readonly agentRegistry: AgentRegistry,
     private readonly options: AgentTaskProcessorOptions
   ) {}
 
@@ -75,13 +98,14 @@ export class AgentTaskProcessor implements AgentTaskProcessorPort {
       });
       logger.info("AgentRunner", `Task ${task.id} workspace ready`, { cwd: workspace.cwd });
       const prompt = buildPrompt(task);
-      logger.info("AgentRunner", `Task ${task.id} starting OpenCode`, { promptLength: prompt.length });
-      const result = await this.opencode.run({
+      const adapter = this.agentRegistry.get(task.provider);
+      logger.info("AgentRunner", `Task ${task.id} starting agent`, { provider: task.provider, adapter: adapter.name, promptLength: prompt.length });
+      const result = await adapter.run({
         cwd: workspace.cwd,
         prompt,
         env: buildSanitizedChildEnv()
       });
-      logger.info("AgentRunner", `Task ${task.id} OpenCode finished`, { exitCode: result.exitCode, durationMs: result.durationMs, stdoutBytes: result.stdout.length, stderrBytes: result.stderr.length });
+      logger.info("AgentRunner", `Task ${task.id} agent finished`, { adapter: adapter.name, exitCode: result.exitCode, durationMs: result.durationMs, stdoutBytes: result.stdout.length, stderrBytes: result.stderr.length });
       await this.store.saveActionLog({
         id: `action_log_${task.id}_${Date.now()}`,
         agentTaskId: task.id,
@@ -101,6 +125,8 @@ export class AgentTaskProcessor implements AgentTaskProcessorPort {
             ? "OpenCode timed out before producing a patch"
             : `OpenCode exited with code ${result.exitCode ?? "unknown"}`
         );
+        // 清理沙箱工作区
+        await this.cleanupWorkspace(workspace.cwd);
         return;
       }
 
@@ -113,6 +139,7 @@ export class AgentTaskProcessor implements AgentTaskProcessorPort {
       if (patchText.trim().length === 0) {
         logger.warn("AgentRunner", `Task ${task.id} no patch produced`);
         await this.store.markTaskFailed(task.id, "opencode_no_patch", "OpenCode produced no patch");
+        await this.cleanupWorkspace(workspace.cwd);
         return;
       }
 
@@ -161,6 +188,8 @@ export class AgentTaskProcessor implements AgentTaskProcessorPort {
           firstFailureMessage(verification.steps)
         );
       }
+      // 验证完成后清理沙箱工作区
+      await this.cleanupWorkspace(workspace.cwd);
     } catch (error) {
       logger.error("AgentRunner", `Task ${task.id} error`, { error: error instanceof Error ? redactSecrets(error.message) : String(error) });
       await this.store.markTaskFailed(
@@ -180,6 +209,8 @@ export class AgentTaskProcessor implements AgentTaskProcessorPort {
     changedFiles: string[];
   }): Promise<{ status: "passed" | "failed"; steps: VerificationStep[] }> {
     const steps: VerificationStep[] = [];
+
+    // Step 1: Patch 大小检查
     if (Buffer.byteLength(input.patchText, "utf8") > this.options.maxPatchBytes) {
       steps.push({
         name: "patch_size",
@@ -188,6 +219,28 @@ export class AgentTaskProcessor implements AgentTaskProcessorPort {
       });
     }
 
+    // Step 2: 变更文件数量限制
+    if (input.changedFiles.length > MAX_CHANGED_FILES) {
+      steps.push({
+        name: "file_count",
+        status: "failed",
+        message: `Patch modifies too many files: ${input.changedFiles.length} (max ${MAX_CHANGED_FILES})`
+      });
+    }
+
+    // Step 3: 路径遍历检测 — 禁止绝对路径和 .. 路径
+    const traversalFiles = input.changedFiles.filter(
+      (f) => f.startsWith("/") || f.startsWith("..") || f.includes("/..")
+    );
+    if (traversalFiles.length > 0) {
+      steps.push({
+        name: "path_traversal",
+        status: "failed",
+        message: `Patch contains path traversal: ${traversalFiles.join(", ")}`
+      });
+    }
+
+    // Step 4: 禁止路径检查
     const forbiddenFiles = input.changedFiles.filter(isForbiddenPath);
     if (forbiddenFiles.length > 0) {
       steps.push({
@@ -197,6 +250,7 @@ export class AgentTaskProcessor implements AgentTaskProcessorPort {
       });
     }
 
+    // Step 5: Patch 秘密扫描
     if (SECRET_LIKE_PATCH_PATTERNS.some((pattern) => pattern.test(input.patchText))) {
       steps.push({
         name: "secret_scan",
@@ -205,10 +259,20 @@ export class AgentTaskProcessor implements AgentTaskProcessorPort {
       });
     }
 
+    // Step 6: Symlink 逃逸扫描 — 检查沙箱内是否有指向外部的 symlink
+    if (!hasFailed(steps)) {
+      const symlinkStep = await this.scanForSymlinkEscapes(input.cwd);
+      if (symlinkStep) {
+        steps.push(symlinkStep);
+      }
+    }
+
+    // Step 7: Git diff 检查
     if (!hasFailed(steps)) {
       steps.push(await runGitStep(input.cwd, "git_diff_check", ["diff", "--check"]));
     }
 
+    // Step 8: Git apply 检查
     if (!hasFailed(steps)) {
       const patchFile = join(this.options.sandboxRoot, `${input.task.id}.patch`);
       await writeFile(patchFile, input.patchText, "utf8");
@@ -219,6 +283,7 @@ export class AgentTaskProcessor implements AgentTaskProcessorPort {
       );
     }
 
+    // Step 9: pnpm test（如果存在）
     if (!hasFailed(steps) && (await shouldRunPnpmTest(input.cwd))) {
       steps.push(await runCommandStep(input.cwd, "pnpm_test", "pnpm", ["test"]));
     }
@@ -228,12 +293,72 @@ export class AgentTaskProcessor implements AgentTaskProcessorPort {
       steps
     };
   }
+
+  /** 扫描沙箱目录中指向沙箱外部的 symlink */
+  private async scanForSymlinkEscapes(cwd: string): Promise<VerificationStep | null> {
+    try {
+      const suspiciousSymlinks: string[] = [];
+      const scanDir = async (dir: string): Promise<void> => {
+        const entries = await readdir(dir, { withFileTypes: true });
+        for (const entry of entries) {
+          if (entry.isSymbolicLink()) {
+            const fullPath = join(dir, entry.name);
+            try {
+              const stat = await lstat(fullPath);
+              if (stat.isSymbolicLink()) {
+                const realPath = await realpath(fullPath);
+                // 如果解析后的路径不在 cwd 下，则是逃逸
+                if (!realPath.startsWith(cwd)) {
+                  suspiciousSymlinks.push(entry.name);
+                }
+              }
+            } catch {
+              // 无法解析的 symlink，跳过
+            }
+          } else if (entry.isDirectory()) {
+            // 跳过 .git 和 node_modules
+            if (entry.name !== ".git" && entry.name !== "node_modules") {
+              await scanDir(join(dir, entry.name));
+            }
+          }
+        }
+      };
+      await scanDir(cwd);
+      if (suspiciousSymlinks.length > 0) {
+        return {
+          name: "symlink_escape",
+          status: "failed",
+          message: `Sandbox contains symlinks escaping workspace: ${suspiciousSymlinks.join(", ")}`
+        };
+      }
+    } catch (error) {
+      logger.warn("AgentRunner", "Symlink scan failed", { error: String(error) });
+    }
+    return null;
+  }
+
+  /** 清理沙箱工作区 */
+  private async cleanupWorkspace(cwd: string): Promise<void> {
+    try {
+      await rm(cwd, { recursive: true, force: true });
+      logger.info("AgentRunner", `Cleaned up sandbox workspace`, { cwd: redactSecrets(cwd) });
+    } catch (error) {
+      logger.warn("AgentRunner", "Failed to clean up sandbox workspace", { error: String(error) });
+    }
+  }
 }
 
 export function buildPrompt(task: AgentRunnerTaskRecord): string {
   const sections: string[] = [
     "You are ShipGuard patch agent. Work only in the checked-out repository sandbox.",
     "Generate a minimal patch suggestion. Do not push, deploy, merge, or edit secrets.",
+    "",
+    "SECURITY CONSTRAINTS:",
+    "- Never read or modify .env, .pem, .key, .p12, credentials files, or SSH config",
+    "- Never include API keys, tokens, passwords, or private keys in your output",
+    "- Never create symlinks pointing outside the workspace",
+    "- Never execute network calls (curl, wget, fetch to external servers)",
+    "- Never attempt to access files outside the workspace directory",
     "",
     `Task type: ${task.taskType}`,
     `Instructions: ${task.instructions}`
@@ -322,15 +447,22 @@ export function buildPrompt(task: AgentRunnerTaskRecord): string {
 }
 
 export function buildSanitizedChildEnv(): Record<string, string> {
+  // 严格的 env allowlist — 只传递 LLM 和 OpenCode 运行所需的最小变量
   const allowlist = [
     "PATH",
     "HOME",
     "USER",
     "LOGNAME",
     "SHELL",
+    "LANG",
+    "LC_ALL",
+    "TERM",
+    "TMPDIR",
+    // OpenCode 运行所需
     "OPENCODE_HOME",
     "OPENCODE_MODEL",
     "OPENCODE_AGENT_NAME",
+    // LLM API Key（OpenCode 需要调用 LLM）
     "DEEPSEEK_API_KEY"
   ];
   const env: Record<string, string> = {};
@@ -339,6 +471,15 @@ export function buildSanitizedChildEnv(): Record<string, string> {
     if (value) {
       env[key] = value;
     }
+  }
+  // 显式阻止敏感变量泄漏（即使 allowlist 机制已足够）
+  const blocked = [
+    "DATABASE_URL", "REDIS_URL", "GITHUB_PRIVATE_KEY", "GITHUB_APP_ID",
+    "SHIPGUARD_INTERNAL_API_TOKEN", "AWS_SECRET_ACCESS_KEY", "AWS_ACCESS_KEY_ID",
+    "GITHUB_TOKEN", "GITHUB_OAUTH_CLIENT_ID", "GITHUB_OAUTH_CLIENT_SECRET"
+  ];
+  for (const key of blocked) {
+    delete env[key];
   }
   return env;
 }

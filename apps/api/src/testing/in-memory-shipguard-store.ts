@@ -764,6 +764,18 @@ export class InMemoryShipGuardStore implements ShipGuardStore {
     return { items: all.slice(0, limit), next_cursor: null, has_more: false };
   }
 
+  async listAgentTasksByOrg(
+    organizationId: string,
+    pagination?: { cursor?: string; limit?: number }
+  ): Promise<{ items: AgentTaskRecord[]; next_cursor: string | null; has_more: boolean }> {
+    const limit = pagination?.limit ?? 50;
+    const all = this.agentTasks
+      .filter((task) => task.organizationId === organizationId)
+      .map((task) => this.attachAgentTaskDetails(task))
+      .sort((a, b) => recordTime(b) - recordTime(a));
+    return { items: all.slice(0, limit), next_cursor: null, has_more: false };
+  }
+
   async cancelAgentTask(taskId: string): Promise<AgentTaskRecord | null> {
     return this.transitionAgentTask(taskId, "cancelled", {
       cancelledAt: new Date()

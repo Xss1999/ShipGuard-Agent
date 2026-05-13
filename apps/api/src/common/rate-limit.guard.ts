@@ -46,8 +46,8 @@ export class RateLimitGuard implements CanActivate {
     const path = request.path;
     const method = request.method.toUpperCase();
 
-    // 健康检查端点不受限
-    if (path === "/healthz" || path === "/healthz/detail") {
+    // 健康检查和监控端点不受限
+    if (path === "/healthz" || path === "/healthz/detail" || path === "/metrics") {
       return true;
     }
 

@@ -1,6 +1,7 @@
 import { AGENT_TASK_QUEUE_NAME, AgentTaskQueuePayload } from "@shipguard/shared";
 import { Worker } from "bullmq";
 import { AgentTaskProcessor } from "./agent-task-processor";
+import { AgentRegistry } from "./agent-registry";
 import { GitHubAppWorkspaceClient } from "./github-workspace-client";
 import { OpenCodeCliAdapter } from "./opencode-adapter";
 import { PrismaAgentRunnerStore } from "./persistence/prisma-agent-runner-store";
@@ -17,10 +18,19 @@ async function main(): Promise<void> {
     process.env.AGENT_SANDBOX_ROOT ?? "/tmp/shipguard-agent-runs";
   const store = new PrismaAgentRunnerStore();
   await store.connect();
+
+  // 创建 Agent Registry 并注册 adapter
+  const registry = new AgentRegistry();
+  const openCodeAdapter = new OpenCodeCliAdapter();
+  registry.register(openCodeAdapter);
+  registry.setDefault(openCodeAdapter);
+
+  logger.info("AgentRunner", `Agent registry initialized: ${registry.list().join(", ")}`);
+
   const processor = new AgentTaskProcessor(
     store,
     new GitHubAppWorkspaceClient(sandboxRoot),
-    new OpenCodeCliAdapter(),
+    registry,
     {
       sandboxRoot,
       maxPatchBytes: Number(process.env.AGENT_MAX_PATCH_BYTES ?? 262_144),

@@ -64,6 +64,7 @@ export default async function PlansPage() {
           <Link href="/dashboard/analytics" className="secondaryAction smallAction">Analytics</Link>
           <Link href="/dashboard/members" className="secondaryAction smallAction">Members</Link>
           <Link href="/dashboard/settings" className="secondaryAction smallAction">Settings</Link>
+          <Link href="/dashboard/agent-tasks" className="secondaryAction smallAction">Agent Tasks</Link><Link href="/dashboard/releases" className="secondaryAction smallAction">Releases</Link>
           <form action="/auth/logout" method="post">
             <button className="secondaryAction smallAction" type="submit">Sign out</button>
           </form>

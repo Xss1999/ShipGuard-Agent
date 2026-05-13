@@ -365,6 +365,7 @@ export interface ShipGuardStore {
     pagination?: { cursor?: string; limit?: number }
   ): Promise<{ items: RepositoryRecord[]; next_cursor: string | null; has_more: boolean }>;
   getRepository(repositoryId: string): Promise<RepositoryRecord | null>;
+  getGitHubInstallation(installationId: string): Promise<GitHubInstallationRecord | null>;
   updateRepositorySettings(
     repositoryId: string,
     settings: RepositorySettingsDto
@@ -441,6 +442,10 @@ export interface ShipGuardStore {
     reportId: string,
     pagination?: { cursor?: string; limit?: number }
   ): Promise<{ items: AgentTaskRecord[]; next_cursor: string | null; has_more: boolean }>;
+  listAgentTasksByOrg(
+    organizationId: string,
+    pagination?: { cursor?: string; limit?: number }
+  ): Promise<{ items: AgentTaskRecord[]; next_cursor: string | null; has_more: boolean }>;
   cancelAgentTask(taskId: string): Promise<AgentTaskRecord | null>;
   approveAgentTask(taskId: string): Promise<AgentTaskRecord | null>;
   rejectAgentTask(taskId: string): Promise<AgentTaskRecord | null>;
@@ -491,6 +496,20 @@ export interface ShipGuardStore {
     limit?: number;
     cursor?: string;
   }): Promise<{ items: AuditLogDto[]; next_cursor: string | null; has_more: boolean }>;
+
+  // Release Guard (P4)
+  createRelease(input: CreateReleaseInput): Promise<ReleaseRecord>;
+  getRelease(releaseId: string): Promise<ReleaseRecord | null>;
+  listReleasesByOrganization(
+    organizationId: string,
+    filters?: { repositoryId?: string; status?: string },
+    pagination?: { cursor?: string; limit?: number }
+  ): Promise<{ items: ReleaseRecord[]; next_cursor: string | null; has_more: boolean }>;
+  updateReleaseStatus(releaseId: string, status: string): Promise<ReleaseRecord | null>;
+  saveReleaseReport(input: CreateReleaseReportInput): Promise<ReleaseReportRecord>;
+  getReleaseReport(releaseId: string): Promise<ReleaseReportRecord | null>;
+  saveRolloutPlan(input: CreateRolloutPlanInput): Promise<RolloutPlanRecord>;
+  getRolloutPlan(releaseId: string): Promise<RolloutPlanRecord | null>;
 }
 
 export interface RuleRecord {
@@ -636,4 +655,99 @@ export interface UpsertEngineeringPlanInput {
   sourceUrl?: string | null;
   status?: PlanStatus;
   requirementSummary: string;
+}
+
+// Release Guard (P4) 接口
+export interface ReleaseRecord {
+  id: string;
+  organizationId: string;
+  repositoryId: string;
+  versionTag: string;
+  targetBranch: string;
+  headSha: string | null;
+  status: string;
+  releaseType: string;
+  includedPrIds: unknown[];
+  releaseRecommendation: string | null;
+  riskSummary: string | null;
+  createdBy: string | null;
+  releasedAt: Date | null;
+  rolledBackAt: Date | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface ReleaseReportRecord {
+  id: string;
+  organizationId: string;
+  repositoryId: string;
+  releaseId: string;
+  riskLevel: string;
+  releaseRecommendation: string;
+  includedPrs: unknown[];
+  migrationRisks: unknown[];
+  featureFlagRecommendations: unknown[];
+  monitoringPlan: unknown[];
+  riskJustification: string | null;
+  sourceRefs: unknown[];
+  generatedAt: Date;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface RolloutPlanRecord {
+  id: string;
+  organizationId: string;
+  repositoryId: string;
+  releaseId: string;
+  rolloutStrategy: string;
+  rolloutSteps: unknown[];
+  rollbackSteps: unknown[];
+  approvalRequirements: unknown[];
+  rollbackTriggers: unknown[];
+  estimatedDurationMinutes: number | null;
+  uncertaintyNotes: unknown[];
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+export interface CreateReleaseInput {
+  id: string;
+  organizationId: string;
+  repositoryId: string;
+  versionTag: string;
+  targetBranch?: string;
+  headSha?: string | null;
+  releaseType?: string;
+  includedPrIds?: unknown[];
+  createdBy?: string | null;
+}
+
+export interface CreateReleaseReportInput {
+  id: string;
+  organizationId: string;
+  repositoryId: string;
+  releaseId: string;
+  riskLevel: string;
+  releaseRecommendation: string;
+  includedPrs?: unknown[];
+  migrationRisks?: unknown[];
+  featureFlagRecommendations?: unknown[];
+  monitoringPlan?: unknown[];
+  riskJustification?: string | null;
+  sourceRefs?: unknown[];
+}
+
+export interface CreateRolloutPlanInput {
+  id: string;
+  organizationId: string;
+  repositoryId: string;
+  releaseId: string;
+  rolloutStrategy?: string;
+  rolloutSteps?: unknown[];
+  rollbackSteps?: unknown[];
+  approvalRequirements?: unknown[];
+  rollbackTriggers?: unknown[];
+  estimatedDurationMinutes?: number | null;
+  uncertaintyNotes?: unknown[];
 }
