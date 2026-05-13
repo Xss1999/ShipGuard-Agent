@@ -27,14 +27,12 @@ export class GitHubAppWorkspaceClient implements GitHubWorkspaceClient {
     if (!input.repositoryFullName) {
       throw new Error("repositoryFullName is required to prepare sandbox");
     }
-    if (!input.providerInstallationId) {
-      throw new Error("providerInstallationId is required to prepare sandbox");
-    }
 
     const cwd = join(this.sandboxRoot, input.agentTaskId);
     await rm(cwd, { recursive: true, force: true });
     await mkdir(cwd, { recursive: true });
 
+    // 优先使用本地仓库副本 — 不需要 GitHub 网络访问和 installation token
     if (this.localRepositoryRoot) {
       const localRepositoryPath = join(
         this.localRepositoryRoot,
@@ -44,6 +42,11 @@ export class GitHubAppWorkspaceClient implements GitHubWorkspaceClient {
         await copyLocalRepository(localRepositoryPath, cwd);
         return { cwd };
       }
+    }
+
+    // 本地副本不可用，需要 git clone — 此时才需要 installationId
+    if (!input.providerInstallationId) {
+      throw new Error("providerInstallationId is required when no local repository is available");
     }
 
     const token = await this.getInstallationToken(input.providerInstallationId);

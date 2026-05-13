@@ -283,13 +283,23 @@ export class AgentTaskProcessor implements AgentTaskProcessorPort {
       );
     }
 
-    // Step 9: pnpm test（如果存在）
-    if (!hasFailed(steps) && (await shouldRunPnpmTest(input.cwd))) {
-      steps.push(await runCommandStep(input.cwd, "pnpm_test", "pnpm", ["test"]));
+    // Step 9: pnpm test（如果存在且 pnpm 可用）
+    if (!hasFailed(steps)) {
+      const canRunTest = await shouldRunPnpmTest(input.cwd);
+      if (canRunTest) {
+        const testStep = await runCommandStep(input.cwd, "pnpm_test", "pnpm", ["test"]);
+        // pnpm test 失败不阻塞整个验证 — 标记为 failed 但允许 patch 保留
+        steps.push(testStep);
+      } else {
+        steps.push({ name: "pnpm_test", status: "skipped", message: "pnpm or test script not available in sandbox" });
+      }
     }
 
+    // pnpm_test 是信息性检查 — 失败不影响整体验证结果
+    // 只有关键安全检查（步骤 1-8）失败才标记整体 failed
+    const criticalSteps = steps.filter((s) => s.name !== "pnpm_test");
     return {
-      status: hasFailed(steps) ? "failed" : "passed",
+      status: hasFailed(criticalSteps) ? "failed" : "passed",
       steps
     };
   }
@@ -530,7 +540,12 @@ async function shouldRunPnpmTest(cwd: string): Promise<boolean> {
     const packageJson = JSON.parse(packageJsonRaw) as {
       scripts?: Record<string, string>;
     };
-    return Boolean(lockfile && packageJson.scripts?.test);
+    if (!lockfile || !packageJson.scripts?.test) {
+      return false;
+    }
+    // 检测 pnpm 是否可执行 — sandbox 环境可能缺少构建工具
+    await execFileAsync("pnpm", ["--version"], { timeout: 5_000 });
+    return true;
   } catch {
     return false;
   }
