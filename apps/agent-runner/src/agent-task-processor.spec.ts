@@ -13,6 +13,17 @@ import {
   FakeGitHubWorkspaceClient,
   FakeOpenCodeAdapter
 } from "./testing/fakes";
+import { AgentRegistry } from "./agent-registry";
+import type { AgentAdapter } from "./agent-registry";
+
+/** 将 FakeOpenCodeAdapter 包装为 AgentRegistry */
+function wrapInRegistry(adapter: FakeOpenCodeAdapter): AgentRegistry {
+  const named: AgentAdapter = { name: "opencode", run: adapter.run.bind(adapter) };
+  const registry = new AgentRegistry();
+  registry.register(named);
+  registry.setDefault(named);
+  return registry;
+}
 
 describe("AgentTaskProcessor", () => {
   it("passes only OpenCode and LLM provider credentials to the child process", () => {
@@ -72,7 +83,7 @@ describe("AgentTaskProcessor", () => {
         };
       });
 
-      const processor = new AgentTaskProcessor(store, workspace, opencode, {
+      const processor = new AgentTaskProcessor(store, workspace, wrapInRegistry(opencode), {
         sandboxRoot: root,
         maxPatchBytes: 262_144,
         runtimeSeconds: 900
@@ -120,7 +131,7 @@ describe("AgentTaskProcessor", () => {
         };
       });
 
-      const processor = new AgentTaskProcessor(store, workspace, opencode, {
+      const processor = new AgentTaskProcessor(store, workspace, wrapInRegistry(opencode), {
         sandboxRoot: root,
         maxPatchBytes: 262_144,
         runtimeSeconds: 900
@@ -167,7 +178,7 @@ describe("AgentTaskProcessor", () => {
       throw new Error("should not run");
     });
 
-    const processor = new AgentTaskProcessor(store, workspace, opencode, {
+    const processor = new AgentTaskProcessor(store, workspace, wrapInRegistry(opencode), {
       sandboxRoot: "/tmp/shipguard-agent-test",
       maxPatchBytes: 262_144,
       runtimeSeconds: 900
@@ -205,7 +216,7 @@ describe("AgentTaskProcessor", () => {
         durationMs: 30_000
       }));
 
-      const processor = new AgentTaskProcessor(store, workspace, opencode, {
+      const processor = new AgentTaskProcessor(store, workspace, wrapInRegistry(opencode), {
         sandboxRoot: root,
         maxPatchBytes: 262_144,
         runtimeSeconds: 900
@@ -321,7 +332,7 @@ describe("patch verification security hardening", () => {
         };
       });
 
-      const processor = new AgentTaskProcessor(store, workspace, opencode, {
+      const processor = new AgentTaskProcessor(store, workspace, wrapInRegistry(opencode), {
         sandboxRoot: root,
         maxPatchBytes: 10 * 1024 * 1024,
         runtimeSeconds: 900
@@ -371,7 +382,7 @@ describe("patch verification security hardening", () => {
       // 模拟 changedFiles 包含路径遍历
       // 因为 FakeOpenCodeAdapter 的实际 diff 不会产生 .., 我们直接测试 isForbiddenPath 和路径逻辑
       // 这个测试通过创建正常文件但使用 mock 来验证 path_traversal 检测
-      const processor = new AgentTaskProcessor(store, workspace, opencode, {
+      const processor = new AgentTaskProcessor(store, workspace, wrapInRegistry(opencode), {
         sandboxRoot: root,
         maxPatchBytes: 262_144,
         runtimeSeconds: 900
@@ -415,7 +426,7 @@ describe("patch verification security hardening", () => {
         };
       });
 
-      const processor = new AgentTaskProcessor(store, workspace, opencode, {
+      const processor = new AgentTaskProcessor(store, workspace, wrapInRegistry(opencode), {
         sandboxRoot: root,
         maxPatchBytes: 262_144,
         runtimeSeconds: 900
@@ -464,7 +475,7 @@ describe("patch verification security hardening", () => {
         };
       });
 
-      const processor = new AgentTaskProcessor(store, workspace, opencode, {
+      const processor = new AgentTaskProcessor(store, workspace, wrapInRegistry(opencode), {
         sandboxRoot: root,
         maxPatchBytes: 262_144,
         runtimeSeconds: 900

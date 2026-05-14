@@ -10,12 +10,19 @@ import { GitHubPrContextError } from "../github/github-pr-context-client";
 import { DeterministicLlmGateway } from "../llm/deterministic-llm-gateway";
 import { InMemoryWorkerStore } from "../testing/in-memory-worker-store";
 
+/** GitHubPrContextClient 缺失的辅助方法 mock */
+const mockGitHubExtraMethods = {
+  async fetchShipguardYaml(): Promise<null> { return null; },
+  async fetchCompareCommits(): Promise<{ files: never[] }> { return { files: [] }; }
+};
+
 describe("AnalysisJobProcessor", () => {
   it("stores PR context, persists a report, and marks a queued job as succeeded", async () => {
     const store = InMemoryWorkerStore.withQueuedJob();
     const processor = new AnalysisJobProcessor(
       store,
       {
+        ...mockGitHubExtraMethods,
         async fetchPullRequestContext() {
           return {
             prMetadata: { number: 7, title: "Add monthly billing cycle" },
@@ -68,6 +75,7 @@ describe("AnalysisJobProcessor", () => {
     const processor = new AnalysisJobProcessor(
       store,
       {
+        ...mockGitHubExtraMethods,
         async fetchPullRequestContext() {
           return {
             prMetadata: {
@@ -130,6 +138,7 @@ describe("AnalysisJobProcessor", () => {
     const processor = new AnalysisJobProcessor(
       store,
       {
+        ...mockGitHubExtraMethods,
         async fetchPullRequestContext() {
           throw new GitHubPrContextError(
             "github_rate_limited",
@@ -158,6 +167,7 @@ describe("AnalysisJobProcessor", () => {
     const processor = new AnalysisJobProcessor(
       store,
       {
+        ...mockGitHubExtraMethods,
         async fetchPullRequestContext() {
           throw new GitHubPrContextError(
             "github_unavailable",
@@ -181,6 +191,7 @@ describe("AnalysisJobProcessor", () => {
     const processor = new AnalysisJobProcessor(
       store,
       {
+        ...mockGitHubExtraMethods,
         async fetchPullRequestContext() {
           throw new GitHubPrContextError(
             "github_forbidden",
@@ -206,6 +217,7 @@ describe("AnalysisJobProcessor", () => {
     const processor = new AnalysisJobProcessor(
       store,
       {
+        ...mockGitHubExtraMethods,
         async fetchPullRequestContext() {
           return {
             prMetadata: { number: 7, title: "Add monthly billing cycle" },
@@ -245,6 +257,7 @@ describe("AnalysisJobProcessor", () => {
     const processor = new AnalysisJobProcessor(
       store,
       {
+        ...mockGitHubExtraMethods,
         async fetchPullRequestContext() {
           githubCalled = true;
           throw new Error("should not be called");
@@ -265,6 +278,7 @@ describe("AnalysisJobProcessor", () => {
     const processor = new AnalysisJobProcessor(
       store,
       {
+        ...mockGitHubExtraMethods,
         async fetchPullRequestContext() {
           return {
             prMetadata: { number: 7, title: "Add monthly billing cycle" },

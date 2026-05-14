@@ -21,7 +21,9 @@ const defaultSettings: RepositorySettingsDto = {
     dependency_manifest_requires_lockfile: true,
     ci_deploy_change_requires_successful_check: true
   },
-  risk_paths: []
+  risk_paths: [],
+  review_comment_mode: "check_only",
+  review_comment_min_severity: "medium"
 };
 
 describe("Template rule engine", () => {
