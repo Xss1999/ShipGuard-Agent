@@ -11,6 +11,7 @@ import {
 import { Request } from "express";
 import { CreateReportSessionInput, ReportSessionDto } from "@shipguard/shared";
 import { apiOk } from "./common/api-response";
+import { RequirePermission } from "./authz/rbac.guard";
 import {
   SHIPGUARD_STORE,
   ShipGuardStore
@@ -21,6 +22,7 @@ export class ReportSessionsController {
   constructor(@Inject(SHIPGUARD_STORE) private readonly store: ShipGuardStore) {}
 
   @Post("/api/v1/reports/:reportId/sessions")
+  @RequirePermission("report:read")
   async createSession(
     @Param("reportId") reportId: string,
     @Body() body: CreateReportSessionInput,

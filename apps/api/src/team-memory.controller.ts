@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   ForbiddenException,
@@ -29,7 +30,7 @@ const VALID_MEMORY_TYPES = new Set([
   "test_preference"
 ]);
 
-const VALID_STATUSES = new Set(["active", "disabled", "archived"]);
+const VALID_STATUSES = new Set(["active", "disabled", "archived", "candidate"]);
 
 @Controller()
 export class TeamMemoryController {
@@ -127,6 +128,41 @@ export class TeamMemoryController {
       status: body.status,
       confidence: body.confidence,
       updatedBy: userId ?? undefined
+    });
+
+    if (!memory) {
+      throw new NotFoundException("Memory not found");
+    }
+
+    return apiOk(this.toResponse(memory), request);
+  }
+
+  @Patch("/api/v1/memories/:memoryId/confirm")
+  async confirm(
+    @Param("memoryId") memoryId: string,
+    @Req() request: Request
+  ): Promise<unknown> {
+    const userId = userIdFromRequest(request);
+    if (!userId) throw new ForbiddenException("User identity required");
+
+    const existing = await this.store.getTeamMemory(memoryId);
+    if (!existing) {
+      throw new NotFoundException("Memory not found");
+    }
+
+    const member = await this.store.getOrganizationMember(existing.organizationId, userId);
+    if (!member) {
+      throw new ForbiddenException("Not a member of this organization");
+    }
+
+    if (existing.status !== "candidate") {
+      throw new BadRequestException(`Memory status must be "candidate" to confirm, current status: "${existing.status}"`);
+    }
+
+    const memory = await this.store.updateTeamMemory({
+      memoryId,
+      status: "active",
+      updatedBy: userId
     });
 
     if (!memory) {

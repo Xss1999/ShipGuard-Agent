@@ -1,4 +1,5 @@
 import { Controller, Get, Inject, NotFoundException, Param, Query, Req } from "@nestjs/common";
+import { RequirePermission } from "./authz/rbac.guard";
 import { PullRequestDetailDto, PullRequestListItemDto } from "@shipguard/shared";
 import { Request } from "express";
 import { apiOk } from "./common/api-response";
@@ -14,6 +15,7 @@ export class PullRequestsController {
   constructor(@Inject(SHIPGUARD_STORE) private readonly store: ShipGuardStore) {}
 
   @Get("/api/v1/repositories/:repoId/pull-requests")
+  @RequirePermission("report:read")
   async list(
     @Param("repoId") repositoryId: string,
     @Query() query: { cursor?: string; limit?: string },
@@ -36,6 +38,7 @@ export class PullRequestsController {
   }
 
   @Get("/api/v1/pull-requests/:prId")
+  @RequirePermission("report:read")
   async get(
     @Param("prId") pullRequestId: string,
     @Req() request: Request
@@ -49,6 +52,7 @@ export class PullRequestsController {
   }
 
   @Get("/api/v1/pull-requests/:prId/latest-report")
+  @RequirePermission("report:read")
   async getLatestReport(
     @Param("prId") pullRequestId: string,
     @Req() request: Request

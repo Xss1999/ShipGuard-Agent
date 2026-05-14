@@ -4,6 +4,7 @@ import { ANALYSIS_QUEUE_NAME, PLAN_ANALYSIS_QUEUE_NAME, AGENT_TASK_QUEUE_NAME } 
 import { Queue } from "bullmq";
 import { PrismaService } from "./persistence/prisma/prisma.service";
 import { redisOptionsFromUrl } from "./queues/redis-options";
+import { ObservabilityService } from "./observability/observability.service";
 
 /** 应用启动时间 */
 const STARTED_AT = Date.now();
@@ -19,7 +20,8 @@ const HR_START = process.hrtime.bigint();
 @Controller()
 export class MetricsController {
   constructor(
-    @Inject(PrismaService) private readonly prisma: PrismaService
+    @Inject(PrismaService) private readonly prisma: PrismaService,
+    @Inject(ObservabilityService) private readonly observability: ObservabilityService
   ) {}
 
   @Get("/metrics")
@@ -118,6 +120,19 @@ export class MetricsController {
     } catch {
       // DB 查询失败时不阻塞 metrics 输出
     }
+
+    // --- 可观测性配置状态 ---
+    const health = this.observability.getHealth();
+    lines.push(`# HELP shipguard_observability_configured Observability provider configured (1=yes, 0=no)`);
+    lines.push(`# TYPE shipguard_observability_configured gauge`);
+    lines.push(`shipguard_observability_configured{provider="prometheus"} ${health.prometheus ? 1 : 0}`);
+    lines.push(`shipguard_observability_configured{provider="sentry"} ${health.sentry ? 1 : 0}`);
+
+    // --- Sentry 错误计数器 ---
+    const sentryErrors = this.observability.getSentryErrorCount();
+    lines.push(`# HELP shipguard_sentry_errors_total Total errors captured by Sentry since process start`);
+    lines.push(`# TYPE shipguard_sentry_errors_total counter`);
+    lines.push(`shipguard_sentry_errors_total ${sentryErrors}`);
 
     res.setHeader("Content-Type", "text/plain; version=0.0.4; charset=utf-8");
     res.status(200).send(lines.join("\n") + "\n");

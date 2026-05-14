@@ -15,12 +15,16 @@ import {
   AnalysisJobDetailDto,
   AnalysisReportDto,
   GithubCheckRunDto,
-  FindingStatus
+  FindingStatus,
+  FIX_CATEGORIES_LIST,
+  AgentTaskType,
+  TEST_TYPE_LIST
 } from "@shipguard/shared";
 import { Request } from "express";
 import { apiOk } from "./common/api-response";
 import { RequirePermission } from "./authz/rbac.guard";
 import { ANALYSIS_QUEUE, AnalysisQueue } from "./queues/analysis-queue.port";
+import { AGENT_TASK_QUEUE, AgentTaskQueue } from "./queues/agent-task-queue.port";
 import {
   AnalysisJobRecord,
   AnalysisReportRecord,
@@ -38,10 +42,12 @@ interface ManualAnalysisJobBody {
 export class AnalysisJobsController {
   constructor(
     @Inject(SHIPGUARD_STORE) private readonly store: ShipGuardStore,
-    @Inject(ANALYSIS_QUEUE) private readonly queue: AnalysisQueue
+    @Inject(ANALYSIS_QUEUE) private readonly queue: AnalysisQueue,
+    @Inject(AGENT_TASK_QUEUE) private readonly agentTaskQueue: AgentTaskQueue
   ) {}
 
   @Post("/api/v1/pull-requests/:prId/analysis-jobs")
+  @RequirePermission("report:write")
   async createManual(
     @Param("prId") pullRequestId: string,
     @Body() body: ManualAnalysisJobBody,
@@ -84,6 +90,7 @@ export class AnalysisJobsController {
   }
 
   @Get("/api/v1/analysis-jobs/:jobId")
+  @RequirePermission("report:read")
   async get(
     @Param("jobId") analysisJobId: string,
     @Req() request: Request
@@ -97,6 +104,7 @@ export class AnalysisJobsController {
   }
 
   @Get("/api/v1/analysis-jobs/:jobId/report")
+  @RequirePermission("report:read")
   async getReport(
     @Param("jobId") analysisJobId: string,
     @Req() request: Request
@@ -112,6 +120,7 @@ export class AnalysisJobsController {
   }
 
   @Get("/api/v1/reports/:reportId")
+  @RequirePermission("report:read")
   async getReportById(
     @Param("reportId") reportId: string,
     @Req() request: Request
@@ -125,6 +134,7 @@ export class AnalysisJobsController {
   }
 
   @Get("/api/v1/reports/:reportId/github-check")
+  @RequirePermission("report:read")
   async getGithubCheckForReport(
     @Param("reportId") reportId: string,
     @Req() request: Request
@@ -166,6 +176,254 @@ export class AnalysisJobsController {
       throw new NotFoundException("Report or finding not found");
     }
     return apiOk(toAnalysisReportDto(updated), request);
+  }
+
+  /** 触发低风险 finding 的自动修复 */
+  @Post("/api/v1/analysis-jobs/:jobId/auto-fix")
+  @RequirePermission("agent:create")
+  async triggerAutoFix(
+    @Param("jobId") jobId: string,
+    @Body() body: { finding_ids?: string[]; fix_categories?: string[] },
+    @Req() request: Request
+  ): Promise<unknown> {
+    // 1. 获取 analysis job
+    const analysisJob = await this.store.getAnalysisJob(jobId);
+    if (!analysisJob) {
+      throw new NotFoundException("Analysis job not found");
+    }
+
+    // 2. 获取 report 和 findings
+    const report = await this.store.getAnalysisReportByAnalysisJob(jobId);
+    if (!report) {
+      throw new NotFoundException("Analysis report not found");
+    }
+
+    const findings = (report.findings ?? []) as Array<{
+      id?: string;
+      severity: string;
+      category: string;
+      title: string;
+      file_path: string | null;
+      recommendation: string | null;
+    }>;
+
+    // 3. 过滤：只处理 severity <= medium 的 finding
+    const eligibleFindings = findings.filter((f) => {
+      // 只修复 low 和 medium severity
+      if (f.severity !== "low" && f.severity !== "medium") {
+        return false;
+      }
+      // 如果指定了 finding_ids，则进一步过滤
+      if (body.finding_ids && body.finding_ids.length > 0) {
+        const findingId = f.id ?? `${report.id}-finding-${findings.indexOf(f)}`;
+        return body.finding_ids.includes(findingId);
+      }
+      return true;
+    });
+
+    if (eligibleFindings.length === 0) {
+      throw new BadRequestException("No eligible findings for auto-fix");
+    }
+
+    // 如果指定了 fix_categories，验证它们
+    if (body.fix_categories && body.fix_categories.length > 0) {
+      const invalid = body.fix_categories.filter(
+        (c) => !FIX_CATEGORIES_LIST.includes(c as typeof FIX_CATEGORIES_LIST[number])
+      );
+      if (invalid.length > 0) {
+        throw new BadRequestException(
+          `Invalid fix categories: ${invalid.join(", ")}`
+        );
+      }
+    }
+
+    const results: unknown[] = [];
+
+    // 4. 对每个符合条件的 finding 创建 AutoFixRun 和 AgentTask
+    for (const finding of eligibleFindings) {
+      const fixCategory = body.fix_categories?.[0] ?? "lint_fix";
+      const findingId = finding.id ?? `${report.id}-${findings.indexOf(finding)}`;
+
+      // a. 创建 AutoFixRun 记录
+      const autoFixRun = await this.store.createAutoFixRun({
+        id: `afr_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`,
+        organizationId: report.organizationId,
+        findingId,
+        analysisReportId: report.id,
+        agentTaskId: null,
+        fixCategory,
+        status: "queued",
+        patchRef: null,
+        verificationResult: null,
+        draftPrUrl: null,
+      });
+
+      // b. 创建 AgentTask
+      const instructions = `Auto-fix finding: ${finding.title}\nCategory: ${finding.category}\nSeverity: ${finding.severity}\nFile: ${finding.file_path ?? "N/A"}\nRecommendation: ${finding.recommendation ?? "N/A"}\n\nFix the issue described above. Do not change any logic or behavior.`;
+      
+      const agentTaskResult = await this.store.createAgentTask({
+        reportId: report.id,
+        taskType: "implement_fix" as AgentTaskType,
+        source: {
+          finding_id: findingId,
+          fix_category: fixCategory,
+          auto_fix_run_id: autoFixRun.id,
+        },
+        instructions,
+        provider: "opencode_cli",
+      });
+
+      if (agentTaskResult?.task) {
+        // 关联 AutoFixRun 到 AgentTask
+        await this.store.updateAutoFixRunStatus(autoFixRun.id, "queued", {
+          agentTaskId: agentTaskResult.task.id,
+        });
+
+        // c. 入队
+        await this.agentTaskQueue.enqueueAgentTask({
+          agent_task_id: agentTaskResult.task.id,
+          organization_id: report.organizationId,
+          repository_id: report.repositoryId,
+          pull_request_id: report.pullRequestId,
+          report_id: report.id,
+          head_sha: report.headSha ?? null,
+        });
+      }
+
+      results.push({
+        auto_fix_run_id: autoFixRun.id,
+        finding_id: findingId,
+        status: autoFixRun.status,
+      });
+    }
+
+    return apiOk({ auto_fix_runs: results }, request);
+  }
+
+  /** 根据 finding 自动生成测试代码 */
+  @Post("/api/v1/findings/:findingId/generate-test")
+  @RequirePermission("agent:create")
+  async generateTest(
+    @Param("findingId") findingId: string,
+    @Body() body: { test_types?: string[]; framework?: string },
+    @Req() request: Request
+  ): Promise<unknown> {
+    // 1. 解析 findingId — 格式: "{reportId}-finding-{index}"
+    const parsed = findingId.match(/^(.+)-finding-(\d+)$/);
+    if (!parsed) {
+      throw new BadRequestException("Invalid finding ID format. Expected: {reportId}-finding-{index}");
+    }
+    const reportId = parsed[1];
+    const findingIndex = parseInt(parsed[2], 10);
+
+    // 2. 获取 report
+    const report = await this.store.getAnalysisReport(reportId);
+    if (!report) {
+      throw new NotFoundException("Report not found");
+    }
+
+    // 3. 获取 finding
+    const findings = (report.findings ?? []) as Array<{
+      id?: string;
+      severity: string;
+      category: string;
+      title: string;
+      file_path: string | null;
+      recommendation: string | null;
+    }>;
+    const finding = findings[findingIndex];
+    if (!finding) {
+      throw new NotFoundException("Finding not found at specified index");
+    }
+
+    // 4. 确认是 test_gap 类型（或至少允许）
+    // 不强制，但 warn（通过 response 提示）
+
+    // 5. 验证测试类型
+    const testTypes = body.test_types && body.test_types.length > 0
+      ? body.test_types.filter((t) => TEST_TYPE_LIST.includes(t as typeof TEST_TYPE_LIST[number]))
+      : ["regression", "edge_case"];
+
+    if (testTypes.length === 0) {
+      throw new BadRequestException("No valid test types specified");
+    }
+
+    const framework = body.framework ?? "jest";
+
+    // 6. 创建 TestGenerationRun 记录
+    const testRunId = `tgr_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+    const testRun = await this.store.createTestGenerationRun({
+      id: testRunId,
+      organizationId: report.organizationId,
+      findingId,
+      analysisReportId: report.id,
+      agentTaskId: null,
+      testTypes: testTypes as import("@shipguard/shared").TestType[],
+      framework,
+      status: "queued",
+      testCode: null,
+      testResult: null,
+      coverageReport: null,
+    });
+
+    // 7. 构建 AgentTask instructions
+    const instructions = [
+      "You are a test generation agent. Generate test code for the following finding.",
+      "",
+      `Title: ${finding.title}`,
+      `Category: ${finding.category}`,
+      `Severity: ${finding.severity}`,
+      `File: ${finding.file_path ?? "N/A"}`,
+      `Recommendation: ${finding.recommendation ?? "N/A"}`,
+      "",
+      `Test types: ${testTypes.join(", ")}`,
+      `Framework: ${framework}`,
+      "",
+      "Generate runnable test code that covers the scenarios described in the finding.",
+      "Follow existing test patterns in the project.",
+      "Output the test files in the project repository.",
+    ].join("\n");
+
+    // 8. 创建 AgentTask
+    const agentTaskResult = await this.store.createAgentTask({
+      reportId: report.id,
+      taskType: "add_test" as AgentTaskType,
+      source: {
+        finding_id: findingId,
+        test_types: testTypes,
+        framework,
+        test_generation_run_id: testRunId,
+      },
+      instructions,
+      provider: "opencode_cli",
+    });
+
+    if (agentTaskResult?.task) {
+      await this.store.updateTestGenerationRun(testRunId, {
+        agentTaskId: agentTaskResult.task.id,
+      });
+
+      // 9. 入队
+      await this.agentTaskQueue.enqueueAgentTask({
+        agent_task_id: agentTaskResult.task.id,
+        organization_id: report.organizationId,
+        repository_id: report.repositoryId,
+        pull_request_id: report.pullRequestId,
+        report_id: report.id,
+        head_sha: report.headSha ?? null,
+      });
+    }
+
+    return apiOk(
+      {
+        test_generation_run_id: testRunId,
+        finding_id: findingId,
+        test_types: testTypes,
+        framework,
+        status: "queued",
+      },
+      request
+    );
   }
 }
 

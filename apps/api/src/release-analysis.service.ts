@@ -1,4 +1,4 @@
-import { Inject, Injectable, Logger } from "@nestjs/common";
+import { Inject, Injectable, Logger, Optional } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
 import {
   SHIPGUARD_STORE,
@@ -11,6 +11,7 @@ import {
   RolloutPlanRecord
 } from "./persistence/shipguard-store.port";
 import { analyzeMigrationRisks, MigrationRisk } from "./migration-analyzer";
+import { FeatureFlagService } from "./feature-flags/feature-flag.service";
 
 type RiskLevel = "low" | "medium" | "high" | "critical";
 type ReleaseRecommendation =
@@ -33,7 +34,8 @@ export class ReleaseAnalysisService {
   private readonly logger = new Logger(ReleaseAnalysisService.name);
 
   constructor(
-    @Inject(SHIPGUARD_STORE) private readonly store: ShipGuardStore
+    @Inject(SHIPGUARD_STORE) private readonly store: ShipGuardStore,
+    @Optional() private readonly featureFlagService?: FeatureFlagService
   ) {}
 
   /**
@@ -80,6 +82,8 @@ export class ReleaseAnalysisService {
     // 1. 获取包含的 PR 的分析报告
     const prIds = (release.includedPrIds as string[]) ?? [];
     const prRisks: PrRiskSummary[] = [];
+    /** 收集所有 PR findings 的 source_refs 路径，用于提取 feature flag keys */
+    const allSourceRefPaths: string[] = [];
 
     for (const prId of prIds) {
       const report = await this.store.getLatestAnalysisReportByPullRequest(prId);
@@ -97,6 +101,20 @@ export class ReleaseAnalysisService {
           findingCount: findings.length,
           highRiskCount: highRiskFindings.length
         });
+
+        // 收集 source_refs 路径用于 flag key 提取
+        for (const f of findings) {
+          if (f.source_refs && Array.isArray(f.source_refs)) {
+            for (const ref of f.source_refs) {
+              if (ref?.path && typeof ref.path === "string") {
+                allSourceRefPaths.push(ref.path);
+              }
+            }
+          }
+          if (f.file_path && typeof f.file_path === "string") {
+            allSourceRefPaths.push(f.file_path);
+          }
+        }
       }
     }
 
@@ -116,7 +134,26 @@ export class ReleaseAnalysisService {
       : prRiskLevel;
 
     // 5. 生成 feature flag 建议
-    const featureFlagRecs = this.generateFeatureFlagRecommendations(prRisks, overallRisk);
+    let featureFlagRecs = this.generateFeatureFlagRecommendations(prRisks, overallRisk);
+
+    // 5b. 从 PR findings 的 source_refs 中提取 feature flag keys 并调用 FeatureFlagService
+    if (this.featureFlagService && prIds.length > 0) {
+      try {
+        const flagKeys = this.extractFlagKeysFromPaths(allSourceRefPaths);
+        if (flagKeys.length > 0) {
+          const flagRecs = await this.featureFlagService.analyzeFlagImpact(
+            release.organizationId,
+            flagKeys
+          );
+          // 合并 flag 建议：优先使用 flag 服务生成的建议
+          if (flagRecs.length > 0) {
+            featureFlagRecs = [...featureFlagRecs, ...flagRecs];
+          }
+        }
+      } catch (err: any) {
+        this.logger.warn(`Feature Flag 分析失败（优雅降级）: ${err?.message ?? err}`);
+      }
+    }
 
     // 6. 生成监控计划
     const monitoringPlan = this.generateMonitoringPlan(prRisks, overallRisk);
@@ -369,5 +406,35 @@ export class ReleaseAnalysisService {
       }
     }
     return parts.join("。");
+  }
+
+  /**
+   * 从 source_refs 路径和 file_path 中提取可能的 feature flag key
+   * 匹配常见的 flag 文件路径模式（如 flag 目录、launchdarkly 引用等）
+   */
+  private extractFlagKeysFromPaths(paths: string[]): string[] {
+    const flagKeyPatterns = [
+      // 匹配 flag 目录中的文件名（如 flags/my-feature.ts）
+      /\b(?:flags?|feature[-_]?flags?|toggles?)\/([a-zA-Z0-9_/-]+?)\.(?:ts|js|json|yaml|yml)$/i,
+      // 匹配 LaunchDarkly flag key 引用（如 ldClient.variation('my-flag', ...）)
+      /(?:variation|variationDetail)\s*\(\s*['"]([a-zA-Z0-9_-]+)['"]/i,
+    ];
+
+    const extractedKeys = new Set<string>();
+
+    for (const path of paths) {
+      for (const pattern of flagKeyPatterns) {
+        const match = path.match(pattern);
+        if (match?.[1]) {
+          // 清理提取的 key（移除文件扩展名、特殊字符）
+          const key = match[1].replace(/\.[a-z]+$/i, "").trim();
+          if (key.length > 0 && key.length < 200) {
+            extractedKeys.add(key);
+          }
+        }
+      }
+    }
+
+    return Array.from(extractedKeys);
   }
 }

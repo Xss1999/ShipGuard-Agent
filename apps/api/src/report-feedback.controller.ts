@@ -22,6 +22,7 @@ interface SubmitFeedbackBody {
   comment?: string;
   labels?: string[];
 }
+import { RequirePermission } from "./authz/rbac.guard";
 import {
   SHIPGUARD_STORE,
   ShipGuardStore
@@ -40,6 +41,7 @@ export class ReportFeedbackController {
   ) {}
 
   @Post("/api/v1/reports/:reportId/feedback")
+  @RequirePermission("report:feedback")
   async submitFeedback(
     @Param("reportId") reportId: string,
     @Body() body: SubmitFeedbackBody,
@@ -87,6 +89,7 @@ export class ReportFeedbackController {
   }
 
   @Get("/api/v1/reports/:reportId/feedback-summary")
+  @RequirePermission("report:feedback")
   async getFeedbackSummary(
     @Param("reportId") reportId: string,
     @Req() request: Request

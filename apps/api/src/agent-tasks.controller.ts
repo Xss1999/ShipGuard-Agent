@@ -11,12 +11,16 @@ import {
   Query,
   Req
 } from "@nestjs/common";
+import { randomUUID } from "node:crypto";
+import { RequirePermission } from "./authz/rbac.guard";
 import {
   AGENT_TASK_TYPES,
   AgentTaskDto,
   AgentTaskQueuePayload,
   AgentTaskType,
-  CreateAgentTaskInput
+  CreateAgentTaskInput,
+  EXTERNAL_AGENT_PROVIDERS,
+  ExternalAgentProvider
 } from "@shipguard/shared";
 import { Request } from "express";
 import { apiOk } from "./common/api-response";
@@ -41,6 +45,7 @@ export class AgentTasksController {
   ) {}
 
   @Post("/api/v1/agent-tasks")
+  @RequirePermission("agent:create")
   async create(
     @Body() body: CreateAgentTaskInput,
     @Req() request: Request
@@ -72,6 +77,7 @@ export class AgentTasksController {
   }
 
   @Get("/api/v1/agent-tasks/:taskId")
+  @RequirePermission("agent:read")
   async get(
     @Param("taskId") taskId: string,
     @Req() request: Request
@@ -84,6 +90,7 @@ export class AgentTasksController {
   }
 
   @Get("/api/v1/orgs/:orgId/agent-tasks")
+  @RequirePermission("agent:read")
   async listByOrg(
     @Param("orgId") orgId: string,
     @Query() query: { cursor?: string; limit?: string },
@@ -105,6 +112,7 @@ export class AgentTasksController {
   }
 
   @Get("/api/v1/reports/:reportId/agent-tasks")
+  @RequirePermission("agent:read")
   async listByReport(
     @Param("reportId") reportId: string,
     @Query() query: { cursor?: string; limit?: string },
@@ -126,6 +134,7 @@ export class AgentTasksController {
   }
 
   @Post("/api/v1/agent-tasks/:taskId/cancel")
+  @RequirePermission("agent:create")
   async cancel(
     @Param("taskId") taskId: string,
     @Req() request: Request
@@ -139,7 +148,68 @@ export class AgentTasksController {
     return apiOk(toAgentTaskDto(task!), request);
   }
 
+  @Post("/api/v1/agent-tasks/:taskId/arbitrate")
+  @RequirePermission("agent:create")
+  async arbitrate(
+    @Param("taskId") taskId: string,
+    @Body() body: { providers?: string[] },
+    @Req() request: Request
+  ): Promise<unknown> {
+    const parentTask = await this.requireTask(taskId);
+
+    // 确定要使用的 provider 列表
+    const providers = (body.providers?.length ?? 0) > 0
+      ? body.providers!
+      : [...EXTERNAL_AGENT_PROVIDERS];
+
+    const arbitrationGroupId = `ag_${randomUUID()}`;
+    const childTaskIds: string[] = [];
+
+    for (const provider of providers) {
+      const createResult = await this.store.createAgentTask({
+        reportId: parentTask.analysisReportId,
+        taskType: parentTask.taskType as AgentTaskType,
+        source: parentTask.source,
+        instructions: parentTask.instructions,
+        provider,
+        arbitrationGroupId,
+      });
+
+      if (createResult?.created && createResult?.task) {
+        childTaskIds.push(createResult.task.id);
+        await this.queue.enqueueAgentTask(toQueuePayload(createResult.task));
+      }
+    }
+
+    await this.store.appendAuditLog({
+      organizationId: parentTask.organizationId,
+      actorType: "internal",
+      action: "agent_task_arbitration_created",
+      resourceType: "agent_task",
+      resourceId: parentTask.id,
+      metadata: {
+        report_id: parentTask.analysisReportId,
+        task_type: parentTask.taskType,
+        arbitration_group_id: arbitrationGroupId,
+        providers,
+        child_task_ids: childTaskIds,
+      }
+    });
+
+    return apiOk(
+      {
+        arbitration_group_id: arbitrationGroupId,
+        parent_task_id: parentTask.id,
+        providers,
+        child_task_ids: childTaskIds,
+        status: "pending",
+      },
+      request
+    );
+  }
+
   @Post("/api/v1/agent-tasks/:taskId/approve")
+  @RequirePermission("agent:approve")
   async approve(
     @Param("taskId") taskId: string,
     @Req() request: Request
@@ -154,6 +224,7 @@ export class AgentTasksController {
   }
 
   @Post("/api/v1/agent-tasks/:taskId/reject")
+  @RequirePermission("agent:approve")
   async reject(
     @Param("taskId") taskId: string,
     @Req() request: Request
@@ -168,6 +239,7 @@ export class AgentTasksController {
   }
 
   @Post("/api/v1/agent-tasks/:taskId/draft-pr")
+  @RequirePermission("agent:approve")
   async createDraftPR(
     @Param("taskId") taskId: string,
     @Req() request: Request
@@ -318,6 +390,8 @@ export function toAgentTaskDto(task: AgentTaskRecord): AgentTaskDto {
     verification: task.sandboxRun ? toSandboxRunDto(task.sandboxRun) : null,
     error_code: task.errorCode ?? null,
     error_message: task.errorMessage ?? null,
+    arbitration_group_id: task.arbitrationGroupId ?? null,
+    arbitration_score: task.arbitrationScore ?? null,
     approved_at: task.approvedAt?.toISOString() ?? null,
     rejected_at: task.rejectedAt?.toISOString() ?? null,
     cancelled_at: task.cancelledAt?.toISOString() ?? null,

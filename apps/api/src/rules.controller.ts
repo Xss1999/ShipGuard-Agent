@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   ForbiddenException,
@@ -77,13 +78,13 @@ export class RulesController {
     @Req() request: Request
   ): Promise<unknown> {
     if (!body.name || !body.description || !body.content) {
-      throw new NotFoundException("name, description, and content are required");
+      throw new BadRequestException("name, description, and content are required");
     }
     if (body.severity && !VALID_SEVERITIES.has(body.severity)) {
-      throw new NotFoundException(`Invalid severity. Must be one of: ${[...VALID_SEVERITIES].join(", ")}`);
+      throw new BadRequestException(`Invalid severity. Must be one of: ${[...VALID_SEVERITIES].join(", ")}`);
     }
     if (body.rule_type && !VALID_RULE_TYPES.has(body.rule_type)) {
-      throw new NotFoundException(`Invalid rule_type. Must be one of: ${[...VALID_RULE_TYPES].join(", ")}`);
+      throw new BadRequestException(`Invalid rule_type. Must be one of: ${[...VALID_RULE_TYPES].join(", ")}`);
     }
 
     const userId = userIdFromRequest(request);
@@ -140,7 +141,7 @@ export class RulesController {
     }
 
     if (body.severity && !VALID_SEVERITIES.has(body.severity)) {
-      throw new NotFoundException(`Invalid severity. Must be one of: ${[...VALID_SEVERITIES].join(", ")}`);
+      throw new BadRequestException(`Invalid severity. Must be one of: ${[...VALID_SEVERITIES].join(", ")}`);
     }
 
     const rule = await this.store.updateRule({

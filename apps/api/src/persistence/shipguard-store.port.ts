@@ -300,6 +300,8 @@ export interface AgentTaskRecord {
   headSha?: string | null;
   errorCode?: string | null;
   errorMessage?: string | null;
+  arbitrationGroupId?: string | null;
+  arbitrationScore?: number | null;
   approvedAt?: Date | null;
   rejectedAt?: Date | null;
   cancelledAt?: Date | null;
@@ -314,6 +316,8 @@ export interface CreateAgentTaskPersistenceInput {
   taskType: AgentTaskType;
   source: Record<string, unknown>;
   instructions: string;
+  provider?: string;
+  arbitrationGroupId?: string;
 }
 
 export interface PullRequestSyncResult {
@@ -365,6 +369,7 @@ export interface ShipGuardStore {
     pagination?: { cursor?: string; limit?: number }
   ): Promise<{ items: RepositoryRecord[]; next_cursor: string | null; has_more: boolean }>;
   getRepository(repositoryId: string): Promise<RepositoryRecord | null>;
+  findRepositoryByProviderRepoId(providerRepoId: number): Promise<RepositoryRecord | null>;
   getGitHubInstallation(installationId: string): Promise<GitHubInstallationRecord | null>;
   updateRepositorySettings(
     repositoryId: string,
@@ -375,6 +380,7 @@ export interface ShipGuardStore {
     pagination?: { cursor?: string; limit?: number }
   ): Promise<{ items: PullRequestRecord[]; next_cursor: string | null; has_more: boolean }>;
   getPullRequest(pullRequestId: string): Promise<PullRequestRecord | null>;
+  findPullRequestByNumber(repositoryId: string, number: number): Promise<PullRequestRecord | null>;
   getAnalysisJob(analysisJobId: string): Promise<AnalysisJobRecord | null>;
   getAnalysisReportByAnalysisJob(
     analysisJobId: string
@@ -449,6 +455,8 @@ export interface ShipGuardStore {
   cancelAgentTask(taskId: string): Promise<AgentTaskRecord | null>;
   approveAgentTask(taskId: string): Promise<AgentTaskRecord | null>;
   rejectAgentTask(taskId: string): Promise<AgentTaskRecord | null>;
+  getTasksByArbitrationGroupId(arbitrationGroupId: string): Promise<AgentTaskRecord[]>;
+  updateTaskArbitrationScore(taskId: string, score: number): Promise<void>;
   upsertUser(input: UserUpsertInput): Promise<UserRecord>;
   getUserByEmail(email: string): Promise<UserRecord | null>;
   listOrganizationMembers(organizationId: string): Promise<OrganizationMemberRecord[]>;
@@ -510,6 +518,108 @@ export interface ShipGuardStore {
   getReleaseReport(releaseId: string): Promise<ReleaseReportRecord | null>;
   saveRolloutPlan(input: CreateRolloutPlanInput): Promise<RolloutPlanRecord>;
   getRolloutPlan(releaseId: string): Promise<RolloutPlanRecord | null>;
+
+  // Feature Flag Provider (P4-G1)
+  getFeatureFlagConfig(organizationId: string): Promise<FeatureFlagConfigRecord | null>;
+  saveFeatureFlagConfig(config: Omit<FeatureFlagConfigRecord, "createdAt" | "updatedAt">): Promise<FeatureFlagConfigRecord>;
+
+  // Rollback Plan (P4-G3)
+  getRollbackPlanRecord(releaseId: string): Promise<RollbackPlanRecord | null>;
+  saveRollbackPlanRecord(record: Omit<RollbackPlanRecord, "createdAt" | "updatedAt">): Promise<RollbackPlanRecord>;
+
+  // Monitoring Plan (P4-G4)
+  getMonitoringPlanRecord(releaseReportId: string): Promise<MonitoringPlanRecord | null>;
+  saveMonitoringPlanRecord(record: Omit<MonitoringPlanRecord, "createdAt" | "updatedAt">): Promise<MonitoringPlanRecord>;
+
+  // Auto Fix (P5-1)
+  createAutoFixRun(input: Omit<AutoFixRunRecord, "createdAt" | "updatedAt">): Promise<AutoFixRunRecord>;
+  getAutoFixRun(id: string): Promise<AutoFixRunRecord | null>;
+  listAutoFixRunsByReport(reportId: string): Promise<AutoFixRunRecord[]>;
+  updateAutoFixRunStatus(id: string, status: string, updates?: Partial<Pick<AutoFixRunRecord, "agentTaskId" | "patchRef" | "verificationResult" | "draftPrUrl">>): Promise<void>;
+
+  // Test Generation (P5-2)
+  createTestGenerationRun(input: Omit<TestGenerationRunRecord, "createdAt" | "updatedAt">): Promise<TestGenerationRunRecord>;
+  getTestGenerationRun(id: string): Promise<TestGenerationRunRecord | null>;
+  listTestGenerationRunsByReport(reportId: string): Promise<TestGenerationRunRecord[]>;
+  updateTestGenerationRun(id: string, updates: Partial<Pick<TestGenerationRunRecord, "agentTaskId" | "status" | "testCode" | "testResult" | "coverageReport">>): Promise<void>;
+
+  // Technical Debt Radar (P5-6)
+  saveDebtRadarSnapshot(snapshot: Omit<DebtRadarSnapshotRecord, "createdAt">): Promise<DebtRadarSnapshotRecord>;
+  getLatestDebtRadarSnapshot(repositoryId: string): Promise<DebtRadarSnapshotRecord | null>;
+  listDebtRadarSnapshots(repositoryId: string, limit: number): Promise<DebtRadarSnapshotRecord[]>;
+
+  // Refactor Planner (P5-5)
+  createRefactorPlan(input: Omit<RefactorPlanRecord, "createdAt" | "updatedAt">): Promise<RefactorPlanRecord>;
+  getRefactorPlan(id: string): Promise<RefactorPlanRecord | null>;
+  listRefactorPlans(repositoryId: string, limit: number): Promise<RefactorPlanRecord[]>;
+  updateRefactorPlanStatus(id: string, status: string): Promise<void>;
+
+  // Dependency Maintenance (P5-4)
+  createDependencyScanRun(input: Omit<DependencyScanRunRecord, "createdAt" | "updatedAt">): Promise<DependencyScanRunRecord>;
+  getDependencyScanRun(id: string): Promise<DependencyScanRunRecord | null>;
+  listDependencyScanRuns(repositoryId: string, limit: number): Promise<DependencyScanRunRecord[]>;
+
+  // Bug-to-Fix Agent (P5-3)
+  createBugFixRun(input: Omit<BugFixRunRecord, "createdAt" | "updatedAt">): Promise<BugFixRunRecord>;
+  getBugFixRun(id: string): Promise<BugFixRunRecord | null>;
+  findBugFixRunBySentryEventId(sentryEventId: string): Promise<BugFixRunRecord | null>;
+  listBugFixRuns(orgId: string, filters?: { status?: string; repositoryId?: string }, pagination?: { cursor?: string; limit?: number }): Promise<{ items: BugFixRunRecord[]; hasMore: boolean }>;
+  updateBugFixRun(id: string, updates: Partial<Pick<BugFixRunRecord, "status" | "agentTaskId" | "patchRef" | "draftPrUrl" | "verificationResult" | "relatedPrNumber">>): Promise<void>;
+
+  // ============================================================
+  // Phase C: P6 Delivery OS
+  // ============================================================
+
+  // T24: Delivery Graph
+  createDeliveryNode(input: Omit<DeliveryNodeRecord, "createdAt" | "updatedAt">): Promise<DeliveryNodeRecord>;
+  getDeliveryNode(id: string): Promise<DeliveryNodeRecord | null>;
+  listDeliveryNodes(organizationId: string, filters?: { type?: string; repositoryId?: string }): Promise<DeliveryNodeRecord[]>;
+  deleteDeliveryNode(id: string): Promise<void>;
+  createDeliveryEdge(input: Omit<DeliveryEdgeRecord, "createdAt">): Promise<DeliveryEdgeRecord>;
+  listDeliveryEdges(organizationId: string, filters?: { relationType?: string }): Promise<DeliveryEdgeRecord[]>;
+  deleteDeliveryEdge(id: string): Promise<void>;
+
+  // T26: Policy Engine
+  createPolicy(input: Omit<PolicyRecord, "createdAt" | "updatedAt">): Promise<PolicyRecord>;
+  getPolicy(id: string): Promise<PolicyRecord | null>;
+  listPolicies(organizationId: string, filters?: { enabled?: boolean }): Promise<PolicyRecord[]>;
+  updatePolicy(id: string, updates: Partial<Omit<PolicyRecord, "id" | "organizationId" | "createdAt">>): Promise<PolicyRecord | null>;
+  deletePolicy(id: string): Promise<void>;
+
+  // T27: Enterprise Governance
+  getSSOConfig(orgId: string): Promise<SSOConfigRecord | null>;
+  saveSSOConfig(input: Omit<SSOConfigRecord, "createdAt" | "updatedAt">): Promise<SSOConfigRecord>;
+  listCustomRoles(orgId: string): Promise<CustomRoleRecord[]>;
+  createCustomRole(input: Omit<CustomRoleRecord, "createdAt" | "updatedAt">): Promise<CustomRoleRecord>;
+  updateCustomRole(id: string, updates: Partial<Omit<CustomRoleRecord, "id" | "orgId" | "createdAt">>): Promise<CustomRoleRecord | null>;
+  deleteCustomRole(id: string): Promise<void>;
+  getRoleAssignments(userId: string): Promise<RoleAssignmentRecord[]>;
+  assignRole(input: Omit<RoleAssignmentRecord, "assignedAt">): Promise<RoleAssignmentRecord>;
+  removeRoleAssignment(id: string): Promise<void>;
+  getLLMProviderConfigs(orgId: string): Promise<LLMProviderConfigRecord[]>;
+  saveLLMProviderConfig(input: Omit<LLMProviderConfigRecord, "createdAt" | "updatedAt">): Promise<LLMProviderConfigRecord>;
+  deleteLLMProviderConfig(id: string): Promise<void>;
+  getDataResidencyConfig(orgId: string): Promise<DataResidencyConfigRecord | null>;
+  saveDataResidencyConfig(input: Omit<DataResidencyConfigRecord, "createdAt" | "updatedAt">): Promise<DataResidencyConfigRecord>;
+  getComplianceReports(orgId: string, reportType?: string): Promise<ComplianceReportRecord[]>;
+  saveComplianceReport(input: Omit<ComplianceReportRecord, "generatedAt">): Promise<ComplianceReportRecord>;
+
+  // T25: Delivery Workflow
+  createDeliveryWorkflow(input: Omit<DeliveryWorkflowRecord, "createdAt" | "updatedAt">): Promise<DeliveryWorkflowRecord>;
+  getDeliveryWorkflow(id: string): Promise<DeliveryWorkflowRecord | null>;
+  listDeliveryWorkflows(organizationId: string, filters?: { status?: string; definitionId?: string }): Promise<DeliveryWorkflowRecord[]>;
+  updateDeliveryWorkflow(id: string, updates: Partial<Omit<DeliveryWorkflowRecord, "id" | "orgId" | "createdAt">>): Promise<DeliveryWorkflowRecord | null>;
+  createWorkflowStepExecution(input: WorkflowStepExecutionRecord): Promise<WorkflowStepExecutionRecord>;
+  getWorkflowStepExecutions(workflowId: string): Promise<WorkflowStepExecutionRecord[]>;
+  updateWorkflowStepExecution(id: string, updates: Partial<Omit<WorkflowStepExecutionRecord, "id" | "workflowId">>): Promise<WorkflowStepExecutionRecord | null>;
+
+  // T28: Auto Merge
+  getAutoMergeConfig(repoId: string): Promise<AutoMergeConfigRecord | null>;
+  saveAutoMergeConfig(input: Omit<AutoMergeConfigRecord, "createdAt" | "updatedAt">): Promise<AutoMergeConfigRecord>;
+  createAutoMergeLog(input: Omit<AutoMergeLogRecord, "createdAt" | "updatedAt">): Promise<AutoMergeLogRecord>;
+  getAutoMergeLog(id: string): Promise<AutoMergeLogRecord | null>;
+  listAutoMergeLogs(prId: string): Promise<AutoMergeLogRecord[]>;
+  updateAutoMergeLogStatus(id: string, status: string, updates?: Partial<Pick<AutoMergeLogRecord, "mergedAt" | "cancelReason" | "failureReason">>): Promise<void>;
 }
 
 export interface RuleRecord {
@@ -750,4 +860,323 @@ export interface CreateRolloutPlanInput {
   rollbackTriggers?: unknown[];
   estimatedDurationMinutes?: number | null;
   uncertaintyNotes?: unknown[];
+}
+
+// Feature Flag Config (P4-G1)
+export interface FeatureFlagConfigRecord {
+  id: string;
+  organizationId: string;
+  provider: string;
+  sdkKey: string;
+  projectKey: string | null;
+  environment: string;
+  enabled: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+// Rollback Plan (P4-G3)
+export interface RollbackPlanRecord {
+  id: string;
+  releaseId: string;
+  organizationId: string;
+  codeRollback: string | null;
+  configRollback: string | null;
+  featureFlagRollback: string | null;
+  databaseRollback: string | null;
+  dataRepair: string | null;
+  verificationSteps: unknown[];
+  owners: unknown[];
+  estimatedMinutes: number | null;
+  risks: unknown[];
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+// Monitoring Plan (P4-G4)
+export interface MonitoringPlanRecord {
+  id: string;
+  releaseReportId: string;
+  organizationId: string;
+  metrics: unknown[];
+  alerts: unknown[];
+  dashboards: unknown[];
+  owners: unknown[];
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+// Auto Fix (P5-1)
+export interface AutoFixRunRecord {
+  id: string;
+  organizationId: string;
+  findingId: string;
+  analysisReportId: string;
+  agentTaskId: string | null;
+  fixCategory: string;
+  status: string;
+  patchRef: string | null;
+  verificationResult: unknown;
+  draftPrUrl: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+// Test Generation (P5-2)
+export interface TestGenerationRunRecord {
+  id: string;
+  organizationId: string;
+  findingId: string;
+  analysisReportId: string;
+  agentTaskId: string | null;
+  testTypes: import("@shipguard/shared").TestType[];
+  framework: string;
+  status: string;
+  testCode: string | null;
+  testResult: unknown;
+  coverageReport: unknown;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+// Technical Debt Radar (P5-6)
+export interface DebtRadarSnapshotRecord {
+  id: string;
+  organizationId: string;
+  repositoryId: string;
+  snapshotAt: Date;
+  hotSpots: unknown[];
+  metrics: Record<string, unknown>;
+  createdAt: Date;
+}
+
+// Refactor Planner (P5-5)
+export interface RefactorPlanRecord {
+  id: string;
+  organizationId: string;
+  repositoryId: string;
+  goal: string;
+  targetModules: unknown[];
+  phases: unknown[];
+  compatibilityBoundaries: unknown[];
+  riskPaths: unknown[];
+  ownerSuggestions: unknown[];
+  status: string;
+  createdBy: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+// Dependency Maintenance (P5-4)
+export interface DependencyScanRunRecord {
+  id: string;
+  organizationId: string;
+  repositoryId: string;
+  scanType: string;
+  status: string;
+  dependencies: unknown[];
+  securityAlerts: unknown[];
+  riskReport: unknown;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+// Bug-to-Fix Agent (P5-3)
+export interface BugFixRunRecord {
+  id: string;
+  organizationId: string;
+  repositoryId: string;
+  sentryEventId: string;
+  status: string;
+  errorMessage: string;
+  errorType: string;
+  severity: string;
+  affectedUsers: number;
+  frequency: number;
+  agentTaskId: string | null;
+  patchRef: string | null;
+  draftPrUrl: string | null;
+  verificationResult: unknown;
+  relatedPrNumber: number | null;
+  stackFramesSummary: string | null;
+  repositoryFullName: string;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+// ============================================================
+// Phase C: P6 Delivery OS Records
+// ============================================================
+
+// T24: Delivery Graph - Nodes
+export interface DeliveryNodeRecord {
+  id: string;
+  organizationId: string;
+  repositoryId: string | null;
+  type: string;
+  name: string;
+  metadata: unknown;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+// T24: Delivery Graph - Edges
+export interface DeliveryEdgeRecord {
+  id: string;
+  organizationId: string;
+  sourceNodeId: string;
+  targetNodeId: string;
+  relationType: string;
+  metadata: unknown;
+  createdAt: Date;
+}
+
+// T26: Policy Engine
+export interface PolicyRecord {
+  id: string;
+  organizationId: string;
+  name: string;
+  description: string;
+  condition: unknown;
+  action: string;
+  severity: string;
+  enabled: boolean;
+  version: number;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+// T27: Enterprise - SSO Configuration
+export interface SSOConfigRecord {
+  id: string;
+  orgId: string;
+  provider: string;
+  entryPoint: string;
+  issuer: string;
+  cert: string;
+  callbackUrl: string;
+  enabled: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+// T27: Enterprise - Custom Roles
+export interface CustomRoleRecord {
+  id: string;
+  orgId: string;
+  name: string;
+  description: string;
+  permissions: unknown;
+  isDefault: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+// T27: Enterprise - Role Assignments
+export interface RoleAssignmentRecord {
+  id: string;
+  orgId: string;
+  userId: string;
+  roleId: string;
+  assignedAt: Date;
+  assignedBy: string;
+}
+
+// T27: Enterprise - LLM Provider Configuration
+export interface LLMProviderConfigRecord {
+  id: string;
+  orgId: string;
+  providerName: string;
+  apiKey: string;
+  baseUrl: string;
+  modelName: string;
+  enabled: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+// T27: Enterprise - Data Residency Configuration
+export interface DataResidencyConfigRecord {
+  orgId: string;
+  region: string;
+  enforced: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+// T27: Enterprise - Compliance Reports
+export interface ComplianceReportRecord {
+  id: string;
+  orgId: string;
+  reportType: string;
+  status: string;
+  controls: unknown;
+  score: unknown;
+  findings: unknown;
+  error: string | null;
+  generatedAt: Date;
+  validUntil: Date;
+}
+
+// T25: Delivery Workflow
+export interface DeliveryWorkflowRecord {
+  id: string;
+  orgId: string;
+  repoId: string | null;
+  definitionId: string;
+  sourceType: string;
+  sourceId: string;
+  status: string;
+  currentStep: string | null;
+  metadata: unknown;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+// T25: Workflow Step Executions
+export interface WorkflowStepExecutionRecord {
+  id: string;
+  workflowId: string;
+  stepName: string;
+  status: string;
+  evidence: unknown;
+  confidence: number;
+  auditLog: unknown;
+  approvedBy: string | null;
+  approvedAt: Date | null;
+  startedAt: Date | null;
+  completedAt: Date | null;
+  error: string | null;
+}
+
+// T28: Auto Merge Configuration
+export interface AutoMergeConfigRecord {
+  id: string;
+  orgId: string;
+  repoId: string;
+  enabled: boolean;
+  minRiskLevel: string;
+  requiredCiChecks: unknown;
+  waitHours: number;
+  excludedPaths: unknown;
+  maxFilesChanged: number;
+  requireTests: boolean;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+// T28: Auto Merge Logs
+export interface AutoMergeLogRecord {
+  id: string;
+  orgId: string;
+  prId: string;
+  configSnapshot: unknown;
+  checksResult: unknown;
+  mergedAt: Date | null;
+  mergeMethod: string;
+  status: string;
+  cancelReason: string | null;
+  failureReason: string | null;
+  createdAt: Date;
+  updatedAt: Date;
 }

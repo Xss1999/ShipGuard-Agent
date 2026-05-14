@@ -10,6 +10,7 @@ import {
   Query,
   Req
 } from "@nestjs/common";
+import { RequirePermission } from "./authz/rbac.guard";
 import {
   normalizeRepositorySettings,
   templateRulesForSettings
@@ -26,6 +27,7 @@ export class RepositoriesController {
   constructor(@Inject(SHIPGUARD_STORE) private readonly store: ShipGuardStore) {}
 
   @Get("/api/v1/orgs/:orgId/repositories")
+  @RequirePermission("repo:read")
   async list(
     @Param("orgId") organizationId: string,
     @Query() query: { cursor?: string; limit?: string },
@@ -57,6 +59,7 @@ export class RepositoriesController {
   }
 
   @Get("/api/v1/repositories/:repoId/settings")
+  @RequirePermission("repo:read")
   async getSettings(
     @Param("repoId") repositoryId: string,
     @Req() request: Request
@@ -69,6 +72,7 @@ export class RepositoriesController {
   }
 
   @Patch("/api/v1/repositories/:repoId/settings")
+  @RequirePermission("repo:write")
   async updateSettings(
     @Param("repoId") repositoryId: string,
     @Body() body: unknown,
@@ -116,6 +120,7 @@ export class RepositoriesController {
   }
 
   @Get("/api/v1/repositories/:repoId/rules")
+  @RequirePermission("repo:read")
   async listRules(
     @Param("repoId") repositoryId: string,
     @Req() request: Request

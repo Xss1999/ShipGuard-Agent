@@ -39,7 +39,17 @@ import {
   UpdateTeamMemoryInput,
   FindingFeedbackRecord,
   EngineeringPlanRecord,
-  UpsertEngineeringPlanInput
+  UpsertEngineeringPlanInput,
+  ReleaseRecord,
+  ReleaseReportRecord,
+  RolloutPlanRecord,
+  CreateReleaseInput,
+  CreateReleaseReportInput,
+  CreateRolloutPlanInput,
+  DebtRadarSnapshotRecord,
+  DependencyScanRunRecord,
+  RefactorPlanRecord,
+  BugFixRunRecord
 } from "../persistence/shipguard-store.port";
 import { RepositorySettingsDto, FindingFeedbackSummaryDto, RiskSummaryDto, FindingBreakdownDto, ValueReportDto, RISK_LEVELS, MERGE_RECOMMENDATIONS, PlanSource, PlanStatus } from "@shipguard/shared";
 import { joinStableId } from "../ids";
@@ -77,6 +87,13 @@ export class InMemoryShipGuardStore implements ShipGuardStore {
   readonly teamMemories: TeamMemoryRecord[] = [];
   readonly teamMemoryVersions: TeamMemoryVersionRecord[] = [];
   readonly findingFeedbacks: FindingFeedbackRecord[] = [];
+  readonly releases: ReleaseRecord[] = [];
+  readonly releaseReports: ReleaseReportRecord[] = [];
+  readonly rolloutPlans: RolloutPlanRecord[] = [];
+  readonly debtRadarSnapshots: DebtRadarSnapshotRecord[] = [];
+  readonly refactorPlans: RefactorPlanRecord[] = [];
+  readonly dependencyScanRuns: DependencyScanRunRecord[] = [];
+  readonly bugFixRuns: BugFixRunRecord[] = [];
 
   async upsertUser(input: UserUpsertInput): Promise<UserRecord> {
     const existing = this.users.find(
@@ -338,6 +355,10 @@ export class InMemoryShipGuardStore implements ShipGuardStore {
     return this.repositories.find((repository) => repository.id === repositoryId) ?? null;
   }
 
+  async findRepositoryByProviderRepoId(providerRepoId: number): Promise<RepositoryRecord | null> {
+    return this.repositories.find((repository) => repository.providerRepoId === providerRepoId) ?? null;
+  }
+
   async updateRepositorySettings(
     repositoryId: string,
     settings: RepositorySettingsDto
@@ -372,6 +393,14 @@ export class InMemoryShipGuardStore implements ShipGuardStore {
     const pullRequest =
       this.pullRequests.find((candidate) => candidate.id === pullRequestId) ??
       null;
+    return pullRequest ? this.withLatestReportFields(pullRequest) : null;
+  }
+
+  async findPullRequestByNumber(repositoryId: string, number: number): Promise<PullRequestRecord | null> {
+    const pullRequest =
+      this.pullRequests.find(
+        (candidate) => candidate.repositoryId === repositoryId && candidate.number === number
+      ) ?? null;
     return pullRequest ? this.withLatestReportFields(pullRequest) : null;
   }
 
@@ -1365,6 +1394,466 @@ export class InMemoryShipGuardStore implements ShipGuardStore {
     plan.error = error ?? null;
     plan.updatedAt = new Date();
     return plan;
+  }
+
+  async getGitHubInstallation(installationId: string): Promise<GitHubInstallationRecord | null> {
+    return this.installations.find((i) => i.id === installationId) ?? null;
+  }
+
+  async createRelease(input: CreateReleaseInput): Promise<ReleaseRecord> {
+    const now = new Date();
+    const record: ReleaseRecord = {
+      id: input.id,
+      organizationId: input.organizationId,
+      repositoryId: input.repositoryId,
+      versionTag: input.versionTag,
+      targetBranch: input.targetBranch ?? "main",
+      headSha: input.headSha ?? null,
+      status: "pending",
+      releaseType: input.releaseType ?? "standard",
+      includedPrIds: input.includedPrIds ?? [],
+      releaseRecommendation: null,
+      riskSummary: null,
+      createdBy: input.createdBy ?? null,
+      releasedAt: null,
+      rolledBackAt: null,
+      createdAt: now,
+      updatedAt: now
+    };
+    this.releases.push(record);
+    return record;
+  }
+
+  async getRelease(releaseId: string): Promise<ReleaseRecord | null> {
+    return this.releases.find((r) => r.id === releaseId) ?? null;
+  }
+
+  async listReleasesByOrganization(
+    organizationId: string,
+    filters?: { repositoryId?: string; status?: string },
+    pagination?: { cursor?: string; limit?: number }
+  ): Promise<{ items: ReleaseRecord[]; next_cursor: string | null; has_more: boolean }> {
+    const limit = pagination?.limit ?? 50;
+    let items = this.releases.filter((r) => r.organizationId === organizationId);
+    if (filters?.repositoryId) items = items.filter((r) => r.repositoryId === filters.repositoryId);
+    if (filters?.status) items = items.filter((r) => r.status === filters.status);
+    items.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+    const has_more = items.length > limit;
+    return { items: items.slice(0, limit), next_cursor: null, has_more };
+  }
+
+  async updateReleaseStatus(releaseId: string, status: string): Promise<ReleaseRecord | null> {
+    const release = this.releases.find((r) => r.id === releaseId);
+    if (!release) return null;
+    release.status = status;
+    release.updatedAt = new Date();
+    if (status === "released") release.releasedAt = new Date();
+    if (status === "rolled_back") release.rolledBackAt = new Date();
+    return release;
+  }
+
+  async saveReleaseReport(input: CreateReleaseReportInput): Promise<ReleaseReportRecord> {
+    const idx = this.releaseReports.findIndex((r) => r.releaseId === input.releaseId);
+    const now = new Date();
+    const record: ReleaseReportRecord = {
+      id: input.id,
+      organizationId: input.organizationId,
+      repositoryId: input.repositoryId,
+      releaseId: input.releaseId,
+      riskLevel: input.riskLevel,
+      releaseRecommendation: input.releaseRecommendation,
+      includedPrs: input.includedPrs ?? [],
+      migrationRisks: input.migrationRisks ?? [],
+      featureFlagRecommendations: input.featureFlagRecommendations ?? [],
+      monitoringPlan: input.monitoringPlan ?? [],
+      riskJustification: input.riskJustification ?? null,
+      sourceRefs: input.sourceRefs ?? [],
+      generatedAt: now,
+      createdAt: now,
+      updatedAt: now
+    };
+    if (idx >= 0) {
+      this.releaseReports[idx] = record;
+    } else {
+      this.releaseReports.push(record);
+    }
+    return record;
+  }
+
+  async getReleaseReport(releaseId: string): Promise<ReleaseReportRecord | null> {
+    return this.releaseReports.find((r) => r.releaseId === releaseId) ?? null;
+  }
+
+  async saveRolloutPlan(input: CreateRolloutPlanInput): Promise<RolloutPlanRecord> {
+    const idx = this.rolloutPlans.findIndex((r) => r.releaseId === input.releaseId);
+    const now = new Date();
+    const record: RolloutPlanRecord = {
+      id: input.id,
+      organizationId: input.organizationId,
+      repositoryId: input.repositoryId,
+      releaseId: input.releaseId,
+      rolloutStrategy: input.rolloutStrategy ?? "standard",
+      rolloutSteps: input.rolloutSteps ?? [],
+      rollbackSteps: input.rollbackSteps ?? [],
+      approvalRequirements: input.approvalRequirements ?? [],
+      rollbackTriggers: input.rollbackTriggers ?? [],
+      estimatedDurationMinutes: input.estimatedDurationMinutes ?? null,
+      uncertaintyNotes: input.uncertaintyNotes ?? [],
+      createdAt: now,
+      updatedAt: now
+    };
+    if (idx >= 0) {
+      this.rolloutPlans[idx] = record;
+    } else {
+      this.rolloutPlans.push(record);
+    }
+    return record;
+  }
+
+  async getRolloutPlan(releaseId: string): Promise<RolloutPlanRecord | null> {
+    return this.rolloutPlans.find((r) => r.releaseId === releaseId) ?? null;
+  }
+
+  // Feature Flag Config (P4-G1)
+  private featureFlagConfigs: import("../persistence/shipguard-store.port").FeatureFlagConfigRecord[] = [];
+
+  async getFeatureFlagConfig(organizationId: string): Promise<import("../persistence/shipguard-store.port").FeatureFlagConfigRecord | null> {
+    return this.featureFlagConfigs.find((c) => c.organizationId === organizationId) ?? null;
+  }
+
+  async saveFeatureFlagConfig(config: Omit<import("../persistence/shipguard-store.port").FeatureFlagConfigRecord, "createdAt" | "updatedAt">): Promise<import("../persistence/shipguard-store.port").FeatureFlagConfigRecord> {
+    const now = new Date();
+    const record: import("../persistence/shipguard-store.port").FeatureFlagConfigRecord = {
+      ...config,
+      createdAt: now,
+      updatedAt: now
+    };
+    const existingIdx = this.featureFlagConfigs.findIndex((c) => c.id === config.id);
+    if (existingIdx >= 0) {
+      this.featureFlagConfigs[existingIdx] = record;
+    } else {
+      this.featureFlagConfigs.push(record);
+    }
+    return record;
+  }
+
+  // Arbitration (pre-existing, stub)
+  async getTasksByArbitrationGroupId(_arbitrationGroupId: string): Promise<AgentTaskRecord[]> {
+    return [];
+  }
+
+  async updateTaskArbitrationScore(_taskId: string, _score: number): Promise<void> {
+    // no-op
+  }
+
+  // Rollback Plan (P4-G3)
+  async getRollbackPlanRecord(_releaseId: string): Promise<import("../persistence/shipguard-store.port").RollbackPlanRecord | null> {
+    return null;
+  }
+
+  async saveRollbackPlanRecord(_record: Omit<import("../persistence/shipguard-store.port").RollbackPlanRecord, "createdAt" | "updatedAt">): Promise<import("../persistence/shipguard-store.port").RollbackPlanRecord> {
+    throw new Error("saveRollbackPlanRecord not implemented in memory store");
+  }
+
+  // Monitoring Plan (P4-G4)
+  async getMonitoringPlanRecord(_releaseReportId: string): Promise<import("../persistence/shipguard-store.port").MonitoringPlanRecord | null> {
+    return null;
+  }
+
+  async saveMonitoringPlanRecord(_record: Omit<import("../persistence/shipguard-store.port").MonitoringPlanRecord, "createdAt" | "updatedAt">): Promise<import("../persistence/shipguard-store.port").MonitoringPlanRecord> {
+    throw new Error("saveMonitoringPlanRecord not implemented in memory store");
+  }
+
+  // Technical Debt Radar (P5-6)
+  async saveDebtRadarSnapshot(snapshot: Omit<DebtRadarSnapshotRecord, "createdAt">): Promise<DebtRadarSnapshotRecord> {
+    const record: DebtRadarSnapshotRecord = {
+      ...snapshot,
+      createdAt: new Date()
+    };
+    this.debtRadarSnapshots.push(record);
+    return record;
+  }
+
+  async getLatestDebtRadarSnapshot(repositoryId: string): Promise<DebtRadarSnapshotRecord | null> {
+    const sorted = this.debtRadarSnapshots
+      .filter((s) => s.repositoryId === repositoryId)
+      .sort((a, b) => b.snapshotAt.getTime() - a.snapshotAt.getTime());
+    return sorted[0] ?? null;
+  }
+
+  async listDebtRadarSnapshots(repositoryId: string, limit: number): Promise<DebtRadarSnapshotRecord[]> {
+    return this.debtRadarSnapshots
+      .filter((s) => s.repositoryId === repositoryId)
+      .sort((a, b) => b.snapshotAt.getTime() - a.snapshotAt.getTime())
+      .slice(0, limit);
+  }
+
+  // Auto Fix (P5-1)
+  async createAutoFixRun(_input: Omit<import("../persistence/shipguard-store.port").AutoFixRunRecord, "createdAt" | "updatedAt">): Promise<import("../persistence/shipguard-store.port").AutoFixRunRecord> {
+    throw new Error("createAutoFixRun not implemented in memory store");
+  }
+
+  async getAutoFixRun(_id: string): Promise<import("../persistence/shipguard-store.port").AutoFixRunRecord | null> {
+    return null;
+  }
+
+  async listAutoFixRunsByReport(_reportId: string): Promise<import("../persistence/shipguard-store.port").AutoFixRunRecord[]> {
+    return [];
+  }
+
+  async updateAutoFixRunStatus(_id: string, _status: string, _updates?: Partial<Pick<import("../persistence/shipguard-store.port").AutoFixRunRecord, "agentTaskId" | "patchRef" | "verificationResult" | "draftPrUrl">>): Promise<void> {
+    // stub: not implemented
+  }
+
+  // Dependency Maintenance (P5-4)
+  async createDependencyScanRun(input: Omit<DependencyScanRunRecord, "createdAt" | "updatedAt">): Promise<DependencyScanRunRecord> {
+    const now = new Date();
+    const record: DependencyScanRunRecord = {
+      ...input,
+      createdAt: now,
+      updatedAt: now
+    };
+    this.dependencyScanRuns.push(record);
+    return record;
+  }
+
+  async getDependencyScanRun(id: string): Promise<DependencyScanRunRecord | null> {
+    return this.dependencyScanRuns.find((r) => r.id === id) ?? null;
+  }
+
+  async listDependencyScanRuns(repositoryId: string, limit: number): Promise<DependencyScanRunRecord[]> {
+    return this.dependencyScanRuns
+      .filter((r) => r.repositoryId === repositoryId)
+      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+      .slice(0, limit);
+  }
+
+  // Refactor Planner (P5-5)
+  async createRefactorPlan(_input: Omit<RefactorPlanRecord, "createdAt" | "updatedAt">): Promise<RefactorPlanRecord> {
+    throw new Error("createRefactorPlan not implemented in memory store");
+  }
+
+  async getRefactorPlan(_id: string): Promise<RefactorPlanRecord | null> {
+    return null;
+  }
+
+  async listRefactorPlans(_repositoryId: string, _limit: number): Promise<RefactorPlanRecord[]> {
+    return [];
+  }
+
+  async updateRefactorPlanStatus(_id: string, _status: string): Promise<void> {
+    // stub: not implemented
+  }
+
+  // Test Generation (P5-2)
+  async createTestGenerationRun(_input: Omit<import("../persistence/shipguard-store.port").TestGenerationRunRecord, "createdAt" | "updatedAt">): Promise<import("../persistence/shipguard-store.port").TestGenerationRunRecord> {
+    throw new Error("createTestGenerationRun not implemented in memory store");
+  }
+
+  async getTestGenerationRun(_id: string): Promise<import("../persistence/shipguard-store.port").TestGenerationRunRecord | null> {
+    return null;
+  }
+
+  async listTestGenerationRunsByReport(_reportId: string): Promise<import("../persistence/shipguard-store.port").TestGenerationRunRecord[]> {
+    return [];
+  }
+
+  async updateTestGenerationRun(_id: string, _updates: Partial<Pick<import("../persistence/shipguard-store.port").TestGenerationRunRecord, "agentTaskId" | "status" | "testCode" | "testResult" | "coverageReport">>): Promise<void> {
+    // stub: not implemented
+  }
+
+  // Bug-to-Fix Agent (P5-3)
+  async createBugFixRun(_input: Omit<BugFixRunRecord, "createdAt" | "updatedAt">): Promise<BugFixRunRecord> {
+    throw new Error("createBugFixRun not implemented in memory store");
+  }
+
+  async getBugFixRun(_id: string): Promise<BugFixRunRecord | null> {
+    return null;
+  }
+
+  async findBugFixRunBySentryEventId(_sentryEventId: string): Promise<BugFixRunRecord | null> {
+    return null;
+  }
+
+  async listBugFixRuns(_orgId: string, _filters?: { status?: string; repositoryId?: string }, _pagination?: { cursor?: string; limit?: number }): Promise<{ items: BugFixRunRecord[]; hasMore: boolean }> {
+    return { items: [], hasMore: false };
+  }
+
+  async updateBugFixRun(_id: string, _updates: Partial<Pick<BugFixRunRecord, "status" | "agentTaskId" | "patchRef" | "draftPrUrl" | "verificationResult" | "relatedPrNumber">>): Promise<void> {
+    // stub: not implemented
+  }
+
+  // ============================================================
+  // Phase C: P6 Delivery OS
+  // ============================================================
+
+  // T24: Delivery Graph
+  async createDeliveryNode(_input: Omit<import("../persistence/shipguard-store.port").DeliveryNodeRecord, "createdAt" | "updatedAt">): Promise<import("../persistence/shipguard-store.port").DeliveryNodeRecord> {
+    throw new Error("createDeliveryNode not implemented in memory store");
+  }
+
+  async getDeliveryNode(_id: string): Promise<import("../persistence/shipguard-store.port").DeliveryNodeRecord | null> {
+    return null;
+  }
+
+  async listDeliveryNodes(_organizationId: string, _filters?: { type?: string; repositoryId?: string }): Promise<import("../persistence/shipguard-store.port").DeliveryNodeRecord[]> {
+    return [];
+  }
+
+  async deleteDeliveryNode(_id: string): Promise<void> {
+    // stub: not implemented
+  }
+
+  async createDeliveryEdge(_input: Omit<import("../persistence/shipguard-store.port").DeliveryEdgeRecord, "createdAt">): Promise<import("../persistence/shipguard-store.port").DeliveryEdgeRecord> {
+    throw new Error("createDeliveryEdge not implemented in memory store");
+  }
+
+  async listDeliveryEdges(_organizationId: string, _filters?: { relationType?: string }): Promise<import("../persistence/shipguard-store.port").DeliveryEdgeRecord[]> {
+    return [];
+  }
+
+  async deleteDeliveryEdge(_id: string): Promise<void> {
+    // stub: not implemented
+  }
+
+  // T26: Policy Engine
+  async createPolicy(_input: Omit<import("../persistence/shipguard-store.port").PolicyRecord, "createdAt" | "updatedAt">): Promise<import("../persistence/shipguard-store.port").PolicyRecord> {
+    throw new Error("createPolicy not implemented in memory store");
+  }
+
+  async getPolicy(_id: string): Promise<import("../persistence/shipguard-store.port").PolicyRecord | null> {
+    return null;
+  }
+
+  async listPolicies(_organizationId: string, _filters?: { enabled?: boolean }): Promise<import("../persistence/shipguard-store.port").PolicyRecord[]> {
+    return [];
+  }
+
+  async updatePolicy(_id: string, _updates: Partial<Omit<import("../persistence/shipguard-store.port").PolicyRecord, "id" | "organizationId" | "createdAt">>): Promise<import("../persistence/shipguard-store.port").PolicyRecord | null> {
+    return null;
+  }
+
+  async deletePolicy(_id: string): Promise<void> {
+    // stub: not implemented
+  }
+
+  // T27: Enterprise Governance
+  async getSSOConfig(_orgId: string): Promise<import("../persistence/shipguard-store.port").SSOConfigRecord | null> {
+    return null;
+  }
+
+  async saveSSOConfig(_input: Omit<import("../persistence/shipguard-store.port").SSOConfigRecord, "createdAt" | "updatedAt">): Promise<import("../persistence/shipguard-store.port").SSOConfigRecord> {
+    throw new Error("saveSSOConfig not implemented in memory store");
+  }
+
+  async listCustomRoles(_orgId: string): Promise<import("../persistence/shipguard-store.port").CustomRoleRecord[]> {
+    return [];
+  }
+
+  async createCustomRole(_input: Omit<import("../persistence/shipguard-store.port").CustomRoleRecord, "createdAt" | "updatedAt">): Promise<import("../persistence/shipguard-store.port").CustomRoleRecord> {
+    throw new Error("createCustomRole not implemented in memory store");
+  }
+
+  async updateCustomRole(_id: string, _updates: Partial<Omit<import("../persistence/shipguard-store.port").CustomRoleRecord, "id" | "orgId" | "createdAt">>): Promise<import("../persistence/shipguard-store.port").CustomRoleRecord | null> {
+    return null;
+  }
+
+  async deleteCustomRole(_id: string): Promise<void> {
+    // stub: not implemented
+  }
+
+  async getRoleAssignments(_userId: string): Promise<import("../persistence/shipguard-store.port").RoleAssignmentRecord[]> {
+    return [];
+  }
+
+  async assignRole(_input: Omit<import("../persistence/shipguard-store.port").RoleAssignmentRecord, "assignedAt">): Promise<import("../persistence/shipguard-store.port").RoleAssignmentRecord> {
+    throw new Error("assignRole not implemented in memory store");
+  }
+
+  async removeRoleAssignment(_id: string): Promise<void> {
+    // stub: not implemented
+  }
+
+  async getLLMProviderConfigs(_orgId: string): Promise<import("../persistence/shipguard-store.port").LLMProviderConfigRecord[]> {
+    return [];
+  }
+
+  async saveLLMProviderConfig(_input: Omit<import("../persistence/shipguard-store.port").LLMProviderConfigRecord, "createdAt" | "updatedAt">): Promise<import("../persistence/shipguard-store.port").LLMProviderConfigRecord> {
+    throw new Error("saveLLMProviderConfig not implemented in memory store");
+  }
+
+  async deleteLLMProviderConfig(_id: string): Promise<void> {
+    // stub: not implemented
+  }
+
+  async getDataResidencyConfig(_orgId: string): Promise<import("../persistence/shipguard-store.port").DataResidencyConfigRecord | null> {
+    return null;
+  }
+
+  async saveDataResidencyConfig(_input: Omit<import("../persistence/shipguard-store.port").DataResidencyConfigRecord, "createdAt" | "updatedAt">): Promise<import("../persistence/shipguard-store.port").DataResidencyConfigRecord> {
+    throw new Error("saveDataResidencyConfig not implemented in memory store");
+  }
+
+  async getComplianceReports(_orgId: string, _reportType?: string): Promise<import("../persistence/shipguard-store.port").ComplianceReportRecord[]> {
+    return [];
+  }
+
+  async saveComplianceReport(_input: Omit<import("../persistence/shipguard-store.port").ComplianceReportRecord, "generatedAt">): Promise<import("../persistence/shipguard-store.port").ComplianceReportRecord> {
+    throw new Error("saveComplianceReport not implemented in memory store");
+  }
+
+  // T25: Delivery Workflow
+  async createDeliveryWorkflow(_input: Omit<import("../persistence/shipguard-store.port").DeliveryWorkflowRecord, "createdAt" | "updatedAt">): Promise<import("../persistence/shipguard-store.port").DeliveryWorkflowRecord> {
+    throw new Error("createDeliveryWorkflow not implemented in memory store");
+  }
+
+  async getDeliveryWorkflow(_id: string): Promise<import("../persistence/shipguard-store.port").DeliveryWorkflowRecord | null> {
+    return null;
+  }
+
+  async listDeliveryWorkflows(_organizationId: string, _filters?: { status?: string; definitionId?: string }): Promise<import("../persistence/shipguard-store.port").DeliveryWorkflowRecord[]> {
+    return [];
+  }
+
+  async updateDeliveryWorkflow(_id: string, _updates: Partial<Omit<import("../persistence/shipguard-store.port").DeliveryWorkflowRecord, "id" | "orgId" | "createdAt">>): Promise<import("../persistence/shipguard-store.port").DeliveryWorkflowRecord | null> {
+    return null;
+  }
+
+  async createWorkflowStepExecution(_input: import("../persistence/shipguard-store.port").WorkflowStepExecutionRecord): Promise<import("../persistence/shipguard-store.port").WorkflowStepExecutionRecord> {
+    throw new Error("createWorkflowStepExecution not implemented in memory store");
+  }
+
+  async getWorkflowStepExecutions(_workflowId: string): Promise<import("../persistence/shipguard-store.port").WorkflowStepExecutionRecord[]> {
+    return [];
+  }
+
+  async updateWorkflowStepExecution(_id: string, _updates: Partial<Omit<import("../persistence/shipguard-store.port").WorkflowStepExecutionRecord, "id" | "workflowId">>): Promise<import("../persistence/shipguard-store.port").WorkflowStepExecutionRecord | null> {
+    return null;
+  }
+
+  // T28: Auto Merge
+  async getAutoMergeConfig(_repoId: string): Promise<import("../persistence/shipguard-store.port").AutoMergeConfigRecord | null> {
+    return null;
+  }
+
+  async saveAutoMergeConfig(_input: Omit<import("../persistence/shipguard-store.port").AutoMergeConfigRecord, "createdAt" | "updatedAt">): Promise<import("../persistence/shipguard-store.port").AutoMergeConfigRecord> {
+    throw new Error("saveAutoMergeConfig not implemented in memory store");
+  }
+
+  async createAutoMergeLog(_input: Omit<import("../persistence/shipguard-store.port").AutoMergeLogRecord, "createdAt" | "updatedAt">): Promise<import("../persistence/shipguard-store.port").AutoMergeLogRecord> {
+    throw new Error("createAutoMergeLog not implemented in memory store");
+  }
+
+  async getAutoMergeLog(_id: string): Promise<import("../persistence/shipguard-store.port").AutoMergeLogRecord | null> {
+    return null;
+  }
+
+  async listAutoMergeLogs(_prId: string): Promise<import("../persistence/shipguard-store.port").AutoMergeLogRecord[]> {
+    return [];
+  }
+
+  async updateAutoMergeLogStatus(_id: string, _status: string, _updates?: Partial<Pick<import("../persistence/shipguard-store.port").AutoMergeLogRecord, "mergedAt" | "cancelReason" | "failureReason">>): Promise<void> {
+    // stub: not implemented
   }
 }
 

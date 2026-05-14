@@ -5,8 +5,13 @@ export type Permission =
   | "org:members"
   | "repo:manage"
   | "repo:rules"
+  | "repo:read"
+  | "repo:write"
   | "report:read"
+  | "report:write"
   | "report:feedback"
+  | "agent:read"
+  | "agent:create"
   | "agent:approve"
   | "agent:reject"
   | "ops:read"
@@ -19,8 +24,13 @@ const ALL_PERMISSIONS: Permission[] = [
   "org:members",
   "repo:manage",
   "repo:rules",
+  "repo:read",
+  "repo:write",
   "report:read",
+  "report:write",
   "report:feedback",
+  "agent:read",
+  "agent:create",
   "agent:approve",
   "agent:reject",
   "ops:read",
@@ -35,8 +45,13 @@ const ROLE_PERMISSIONS: Record<OrgRole, Permission[]> = {
     "org:members",
     "repo:manage",
     "repo:rules",
+    "repo:read",
+    "repo:write",
     "report:read",
+    "report:write",
     "report:feedback",
+    "agent:read",
+    "agent:create",
     "agent:approve",
     "agent:reject",
     "ops:read",
@@ -46,12 +61,25 @@ const ROLE_PERMISSIONS: Record<OrgRole, Permission[]> = {
   ],
   maintainer: [
     "repo:rules",
+    "repo:read",
+    "repo:write",
     "report:read",
+    "report:write",
     "report:feedback",
+    "agent:read",
+    "agent:create",
     "agent:approve",
     "agent:reject"
   ],
-  reviewer: ["report:read", "report:feedback", "agent:approve", "agent:reject"],
+  reviewer: [
+    "repo:read",
+    "report:read",
+    "report:write",
+    "report:feedback",
+    "agent:read",
+    "agent:approve",
+    "agent:reject"
+  ],
   viewer: ["report:read"]
 };
 
