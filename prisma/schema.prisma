@@ -39,6 +39,27 @@ model Organization {
   releases          Release[]
   releaseReports    ReleaseReport[]
   rolloutPlans      RolloutPlan[]
+  rollbackPlans     RollbackPlan[]
+  monitoringPlans   MonitoringPlan[]
+  featureFlagConfigs FeatureFlagConfig[]
+  autoFixRuns          AutoFixRun[]
+  testGenerationRuns   TestGenerationRun[]
+  debtRadarSnapshots     DebtRadarSnapshot[]
+  dependencyScanRuns     DependencyScanRun[]
+  refactorPlans          RefactorPlan[]
+  bugFixRuns             BugFixRun[]
+  deliveryNodes          DeliveryNode[]
+  deliveryEdges          DeliveryEdge[]
+  policies               Policy[]
+  ssoConfigs             SSOConfig[]
+  customRoles            CustomRole[]
+  roleAssignments        RoleAssignment[]
+  llmProviderConfigs     LLMProviderConfig[]
+  dataResidencyConfigs   DataResidencyConfig[]
+  complianceReports      ComplianceReport[]
+  deliveryWorkflows      DeliveryWorkflow[]
+  autoMergeConfigs       AutoMergeConfig[]
+  autoMergeLogs          AutoMergeLog[]
 
   @@map("organizations")
 }
@@ -165,6 +186,13 @@ model Repository {
   releases           Release[]
   releaseReports     ReleaseReport[]
   rolloutPlans       RolloutPlan[]
+  debtRadarSnapshots   DebtRadarSnapshot[]
+  dependencyScanRuns   DependencyScanRun[]
+  refactorPlans        RefactorPlan[]
+  bugFixRuns            BugFixRun[]
+  deliveryNodes          DeliveryNode[]
+  deliveryWorkflows      DeliveryWorkflow[]
+  autoMergeConfigs       AutoMergeConfig[]
 
   @@unique([provider, providerRepoId])
   @@index([organizationId])
@@ -208,6 +236,7 @@ model PullRequest {
   agentPatches    AgentPatch[]
   agentActionLogs AgentActionLog[]
   sandboxRuns     SandboxRun[]
+  autoMergeLogs          AutoMergeLog[]
 
   @@unique([repositoryId, number])
   @@index([repositoryId])
@@ -246,6 +275,7 @@ model AnalysisJob {
   orchestratorVersion String?   @map("orchestrator_version")
   promptVersions      Json      @default("{}") @map("prompt_versions")
   modelInfo           Json      @default("{}") @map("model_info")
+  maxDuration         Int       @default(900) @map("max_duration") // 默认 15 分钟超时（秒）
   retryCount          Int       @default(0) @map("retry_count")
   supersededByJobId   String?   @map("superseded_by_job_id")
   errorCode           String?   @map("error_code")
@@ -459,13 +489,15 @@ model AgentTask {
   source           Json      @default("{}")
   instructions     String
   headSha          String?   @map("head_sha")
-  errorCode        String?   @map("error_code")
-  errorMessage     String?   @map("error_message")
-  approvedAt       DateTime? @map("approved_at") @db.Timestamptz(6)
-  rejectedAt       DateTime? @map("rejected_at") @db.Timestamptz(6)
-  cancelledAt      DateTime? @map("cancelled_at") @db.Timestamptz(6)
-  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+  errorCode            String?   @map("error_code")
+  errorMessage         String?   @map("error_message")
+  arbitrationGroupId   String?   @map("arbitration_group_id")
+  arbitrationScore     Float?    @map("arbitration_score")
+  approvedAt           DateTime? @map("approved_at") @db.Timestamptz(6)
+  rejectedAt           DateTime? @map("rejected_at") @db.Timestamptz(6)
+  cancelledAt          DateTime? @map("cancelled_at") @db.Timestamptz(6)
+  createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
   organization   Organization     @relation(fields: [organizationId], references: [id])
   repository     Repository       @relation(fields: [repositoryId], references: [id])
@@ -478,6 +510,7 @@ model AgentTask {
 
   @@index([organizationId])
   @@index([analysisReportId])
+  @@index([arbitrationGroupId])
   @@index([pullRequestId, headSha])
   @@map("agent_tasks")
 }
@@ -708,6 +741,7 @@ model Release {
   repository    Repository      @relation(fields: [repositoryId], references: [id])
   releaseReport ReleaseReport?
   rolloutPlan   RolloutPlan?
+  rollbackPlan  RollbackPlan?
 
   @@unique([repositoryId, versionTag])
   @@index([organizationId])
@@ -725,7 +759,7 @@ model ReleaseReport {
   includedPrs                Json     @default("[]") @map("included_prs")
   migrationRisks             Json     @default("[]") @map("migration_risks")
   featureFlagRecommendations Json     @default("[]") @map("feature_flag_recommendations")
-  monitoringPlan             Json     @default("[]") @map("monitoring_plan")
+  monitoringPlanData         Json     @default("[]") @map("monitoring_plan")
   riskJustification          String?  @map("risk_justification")
   sourceRefs                 Json     @default("[]") @map("source_refs")
   generatedAt                DateTime @default(now()) @map("generated_at") @db.Timestamptz(6)
@@ -735,6 +769,7 @@ model ReleaseReport {
   organization Organization @relation(fields: [organizationId], references: [id])
   repository   Repository   @relation(fields: [repositoryId], references: [id])
   release      Release      @relation(fields: [releaseId], references: [id])
+  monitoringPlan MonitoringPlan?
 
   @@index([organizationId])
   @@map("release_reports")
@@ -761,4 +796,469 @@ model RolloutPlan {
 
   @@index([organizationId])
   @@map("rollout_plans")
+}
+
+model FeatureFlagConfig {
+  id             String   @id
+  organizationId String   @map("organization_id")
+  provider       String   @default("launchdarkly")
+  sdkKey         String   @map("sdk_key")
+  projectKey     String?  @map("project_key")
+  environment    String   @default("production")
+  enabled        Boolean  @default(true)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+
+  @@index([organizationId])
+  @@map("feature_flag_configs")
+}
+
+model RollbackPlan {
+  id                  String   @id
+  releaseId           String   @map("release_id")
+  organizationId      String   @map("organization_id")
+  codeRollback        String?  @map("code_rollback")
+  configRollback      String?  @map("config_rollback")
+  featureFlagRollback String?  @map("feature_flag_rollback")
+  databaseRollback    String?  @map("database_rollback")
+  dataRepair          String?  @map("data_repair")
+  verificationSteps   Json     @default("[]") @map("verification_steps")
+  owners              Json     @default("[]")
+  estimatedMinutes    Int?     @map("estimated_minutes")
+  risks               Json     @default("[]")
+  createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  release       Release      @relation(fields: [releaseId], references: [id])
+  organization  Organization @relation(fields: [organizationId], references: [id])
+
+  @@unique([releaseId])
+  @@index([organizationId])
+  @@map("rollback_plans")
+}
+
+model MonitoringPlan {
+  id              String   @id
+  releaseReportId String   @map("release_report_id")
+  organizationId  String   @map("organization_id")
+  metrics         Json     @default("[]")
+  alerts          Json     @default("[]")
+  dashboards      Json     @default("[]")
+  owners          Json     @default("[]")
+  createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  releaseReport ReleaseReport @relation(fields: [releaseReportId], references: [id])
+  organization  Organization  @relation(fields: [organizationId], references: [id])
+
+  @@unique([releaseReportId])
+  @@index([organizationId])
+  @@map("monitoring_plans")
+}
+
+model AutoFixRun {
+  id                 String   @id
+  organizationId     String   @map("organization_id")
+  findingId          String   @map("finding_id")
+  analysisReportId   String   @map("analysis_report_id")
+  agentTaskId        String?  @map("agent_task_id")
+  fixCategory        String   @map("fix_category")
+  status             String   @default("queued")
+  patchRef           String?  @map("patch_ref")
+  verificationResult Json?    @map("verification_result")
+  draftPrUrl         String?  @map("draft_pr_url")
+  createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+
+  @@index([organizationId])
+  @@index([findingId])
+  @@index([analysisReportId])
+  @@map("auto_fix_runs")
+}
+
+model TestGenerationRun {
+  id                String   @id
+  organizationId    String   @map("organization_id")
+  findingId         String   @map("finding_id")
+  analysisReportId  String   @map("analysis_report_id")
+  agentTaskId       String?  @map("agent_task_id")
+  testTypes         Json     @default("[]") @map("test_types")
+  framework         String   @default("jest")
+  status            String   @default("queued")
+  testCode          String?  @map("test_code")
+  testResult        Json?    @map("test_result")
+  coverageReport    Json?    @map("coverage_report")
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+
+  @@index([organizationId])
+  @@index([findingId])
+  @@map("test_generation_runs")
+}
+
+model DebtRadarSnapshot {
+  id             String   @id
+  organizationId String   @map("organization_id")
+  repositoryId   String   @map("repository_id")
+  snapshotAt     DateTime @default(now()) @map("snapshot_at") @db.Timestamptz(6)
+  hotSpots       Json     @default("[]") @map("hot_spots")
+  metrics        Json     @default("{}") @map("metrics")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  repository   Repository   @relation(fields: [repositoryId], references: [id])
+
+  @@index([organizationId])
+  @@index([repositoryId, snapshotAt])
+  @@map("debt_radar_snapshots")
+}
+
+model DependencyScanRun {
+  id             String   @id
+  organizationId String   @map("organization_id")
+  repositoryId   String   @map("repository_id")
+  scanType       String   @default("full") @map("scan_type") // full | security_only
+  status         String   @default("queued") // queued | running | completed | failed
+  dependencies   Json     @default("[]") // [{name, current, latest, type, category}]
+  securityAlerts Json     @default("[]") @map("security_alerts") // [{advisory_id, severity, package, title, url}]
+  riskReport     Json?    @map("risk_report")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  repository   Repository   @relation(fields: [repositoryId], references: [id])
+
+  @@index([organizationId])
+  @@index([repositoryId])
+  @@map("dependency_scan_runs")
+}
+
+model RefactorPlan {
+  id                     String   @id
+  organizationId         String   @map("organization_id")
+  repositoryId           String   @map("repository_id")
+  goal                   String
+  targetModules          Json     @default("[]") @map("target_modules")
+  phases                 Json     @default("[]")
+  compatibilityBoundaries Json    @default("[]") @map("compatibility_boundaries")
+  riskPaths              Json     @default("[]") @map("risk_paths")
+  ownerSuggestions       Json     @default("[]") @map("owner_suggestions")
+  status                 String   @default("draft") // draft | approved | executing | completed | cancelled
+  createdBy              String?  @map("created_by")
+  createdAt              DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt              DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  repository   Repository   @relation(fields: [repositoryId], references: [id])
+
+  @@index([organizationId])
+  @@index([repositoryId])
+  @@map("refactor_plans")
+}
+
+// Bug-to-Fix Agent (P5-3)
+model BugFixRun {
+  id                    String   @id
+  organizationId        String   @map("organization_id")
+  repositoryId          String   @map("repository_id")
+  sentryEventId         String   @map("sentry_event_id")
+  status                String   @default("discovered") // discovered | analyzing | fixing | verifying | pr_created | merged | closed
+  errorMessage          String   @map("error_message")
+  errorType             String   @map("error_type")
+  severity              String
+  affectedUsers         Int      @default(0) @map("affected_users")
+  frequency             Int      @default(1)
+  agentTaskId           String?  @map("agent_task_id")
+  patchRef              String?  @map("patch_ref")
+  draftPrUrl            String?  @map("draft_pr_url")
+  verificationResult    Json?
+  relatedPrNumber       Int?     @map("related_pr_number")
+  stackFramesSummary    String?  @map("stack_frames_summary")
+  repositoryFullName    String   @map("repository_full_name")
+  createdAt             DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt             DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  repository   Repository   @relation(fields: [repositoryId], references: [id])
+
+  @@unique([sentryEventId])
+  @@index([organizationId])
+  @@index([repositoryId])
+  @@index([status])
+  @@map("bug_fix_runs")
+}
+
+// ============================================================
+// Phase C: P6 Delivery OS Models
+// ============================================================
+
+// T24: Delivery Graph - Nodes
+model DeliveryNode {
+  id             String   @id
+  organizationId String   @map("organization_id")
+  repositoryId   String?  @map("repository_id")
+  type           String   // DeliveryNodeType enum
+  name           String
+  metadata       Json     @default("{}")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  repository   Repository?  @relation(fields: [repositoryId], references: [id])
+  sourceEdges  DeliveryEdge[] @relation("SourceNode")
+  targetEdges  DeliveryEdge[] @relation("TargetNode")
+
+  @@index([organizationId])
+  @@index([repositoryId])
+  @@index([type])
+  @@map("delivery_nodes")
+}
+
+// T24: Delivery Graph - Edges
+model DeliveryEdge {
+  id             String   @id
+  organizationId String   @map("organization_id")
+  sourceNodeId   String   @map("source_node_id")
+  targetNodeId   String   @map("target_node_id")
+  relationType   String   @map("relation_type") // DeliveryEdgeType enum
+  metadata       Json     @default("{}")
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  sourceNode   DeliveryNode @relation("SourceNode", fields: [sourceNodeId], references: [id])
+  targetNode   DeliveryNode @relation("TargetNode", fields: [targetNodeId], references: [id])
+
+  @@index([organizationId])
+  @@index([sourceNodeId])
+  @@index([targetNodeId])
+  @@index([relationType])
+  @@map("delivery_edges")
+}
+
+// T26: Policy Engine
+model Policy {
+  id             String   @id
+  organizationId String   @map("organization_id")
+  name           String
+  description    String
+  condition      Json     // PolicyCondition[]
+  action         String   // PolicyAction enum
+  severity       String   // PolicySeverity enum
+  enabled        Boolean  @default(true)
+  version        Int      @default(1)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+
+  @@index([organizationId])
+  @@index([enabled])
+  @@map("policies")
+}
+
+// T27: Enterprise - SSO Configuration
+model SSOConfig {
+  id           String   @id
+  orgId        String   @map("org_id")
+  provider     String   // saml | oidc
+  entryPoint   String   @map("entry_point")
+  issuer       String
+  cert         String
+  callbackUrl  String   @map("callback_url")
+  enabled      Boolean  @default(false)
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [orgId], references: [id])
+
+  @@unique([orgId])
+  @@map("sso_configs")
+}
+
+// T27: Enterprise - Custom Roles
+model CustomRole {
+  id          String   @id
+  orgId       String   @map("org_id")
+  name        String
+  description String
+  permissions Json     // FineGrainedPermission[]
+  isDefault   Boolean  @default(false) @map("is_default")
+  createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization     @relation(fields: [orgId], references: [id])
+  assignments  RoleAssignment[]
+
+  @@unique([orgId, name])
+  @@index([orgId])
+  @@map("custom_roles")
+}
+
+// T27: Enterprise - Role Assignments
+model RoleAssignment {
+  id          String   @id
+  orgId       String   @map("org_id")
+  userId      String   @map("user_id")
+  roleId      String   @map("role_id")
+  assignedAt  DateTime @default(now()) @map("assigned_at") @db.Timestamptz(6)
+  assignedBy  String   @map("assigned_by")
+
+  organization Organization @relation(fields: [orgId], references: [id])
+  role CustomRole @relation(fields: [roleId], references: [id])
+
+  @@unique([userId, roleId])
+  @@index([orgId])
+  @@index([userId])
+  @@index([roleId])
+  @@map("role_assignments")
+}
+
+// T27: Enterprise - LLM Provider Configuration
+model LLMProviderConfig {
+  id           String   @id
+  orgId        String   @map("org_id")
+  providerName String   @map("provider_name")
+  apiKey       String   @map("api_key")
+  baseUrl      String   @map("base_url")
+  modelName    String   @map("model_name")
+  enabled      Boolean  @default(false)
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [orgId], references: [id])
+
+  @@index([orgId])
+  @@map("llm_provider_configs")
+}
+
+// T27: Enterprise - Data Residency Configuration
+model DataResidencyConfig {
+  orgId     String   @id @map("org_id")
+  region    String   // us | eu | cn
+  enforced  Boolean  @default(false)
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [orgId], references: [id])
+
+  @@map("data_residency_configs")
+}
+
+// T27: Enterprise - Compliance Reports
+model ComplianceReport {
+  id           String   @id
+  orgId        String   @map("org_id")
+  reportType   String   @map("report_type") // soc2 | iso27001
+  status       String   @default("generating") // generating | completed | failed
+  controls     Json     @default("[]")
+  score        Json     @default("{}")
+  findings     Json     @default("[]")
+  error        String?
+  generatedAt  DateTime @default(now()) @map("generated_at") @db.Timestamptz(6)
+  validUntil   DateTime @map("valid_until") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [orgId], references: [id])
+
+  @@index([orgId])
+  @@index([reportType])
+  @@map("compliance_reports")
+}
+
+// T25: Delivery Workflow
+model DeliveryWorkflow {
+  id           String   @id
+  orgId        String   @map("org_id")
+  repoId       String?  @map("repo_id")
+  definitionId String   @map("definition_id")
+  sourceType   String   @map("source_type") // issue | pr | manual
+  sourceId     String   @map("source_id")
+  status       String   @default("pending") // WorkflowStatus
+  currentStep  String?  @map("current_step") // WorkflowStepName
+  metadata     Json     @default("{}")
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [orgId], references: [id])
+  repository   Repository?  @relation(fields: [repoId], references: [id])
+  stepExecutions WorkflowStepExecution[]
+
+  @@index([orgId])
+  @@index([repoId])
+  @@index([status])
+  @@map("delivery_workflows")
+}
+
+// T25: Workflow Step Executions
+model WorkflowStepExecution {
+  id          String    @id
+  workflowId  String    @map("workflow_id")
+  stepName    String    @map("step_name") // WorkflowStepName
+  status      String    @default("pending") // StepStatus
+  evidence    Json      @default("{}")
+  confidence  Int       @default(0)
+  auditLog    Json      @default("[]") @map("audit_log")
+  approvedBy  String?   @map("approved_by")
+  approvedAt  DateTime? @map("approved_at") @db.Timestamptz(6)
+  startedAt   DateTime? @map("started_at") @db.Timestamptz(6)
+  completedAt DateTime? @map("completed_at") @db.Timestamptz(6)
+  error       String?
+
+  workflow DeliveryWorkflow @relation(fields: [workflowId], references: [id])
+
+  @@index([workflowId])
+  @@index([status])
+  @@map("workflow_step_executions")
+}
+
+// T28: Auto Merge Configuration
+model AutoMergeConfig {
+  id               String   @id
+  orgId            String   @map("org_id")
+  repoId           String   @map("repo_id")
+  enabled          Boolean  @default(false)
+  minRiskLevel     String   @default("low") @map("min_risk_level") // RiskLevel
+  requiredCiChecks Json     @default("[]") @map("required_ci_checks")
+  waitHours        Int      @default(2) @map("wait_hours")
+  excludedPaths    Json     @default("[]") @map("excluded_paths")
+  maxFilesChanged  Int      @default(50) @map("max_files_changed")
+  requireTests     Boolean  @default(true) @map("require_tests")
+  createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [orgId], references: [id])
+  repository   Repository   @relation(fields: [repoId], references: [id])
+
+  @@unique([repoId])
+  @@index([orgId])
+  @@map("auto_merge_configs")
+}
+
+// T28: Auto Merge Logs
+model AutoMergeLog {
+  id             String    @id
+  orgId          String    @map("org_id")
+  prId           String    @map("pr_id")
+  configSnapshot Json      @default("{}") @map("config_snapshot")
+  checksResult   Json      @default("{}") @map("checks_result")
+  mergedAt       DateTime? @map("merged_at") @db.Timestamptz(6)
+  mergeMethod    String    @map("merge_method") // merge | squash | rebase
+  status         String    @default("pending") // AutoMergeStatus
+  cancelReason   String?   @map("cancel_reason")
+  failureReason  String?   @map("failure_reason")
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [orgId], references: [id])
+  pullRequest  PullRequest  @relation(fields: [prId], references: [id])
+
+  @@index([orgId])
+  @@index([prId])
+  @@index([status])
+  @@map("auto_merge_logs")
 }
