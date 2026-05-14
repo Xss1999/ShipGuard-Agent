@@ -24,6 +24,9 @@ import {
   CreateRuleInput,
   CreateTeamMemoryInput,
   DebtRadarSnapshotRecord,
+  DeliveryEdgeRecord,
+  DeliveryNodeRecord,
+  DeliveryWorkflowRecord,
   DependencyScanRunRecord,
   EngineeringPlanRecord,
   FindingFeedbackRecord,
@@ -61,6 +64,7 @@ import {
   UpdateTeamMemoryInput,
   UpsertEngineeringPlanInput,
   UserRecord,
+  WorkflowStepExecutionRecord,
   UserUpsertInput,
   WebhookEventRecord
 } from "../shipguard-store.port";
@@ -2423,24 +2427,100 @@ export class PrismaShipGuardStore implements ShipGuardStore {
   }
 
   // Bug-to-Fix Agent (P5-3)
-  async createBugFixRun(_input: Omit<BugFixRunRecord, "createdAt" | "updatedAt">): Promise<BugFixRunRecord> {
-    throw new Error("createBugFixRun not implemented");
+  async createBugFixRun(input: Omit<BugFixRunRecord, "createdAt" | "updatedAt">): Promise<BugFixRunRecord> {
+    const row = await (this.prisma as any).bugFixRun.create({
+      data: {
+        id: input.id,
+        organizationId: input.organizationId,
+        repositoryId: input.repositoryId,
+        sentryEventId: input.sentryEventId,
+        status: input.status,
+        errorMessage: input.errorMessage,
+        errorType: input.errorType,
+        severity: input.severity,
+        affectedUsers: input.affectedUsers,
+        frequency: input.frequency,
+        agentTaskId: input.agentTaskId,
+        patchRef: input.patchRef,
+        draftPrUrl: input.draftPrUrl,
+        verificationResult: input.verificationResult,
+        relatedPrNumber: input.relatedPrNumber,
+        stackFramesSummary: input.stackFramesSummary,
+        repositoryFullName: input.repositoryFullName,
+      }
+    });
+    return this.toBugFixRunRecord(row);
   }
 
-  async getBugFixRun(_id: string): Promise<BugFixRunRecord | null> {
-    return null;
+  async getBugFixRun(id: string): Promise<BugFixRunRecord | null> {
+    const row = await (this.prisma as any).bugFixRun.findUnique({ where: { id } });
+    return row ? this.toBugFixRunRecord(row) : null;
   }
 
-  async findBugFixRunBySentryEventId(_sentryEventId: string): Promise<BugFixRunRecord | null> {
-    return null;
+  async findBugFixRunBySentryEventId(sentryEventId: string): Promise<BugFixRunRecord | null> {
+    const row = await (this.prisma as any).bugFixRun.findUnique({
+      where: { sentryEventId }
+    });
+    return row ? this.toBugFixRunRecord(row) : null;
   }
 
-  async listBugFixRuns(_orgId: string, _filters?: { status?: string; repositoryId?: string }, _pagination?: { cursor?: string; limit?: number }): Promise<{ items: BugFixRunRecord[]; hasMore: boolean }> {
-    return { items: [], hasMore: false };
+  async listBugFixRuns(orgId: string, filters?: { status?: string; repositoryId?: string }, pagination?: { cursor?: string; limit?: number }): Promise<{ items: BugFixRunRecord[]; hasMore: boolean }> {
+    const limit = pagination?.limit ?? 50;
+    const where: Record<string, unknown> = { organizationId: orgId };
+    if (filters?.status) where.status = filters.status;
+    if (filters?.repositoryId) where.repositoryId = filters.repositoryId;
+    if (pagination?.cursor) {
+      where.createdAt = { lt: new Date(pagination.cursor) };
+    }
+
+    const rows = await (this.prisma as any).bugFixRun.findMany({
+      where,
+      orderBy: { createdAt: "desc" },
+      take: limit + 1
+    });
+
+    const hasMore = rows.length > limit;
+    const items = (hasMore ? rows.slice(0, limit) : rows).map((row: any) => this.toBugFixRunRecord(row));
+
+    return { items, hasMore };
   }
 
-  async updateBugFixRun(_id: string, _updates: Partial<Pick<BugFixRunRecord, "status" | "agentTaskId" | "patchRef" | "draftPrUrl" | "verificationResult" | "relatedPrNumber">>): Promise<void> {
-    // stub: not implemented
+  async updateBugFixRun(id: string, updates: Partial<Pick<BugFixRunRecord, "status" | "agentTaskId" | "patchRef" | "draftPrUrl" | "verificationResult" | "relatedPrNumber">>): Promise<void> {
+    const data: Record<string, unknown> = {};
+    if (updates.status !== undefined) data.status = updates.status;
+    if (updates.agentTaskId !== undefined) data.agentTaskId = updates.agentTaskId;
+    if (updates.patchRef !== undefined) data.patchRef = updates.patchRef;
+    if (updates.draftPrUrl !== undefined) data.draftPrUrl = updates.draftPrUrl;
+    if (updates.verificationResult !== undefined) data.verificationResult = updates.verificationResult;
+    if (updates.relatedPrNumber !== undefined) data.relatedPrNumber = updates.relatedPrNumber;
+    await (this.prisma as any).bugFixRun.update({
+      where: { id },
+      data
+    });
+  }
+
+  private toBugFixRunRecord(row: any): BugFixRunRecord {
+    return {
+      id: row.id,
+      organizationId: row.organizationId,
+      repositoryId: row.repositoryId,
+      sentryEventId: row.sentryEventId,
+      status: row.status,
+      errorMessage: row.errorMessage,
+      errorType: row.errorType,
+      severity: row.severity,
+      affectedUsers: row.affectedUsers,
+      frequency: row.frequency,
+      agentTaskId: row.agentTaskId,
+      patchRef: row.patchRef,
+      draftPrUrl: row.draftPrUrl,
+      verificationResult: row.verificationResult,
+      relatedPrNumber: row.relatedPrNumber,
+      stackFramesSummary: row.stackFramesSummary,
+      repositoryFullName: row.repositoryFullName,
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
+    };
   }
 
   // ============================================================
@@ -2448,32 +2528,70 @@ export class PrismaShipGuardStore implements ShipGuardStore {
   // ============================================================
 
   // T24: Delivery Graph
-  async createDeliveryNode(_input: Omit<import("../shipguard-store.port").DeliveryNodeRecord, "createdAt" | "updatedAt">): Promise<import("../shipguard-store.port").DeliveryNodeRecord> {
-    throw new Error("createDeliveryNode not implemented");
+  async createDeliveryNode(input: Omit<DeliveryNodeRecord, "createdAt" | "updatedAt">): Promise<DeliveryNodeRecord> {
+    const now = new Date();
+    const row = await (this.prisma as any).deliveryNode.create({
+      data: {
+        id: input.id,
+        organizationId: input.organizationId,
+        repositoryId: input.repositoryId ?? null,
+        type: input.type,
+        name: input.name,
+        metadata: input.metadata ?? {},
+        createdAt: now,
+        updatedAt: now,
+      }
+    });
+    return toDeliveryNodeRecord(row);
   }
 
-  async getDeliveryNode(_id: string): Promise<import("../shipguard-store.port").DeliveryNodeRecord | null> {
-    return null;
+  async getDeliveryNode(id: string): Promise<DeliveryNodeRecord | null> {
+    const row = await (this.prisma as any).deliveryNode.findUnique({ where: { id } });
+    return row ? toDeliveryNodeRecord(row) : null;
   }
 
-  async listDeliveryNodes(_organizationId: string, _filters?: { type?: string; repositoryId?: string }): Promise<import("../shipguard-store.port").DeliveryNodeRecord[]> {
-    return [];
+  async listDeliveryNodes(organizationId: string, filters?: { type?: string; repositoryId?: string }): Promise<DeliveryNodeRecord[]> {
+    const where: any = { organizationId };
+    if (filters?.type) where.type = filters.type;
+    if (filters?.repositoryId) where.repositoryId = filters.repositoryId;
+    const rows = await (this.prisma as any).deliveryNode.findMany({
+      where,
+      orderBy: { createdAt: "desc" }
+    });
+    return rows.map((row: any) => toDeliveryNodeRecord(row));
   }
 
-  async deleteDeliveryNode(_id: string): Promise<void> {
-    // stub: not implemented
+  async deleteDeliveryNode(id: string): Promise<void> {
+    await (this.prisma as any).deliveryNode.delete({ where: { id } }).catch(() => {});
   }
 
-  async createDeliveryEdge(_input: Omit<import("../shipguard-store.port").DeliveryEdgeRecord, "createdAt">): Promise<import("../shipguard-store.port").DeliveryEdgeRecord> {
-    throw new Error("createDeliveryEdge not implemented");
+  async createDeliveryEdge(input: Omit<DeliveryEdgeRecord, "createdAt">): Promise<DeliveryEdgeRecord> {
+    const row = await (this.prisma as any).deliveryEdge.create({
+      data: {
+        id: input.id,
+        organizationId: input.organizationId,
+        sourceNodeId: input.sourceNodeId,
+        targetNodeId: input.targetNodeId,
+        relationType: input.relationType,
+        metadata: input.metadata ?? {},
+        createdAt: new Date(),
+      }
+    });
+    return toDeliveryEdgeRecord(row);
   }
 
-  async listDeliveryEdges(_organizationId: string, _filters?: { relationType?: string }): Promise<import("../shipguard-store.port").DeliveryEdgeRecord[]> {
-    return [];
+  async listDeliveryEdges(organizationId: string, filters?: { relationType?: string }): Promise<DeliveryEdgeRecord[]> {
+    const where: any = { organizationId };
+    if (filters?.relationType) where.relationType = filters.relationType;
+    const rows = await (this.prisma as any).deliveryEdge.findMany({
+      where,
+      orderBy: { createdAt: "desc" }
+    });
+    return rows.map((row: any) => toDeliveryEdgeRecord(row));
   }
 
-  async deleteDeliveryEdge(_id: string): Promise<void> {
-    // stub: not implemented
+  async deleteDeliveryEdge(id: string): Promise<void> {
+    await (this.prisma as any).deliveryEdge.delete({ where: { id } }).catch(() => {});
   }
 
   // T26: Policy Engine
@@ -2498,122 +2616,362 @@ export class PrismaShipGuardStore implements ShipGuardStore {
   }
 
   // T27: Enterprise Governance
-  async getSSOConfig(_orgId: string): Promise<import("../shipguard-store.port").SSOConfigRecord | null> {
-    return null;
+
+  async getSSOConfig(orgId: string): Promise<import("../shipguard-store.port").SSOConfigRecord | null> {
+    const row = await (this.prisma as any).ssoConfig.findUnique({ where: { orgId } });
+    if (!row) return null;
+    return toSSOConfigRecord(row);
   }
 
-  async saveSSOConfig(_input: Omit<import("../shipguard-store.port").SSOConfigRecord, "createdAt" | "updatedAt">): Promise<import("../shipguard-store.port").SSOConfigRecord> {
-    throw new Error("saveSSOConfig not implemented");
+  async saveSSOConfig(input: Omit<import("../shipguard-store.port").SSOConfigRecord, "createdAt" | "updatedAt">): Promise<import("../shipguard-store.port").SSOConfigRecord> {
+    const row = await (this.prisma as any).ssoConfig.upsert({
+      where: { orgId: input.orgId },
+      create: { ...input, createdAt: new Date(), updatedAt: new Date() },
+      update: { ...input, updatedAt: new Date() }
+    });
+    return toSSOConfigRecord(row);
   }
 
-  async listCustomRoles(_orgId: string): Promise<import("../shipguard-store.port").CustomRoleRecord[]> {
-    return [];
+  async listCustomRoles(orgId: string): Promise<import("../shipguard-store.port").CustomRoleRecord[]> {
+    const rows = await (this.prisma as any).customRole.findMany({ where: { orgId }, orderBy: { createdAt: "desc" } });
+    return rows.map(toCustomRoleRecord);
   }
 
-  async createCustomRole(_input: Omit<import("../shipguard-store.port").CustomRoleRecord, "createdAt" | "updatedAt">): Promise<import("../shipguard-store.port").CustomRoleRecord> {
-    throw new Error("createCustomRole not implemented");
+  async createCustomRole(input: Omit<import("../shipguard-store.port").CustomRoleRecord, "createdAt" | "updatedAt">): Promise<import("../shipguard-store.port").CustomRoleRecord> {
+    const row = await (this.prisma as any).customRole.create({
+      data: { ...input, createdAt: new Date(), updatedAt: new Date() }
+    });
+    return toCustomRoleRecord(row);
   }
 
-  async updateCustomRole(_id: string, _updates: Partial<Omit<import("../shipguard-store.port").CustomRoleRecord, "id" | "orgId" | "createdAt">>): Promise<import("../shipguard-store.port").CustomRoleRecord | null> {
-    return null;
+  async updateCustomRole(id: string, updates: Partial<Omit<import("../shipguard-store.port").CustomRoleRecord, "id" | "orgId" | "createdAt">>): Promise<import("../shipguard-store.port").CustomRoleRecord | null> {
+    try {
+      const row = await (this.prisma as any).customRole.update({
+        where: { id },
+        data: { ...updates, updatedAt: new Date() }
+      });
+      return toCustomRoleRecord(row);
+    } catch {
+      return null;
+    }
   }
 
-  async deleteCustomRole(_id: string): Promise<void> {
-    // stub: not implemented
+  async deleteCustomRole(id: string): Promise<void> {
+    await (this.prisma as any).customRole.delete({ where: { id } });
   }
 
-  async getRoleAssignments(_userId: string): Promise<import("../shipguard-store.port").RoleAssignmentRecord[]> {
-    return [];
+  async getRoleAssignments(userId: string): Promise<import("../shipguard-store.port").RoleAssignmentRecord[]> {
+    const rows = await (this.prisma as any).roleAssignment.findMany({ where: { userId } });
+    return rows.map(toRoleAssignmentRecord);
   }
 
-  async assignRole(_input: Omit<import("../shipguard-store.port").RoleAssignmentRecord, "assignedAt">): Promise<import("../shipguard-store.port").RoleAssignmentRecord> {
-    throw new Error("assignRole not implemented");
+  async assignRole(input: Omit<import("../shipguard-store.port").RoleAssignmentRecord, "assignedAt">): Promise<import("../shipguard-store.port").RoleAssignmentRecord> {
+    const row = await (this.prisma as any).roleAssignment.upsert({
+      where: { userId_roleId: { userId: input.userId, roleId: input.roleId } },
+      create: { ...input, assignedAt: new Date() },
+      update: { assignedBy: input.assignedBy, assignedAt: new Date() }
+    });
+    return toRoleAssignmentRecord(row);
   }
 
-  async removeRoleAssignment(_id: string): Promise<void> {
-    // stub: not implemented
+  async removeRoleAssignment(id: string): Promise<void> {
+    await (this.prisma as any).roleAssignment.delete({ where: { id } });
   }
 
-  async getLLMProviderConfigs(_orgId: string): Promise<import("../shipguard-store.port").LLMProviderConfigRecord[]> {
-    return [];
+  async getLLMProviderConfigs(orgId: string): Promise<import("../shipguard-store.port").LLMProviderConfigRecord[]> {
+    const rows = await (this.prisma as any).lLMProviderConfig.findMany({ where: { orgId } });
+    return rows.map(toLLMProviderConfigRecord);
   }
 
-  async saveLLMProviderConfig(_input: Omit<import("../shipguard-store.port").LLMProviderConfigRecord, "createdAt" | "updatedAt">): Promise<import("../shipguard-store.port").LLMProviderConfigRecord> {
-    throw new Error("saveLLMProviderConfig not implemented");
+  async saveLLMProviderConfig(input: Omit<import("../shipguard-store.port").LLMProviderConfigRecord, "createdAt" | "updatedAt">): Promise<import("../shipguard-store.port").LLMProviderConfigRecord> {
+    const row = await (this.prisma as any).lLMProviderConfig.upsert({
+      where: { id: input.id },
+      create: { ...input, createdAt: new Date(), updatedAt: new Date() },
+      update: { ...input, updatedAt: new Date() }
+    });
+    return toLLMProviderConfigRecord(row);
   }
 
-  async deleteLLMProviderConfig(_id: string): Promise<void> {
-    // stub: not implemented
+  async deleteLLMProviderConfig(id: string): Promise<void> {
+    await (this.prisma as any).lLMProviderConfig.delete({ where: { id } });
   }
 
-  async getDataResidencyConfig(_orgId: string): Promise<import("../shipguard-store.port").DataResidencyConfigRecord | null> {
-    return null;
+  async getDataResidencyConfig(orgId: string): Promise<import("../shipguard-store.port").DataResidencyConfigRecord | null> {
+    const row = await (this.prisma as any).dataResidencyConfig.findUnique({ where: { orgId } });
+    if (!row) return null;
+    return toDataResidencyConfigRecord(row);
   }
 
-  async saveDataResidencyConfig(_input: Omit<import("../shipguard-store.port").DataResidencyConfigRecord, "createdAt" | "updatedAt">): Promise<import("../shipguard-store.port").DataResidencyConfigRecord> {
-    throw new Error("saveDataResidencyConfig not implemented");
+  async saveDataResidencyConfig(input: Omit<import("../shipguard-store.port").DataResidencyConfigRecord, "createdAt" | "updatedAt">): Promise<import("../shipguard-store.port").DataResidencyConfigRecord> {
+    const row = await (this.prisma as any).dataResidencyConfig.upsert({
+      where: { orgId: input.orgId },
+      create: { ...input, createdAt: new Date(), updatedAt: new Date() },
+      update: { ...input, updatedAt: new Date() }
+    });
+    return toDataResidencyConfigRecord(row);
   }
 
-  async getComplianceReports(_orgId: string, _reportType?: string): Promise<import("../shipguard-store.port").ComplianceReportRecord[]> {
-    return [];
+  async getComplianceReports(orgId: string, reportType?: string): Promise<import("../shipguard-store.port").ComplianceReportRecord[]> {
+    const where: any = { orgId };
+    if (reportType) where.reportType = reportType;
+    const rows = await (this.prisma as any).complianceReport.findMany({ where, orderBy: { generatedAt: "desc" } });
+    return rows.map(toComplianceReportRecord);
   }
 
-  async saveComplianceReport(_input: Omit<import("../shipguard-store.port").ComplianceReportRecord, "generatedAt">): Promise<import("../shipguard-store.port").ComplianceReportRecord> {
-    throw new Error("saveComplianceReport not implemented");
+  async saveComplianceReport(input: Omit<import("../shipguard-store.port").ComplianceReportRecord, "generatedAt">): Promise<import("../shipguard-store.port").ComplianceReportRecord> {
+    const row = await (this.prisma as any).complianceReport.create({
+      data: { ...input, generatedAt: new Date() }
+    });
+    return toComplianceReportRecord(row);
   }
 
   // T25: Delivery Workflow
-  async createDeliveryWorkflow(_input: Omit<import("../shipguard-store.port").DeliveryWorkflowRecord, "createdAt" | "updatedAt">): Promise<import("../shipguard-store.port").DeliveryWorkflowRecord> {
-    throw new Error("createDeliveryWorkflow not implemented");
+  async createDeliveryWorkflow(input: Omit<DeliveryWorkflowRecord, "createdAt" | "updatedAt">): Promise<DeliveryWorkflowRecord> {
+    const now = new Date();
+    const row = await (this.prisma as any).deliveryWorkflow.create({
+      data: {
+        id: input.id,
+        orgId: input.orgId,
+        repoId: input.repoId ?? null,
+        definitionId: input.definitionId,
+        sourceType: input.sourceType,
+        sourceId: input.sourceId,
+        status: input.status ?? "pending",
+        currentStep: input.currentStep ?? null,
+        metadata: input.metadata ?? {},
+        createdAt: now,
+        updatedAt: now,
+      }
+    });
+    return toDeliveryWorkflowRecord(row);
   }
 
-  async getDeliveryWorkflow(_id: string): Promise<import("../shipguard-store.port").DeliveryWorkflowRecord | null> {
-    return null;
+  async getDeliveryWorkflow(id: string): Promise<DeliveryWorkflowRecord | null> {
+    const row = await (this.prisma as any).deliveryWorkflow.findUnique({ where: { id } });
+    return row ? toDeliveryWorkflowRecord(row) : null;
   }
 
-  async listDeliveryWorkflows(_organizationId: string, _filters?: { status?: string; definitionId?: string }): Promise<import("../shipguard-store.port").DeliveryWorkflowRecord[]> {
-    return [];
+  async listDeliveryWorkflows(organizationId: string, filters?: { status?: string; definitionId?: string }): Promise<DeliveryWorkflowRecord[]> {
+    const where: any = { orgId: organizationId };
+    if (filters?.status) where.status = filters.status;
+    if (filters?.definitionId) where.definitionId = filters.definitionId;
+    const rows = await (this.prisma as any).deliveryWorkflow.findMany({
+      where,
+      orderBy: { updatedAt: "desc" }
+    });
+    return rows.map((row: any) => toDeliveryWorkflowRecord(row));
   }
 
-  async updateDeliveryWorkflow(_id: string, _updates: Partial<Omit<import("../shipguard-store.port").DeliveryWorkflowRecord, "id" | "orgId" | "createdAt">>): Promise<import("../shipguard-store.port").DeliveryWorkflowRecord | null> {
-    return null;
+  async updateDeliveryWorkflow(id: string, updates: Partial<Omit<DeliveryWorkflowRecord, "id" | "orgId" | "createdAt">>): Promise<DeliveryWorkflowRecord | null> {
+    const existing = await (this.prisma as any).deliveryWorkflow.findUnique({ where: { id } });
+    if (!existing) return null;
+    const data: any = {};
+    if (updates.status !== undefined) data.status = updates.status;
+    if (updates.currentStep !== undefined) data.currentStep = updates.currentStep;
+    if (updates.metadata !== undefined) data.metadata = updates.metadata;
+    if (updates.repoId !== undefined) data.repoId = updates.repoId;
+    if (updates.definitionId !== undefined) data.definitionId = updates.definitionId;
+    if (updates.sourceType !== undefined) data.sourceType = updates.sourceType;
+    if (updates.sourceId !== undefined) data.sourceId = updates.sourceId;
+    const row = await (this.prisma as any).deliveryWorkflow.update({
+      where: { id },
+      data
+    });
+    return toDeliveryWorkflowRecord(row);
   }
 
-  async createWorkflowStepExecution(_input: import("../shipguard-store.port").WorkflowStepExecutionRecord): Promise<import("../shipguard-store.port").WorkflowStepExecutionRecord> {
-    throw new Error("createWorkflowStepExecution not implemented");
+  async createWorkflowStepExecution(input: WorkflowStepExecutionRecord): Promise<WorkflowStepExecutionRecord> {
+    const row = await (this.prisma as any).workflowStepExecution.create({
+      data: {
+        id: input.id,
+        workflowId: input.workflowId,
+        stepName: input.stepName,
+        status: input.status ?? "pending",
+        evidence: input.evidence ?? {},
+        confidence: input.confidence ?? 0,
+        auditLog: input.auditLog ?? [],
+        approvedBy: input.approvedBy ?? null,
+        approvedAt: input.approvedAt ?? null,
+        startedAt: input.startedAt ?? null,
+        completedAt: input.completedAt ?? null,
+        error: input.error ?? null,
+      }
+    });
+    return toWorkflowStepExecutionRecord(row);
   }
 
-  async getWorkflowStepExecutions(_workflowId: string): Promise<import("../shipguard-store.port").WorkflowStepExecutionRecord[]> {
-    return [];
+  async getWorkflowStepExecutions(workflowId: string): Promise<WorkflowStepExecutionRecord[]> {
+    const rows = await (this.prisma as any).workflowStepExecution.findMany({
+      where: { workflowId },
+      orderBy: { createdAt: "asc" }
+    });
+    return rows.map((row: any) => toWorkflowStepExecutionRecord(row));
   }
 
-  async updateWorkflowStepExecution(_id: string, _updates: Partial<Omit<import("../shipguard-store.port").WorkflowStepExecutionRecord, "id" | "workflowId">>): Promise<import("../shipguard-store.port").WorkflowStepExecutionRecord | null> {
-    return null;
+  async updateWorkflowStepExecution(id: string, updates: Partial<Omit<WorkflowStepExecutionRecord, "id" | "workflowId">>): Promise<WorkflowStepExecutionRecord | null> {
+    const existing = await (this.prisma as any).workflowStepExecution.findUnique({ where: { id } });
+    if (!existing) return null;
+    const data: any = {};
+    if (updates.stepName !== undefined) data.stepName = updates.stepName;
+    if (updates.status !== undefined) data.status = updates.status;
+    if (updates.evidence !== undefined) data.evidence = updates.evidence;
+    if (updates.confidence !== undefined) data.confidence = updates.confidence;
+    if (updates.auditLog !== undefined) data.auditLog = updates.auditLog;
+    if (updates.approvedBy !== undefined) data.approvedBy = updates.approvedBy;
+    if (updates.approvedAt !== undefined) data.approvedAt = updates.approvedAt;
+    if (updates.startedAt !== undefined) data.startedAt = updates.startedAt;
+    if (updates.completedAt !== undefined) data.completedAt = updates.completedAt;
+    if (updates.error !== undefined) data.error = updates.error;
+    const row = await (this.prisma as any).workflowStepExecution.update({
+      where: { id },
+      data
+    });
+    return toWorkflowStepExecutionRecord(row);
   }
 
   // T28: Auto Merge
-  async getAutoMergeConfig(_repoId: string): Promise<import("../shipguard-store.port").AutoMergeConfigRecord | null> {
-    return null;
+  async getAutoMergeConfig(repoId: string): Promise<import("../shipguard-store.port").AutoMergeConfigRecord | null> {
+    const row = await (this.prisma as any).autoMergeConfig.findUnique({
+      where: { repoId }
+    });
+    return row ? {
+      id: row.id,
+      orgId: row.orgId,
+      repoId: row.repoId,
+      enabled: row.enabled,
+      minRiskLevel: row.minRiskLevel,
+      requiredCiChecks: row.requiredCiChecks ?? [],
+      waitHours: row.waitHours,
+      excludedPaths: row.excludedPaths ?? [],
+      maxFilesChanged: row.maxFilesChanged,
+      requireTests: row.requireTests,
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
+    } : null;
   }
 
-  async saveAutoMergeConfig(_input: Omit<import("../shipguard-store.port").AutoMergeConfigRecord, "createdAt" | "updatedAt">): Promise<import("../shipguard-store.port").AutoMergeConfigRecord> {
-    throw new Error("saveAutoMergeConfig not implemented");
+  async saveAutoMergeConfig(input: Omit<import("../shipguard-store.port").AutoMergeConfigRecord, "createdAt" | "updatedAt">): Promise<import("../shipguard-store.port").AutoMergeConfigRecord> {
+    const row = await (this.prisma as any).autoMergeConfig.upsert({
+      where: { repoId: input.repoId },
+      create: {
+        id: input.id,
+        orgId: input.orgId,
+        repoId: input.repoId,
+        enabled: input.enabled,
+        minRiskLevel: input.minRiskLevel,
+        requiredCiChecks: input.requiredCiChecks,
+        waitHours: input.waitHours,
+        excludedPaths: input.excludedPaths,
+        maxFilesChanged: input.maxFilesChanged,
+        requireTests: input.requireTests,
+      },
+      update: {
+        enabled: input.enabled,
+        minRiskLevel: input.minRiskLevel,
+        requiredCiChecks: input.requiredCiChecks,
+        waitHours: input.waitHours,
+        excludedPaths: input.excludedPaths,
+        maxFilesChanged: input.maxFilesChanged,
+        requireTests: input.requireTests,
+      }
+    });
+    return {
+      id: row.id,
+      orgId: row.orgId,
+      repoId: row.repoId,
+      enabled: row.enabled,
+      minRiskLevel: row.minRiskLevel,
+      requiredCiChecks: row.requiredCiChecks ?? [],
+      waitHours: row.waitHours,
+      excludedPaths: row.excludedPaths ?? [],
+      maxFilesChanged: row.maxFilesChanged,
+      requireTests: row.requireTests,
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
+    };
   }
 
-  async createAutoMergeLog(_input: Omit<import("../shipguard-store.port").AutoMergeLogRecord, "createdAt" | "updatedAt">): Promise<import("../shipguard-store.port").AutoMergeLogRecord> {
-    throw new Error("createAutoMergeLog not implemented");
+  async createAutoMergeLog(input: Omit<import("../shipguard-store.port").AutoMergeLogRecord, "createdAt" | "updatedAt">): Promise<import("../shipguard-store.port").AutoMergeLogRecord> {
+    const row = await (this.prisma as any).autoMergeLog.create({
+      data: {
+        id: input.id,
+        orgId: input.orgId,
+        prId: input.prId,
+        configSnapshot: input.configSnapshot,
+        checksResult: input.checksResult,
+        mergedAt: input.mergedAt,
+        mergeMethod: input.mergeMethod,
+        status: input.status,
+        cancelReason: input.cancelReason,
+        failureReason: input.failureReason,
+      }
+    });
+    return {
+      id: row.id,
+      orgId: row.orgId,
+      prId: row.prId,
+      configSnapshot: row.configSnapshot ?? {},
+      checksResult: row.checksResult ?? {},
+      mergedAt: row.mergedAt,
+      mergeMethod: row.mergeMethod,
+      status: row.status,
+      cancelReason: row.cancelReason,
+      failureReason: row.failureReason,
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
+    };
   }
 
-  async getAutoMergeLog(_id: string): Promise<import("../shipguard-store.port").AutoMergeLogRecord | null> {
-    return null;
+  async getAutoMergeLog(id: string): Promise<import("../shipguard-store.port").AutoMergeLogRecord | null> {
+    const row = await (this.prisma as any).autoMergeLog.findUnique({
+      where: { id }
+    });
+    return row ? {
+      id: row.id,
+      orgId: row.orgId,
+      prId: row.prId,
+      configSnapshot: row.configSnapshot ?? {},
+      checksResult: row.checksResult ?? {},
+      mergedAt: row.mergedAt,
+      mergeMethod: row.mergeMethod,
+      status: row.status,
+      cancelReason: row.cancelReason,
+      failureReason: row.failureReason,
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
+    } : null;
   }
 
-  async listAutoMergeLogs(_prId: string): Promise<import("../shipguard-store.port").AutoMergeLogRecord[]> {
-    return [];
+  async listAutoMergeLogs(prId: string): Promise<import("../shipguard-store.port").AutoMergeLogRecord[]> {
+    const rows = await (this.prisma as any).autoMergeLog.findMany({
+      where: { prId },
+      orderBy: { createdAt: "desc" }
+    });
+    return rows.map((row: any) => ({
+      id: row.id,
+      orgId: row.orgId,
+      prId: row.prId,
+      configSnapshot: row.configSnapshot ?? {},
+      checksResult: row.checksResult ?? {},
+      mergedAt: row.mergedAt,
+      mergeMethod: row.mergeMethod,
+      status: row.status,
+      cancelReason: row.cancelReason,
+      failureReason: row.failureReason,
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
+    }));
   }
 
-  async updateAutoMergeLogStatus(_id: string, _status: string, _updates?: Partial<Pick<import("../shipguard-store.port").AutoMergeLogRecord, "mergedAt" | "cancelReason" | "failureReason">>): Promise<void> {
-    // stub: not implemented
+  async updateAutoMergeLogStatus(id: string, status: string, updates?: Partial<Pick<import("../shipguard-store.port").AutoMergeLogRecord, "mergedAt" | "cancelReason" | "failureReason">>): Promise<void> {
+    const data: Record<string, unknown> = { status };
+    if (updates?.mergedAt !== undefined) data.mergedAt = updates.mergedAt;
+    if (updates?.cancelReason !== undefined) data.cancelReason = updates.cancelReason;
+    if (updates?.failureReason !== undefined) data.failureReason = updates.failureReason;
+    await (this.prisma as any).autoMergeLog.update({
+      where: { id },
+      data
+    });
   }
 }
 
@@ -3007,5 +3365,141 @@ function toRefactorPlanRecord(row: any): RefactorPlanRecord {
     createdBy: row.createdBy ?? null,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt
+  };
+}
+
+function toDeliveryNodeRecord(row: any): DeliveryNodeRecord {
+  return {
+    id: row.id,
+    organizationId: row.organizationId,
+    repositoryId: row.repositoryId ?? null,
+    type: row.type,
+    name: row.name,
+    metadata: row.metadata ?? {},
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
+}
+
+function toDeliveryEdgeRecord(row: any): DeliveryEdgeRecord {
+  return {
+    id: row.id,
+    organizationId: row.organizationId,
+    sourceNodeId: row.sourceNodeId,
+    targetNodeId: row.targetNodeId,
+    relationType: row.relationType,
+    metadata: row.metadata ?? {},
+    createdAt: row.createdAt,
+  };
+}
+
+function toDeliveryWorkflowRecord(row: any): DeliveryWorkflowRecord {
+  return {
+    id: row.id,
+    orgId: row.orgId,
+    repoId: row.repoId ?? null,
+    definitionId: row.definitionId,
+    sourceType: row.sourceType,
+    sourceId: row.sourceId,
+    status: row.status,
+    currentStep: row.currentStep ?? null,
+    metadata: row.metadata ?? {},
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
+}
+
+function toWorkflowStepExecutionRecord(row: any): WorkflowStepExecutionRecord {
+  return {
+    id: row.id,
+    workflowId: row.workflowId,
+    stepName: row.stepName,
+    status: row.status,
+    evidence: row.evidence ?? {},
+    confidence: row.confidence ?? 0,
+    auditLog: row.auditLog ?? [],
+    approvedBy: row.approvedBy ?? null,
+    approvedAt: row.approvedAt ?? null,
+    startedAt: row.startedAt ?? null,
+    completedAt: row.completedAt ?? null,
+    error: row.error ?? null,
+  };
+}
+
+function toSSOConfigRecord(row: any): import("../shipguard-store.port").SSOConfigRecord {
+  return {
+    id: row.id,
+    orgId: row.orgId,
+    provider: row.provider,
+    entryPoint: row.entryPoint,
+    issuer: row.issuer,
+    cert: row.cert,
+    callbackUrl: row.callbackUrl,
+    enabled: row.enabled,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
+}
+
+function toCustomRoleRecord(row: any): import("../shipguard-store.port").CustomRoleRecord {
+  return {
+    id: row.id,
+    orgId: row.orgId,
+    name: row.name,
+    description: row.description,
+    permissions: row.permissions ?? {},
+    isDefault: row.isDefault,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
+}
+
+function toRoleAssignmentRecord(row: any): import("../shipguard-store.port").RoleAssignmentRecord {
+  return {
+    id: row.id,
+    orgId: row.orgId,
+    userId: row.userId,
+    roleId: row.roleId,
+    assignedAt: row.assignedAt,
+    assignedBy: row.assignedBy,
+  };
+}
+
+function toLLMProviderConfigRecord(row: any): import("../shipguard-store.port").LLMProviderConfigRecord {
+  return {
+    id: row.id,
+    orgId: row.orgId,
+    providerName: row.providerName,
+    apiKey: row.apiKey,
+    baseUrl: row.baseUrl,
+    modelName: row.modelName,
+    enabled: row.enabled,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
+}
+
+function toDataResidencyConfigRecord(row: any): import("../shipguard-store.port").DataResidencyConfigRecord {
+  return {
+    orgId: row.orgId,
+    region: row.region,
+    enforced: row.enforced,
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
+  };
+}
+
+function toComplianceReportRecord(row: any): import("../shipguard-store.port").ComplianceReportRecord {
+  return {
+    id: row.id,
+    orgId: row.orgId,
+    reportType: row.reportType,
+    status: row.status,
+    controls: row.controls ?? [],
+    score: row.score ?? {},
+    findings: row.findings ?? [],
+    error: row.error ?? null,
+    generatedAt: row.generatedAt,
+    validUntil: row.validUntil,
   };
 }

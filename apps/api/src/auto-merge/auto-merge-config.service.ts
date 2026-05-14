@@ -3,7 +3,7 @@
 // 负责自动合入配置的 CRUD、默认值管理、合法性校验
 // ============================================================================
 
-import { Injectable, Logger } from "@nestjs/common";
+import { Injectable, Inject, Logger } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
 import { stableId } from "../ids";
 import {
@@ -16,17 +16,15 @@ import type {
   MergeMethod,
 } from "./auto-merge-models";
 import type { RiskLevel } from "@shipguard/shared";
+import {
+  SHIPGUARD_STORE,
+  ShipGuardStore,
+} from "../persistence/shipguard-store.port";
 
 // ============================================================================
-// TODO: 后续接入 SHIPGUARD_STORE 持久化
-// 当前使用内存 Map 存储，完整实现需：
-//   1. 在 shipguard-store.port.ts 添加 AutoMergeConfigStore 接口方法
-//   2. 在 prisma-shipguard-store.ts 实现 Prisma 持久化
-//   3. 在 prisma/schema.prisma 添加 AutoMergeConfig 模型
+// Auto-Merge 配置管理服务
+// 使用 ShipGuardStore 持久化，不存在时返回默认配置
 // ============================================================================
-
-/** 内存配置存储（临时方案） */
-const configStore = new Map<string, AutoMergeConfigRecord>();
 
 /** 配置更新输入类型 */
 export interface AutoMergeConfigUpdate {
@@ -44,34 +42,35 @@ export interface AutoMergeConfigUpdate {
 export class AutoMergeConfigService {
   private readonly logger = new Logger(AutoMergeConfigService.name);
 
+  constructor(
+    @Inject(SHIPGUARD_STORE) private readonly store: ShipGuardStore
+  ) {}
+
   /**
    * 获取仓库的自动合入配置（不存在时返回默认配置）
    */
-  getConfig(repoId: string): AutoMergeConfigRecord {
-    // TODO: 替换为 this.store.getAutoMergeConfig(repoId)
-    const existing = configStore.get(repoId);
+  async getConfig(repoId: string): Promise<AutoMergeConfigRecord> {
+    const existing = await this.store.getAutoMergeConfig(repoId);
     if (existing) {
-      return existing;
+      return existing as unknown as AutoMergeConfigRecord;
     }
 
-    // 返回默认配置（不持久化，直到用户显式保存）
     return getDefaultAutoMergeConfig(repoId);
   }
 
   /**
    * 更新仓库的自动合入配置（不存在则创建）
    */
-  updateConfig(
+  async updateConfig(
     repoId: string,
     updates: AutoMergeConfigUpdate
-  ): AutoMergeConfigRecord {
-    // 获取当前配置（或默认值）
-    const current = this.getConfig(repoId);
+  ): Promise<AutoMergeConfigRecord> {
+    const current = await this.getConfig(repoId);
     const now = new Date();
 
-    // 合并更新
-    const updated: AutoMergeConfigRecord = {
+    const updated: Omit<import("../persistence/shipguard-store.port").AutoMergeConfigRecord, "createdAt" | "updatedAt"> = {
       id: current.id || stableId("amcfg", randomUUID()),
+      orgId: "", // 需要从 repo 获取 orgId，TODO: 后续改进
       repoId,
       enabled: updates.enabled ?? current.enabled,
       minRiskLevel: updates.minRiskLevel ?? current.minRiskLevel,
@@ -80,44 +79,37 @@ export class AutoMergeConfigService {
       excludedPaths: updates.excludedPaths ?? current.excludedPaths,
       maxFilesChanged: updates.maxFilesChanged ?? current.maxFilesChanged,
       requireTests: updates.requireTests ?? current.requireTests,
-      createdAt: current.createdAt || now,
-      updatedAt: now,
     };
 
-    // 校验合并后的配置
     this.validateConfig(updated);
 
-    // TODO: 替换为 this.store.upsertAutoMergeConfig(repoId, updated)
-    configStore.set(repoId, updated);
+    const result = await this.store.saveAutoMergeConfig(updated);
 
     this.logger.log(
-      `更新自动合入配置: repoId=${repoId}, enabled=${updated.enabled}, minRisk=${updated.minRiskLevel}, waitHours=${updated.waitHours}`
+      `更新自动合入配置: repoId=${repoId}, enabled=${result.enabled}, minRisk=${result.minRiskLevel}, waitHours=${result.waitHours}`
     );
 
-    return updated;
+    return result as unknown as AutoMergeConfigRecord;
   }
 
   /**
    * 列出组织下所有仓库的自动合入配置
    *
    * TODO: 需从 store 获取仓库列表并按 orgId 过滤
-   * 当前按 configStore 中的 repoId 前缀匹配（临时方案）
    */
   listConfigsByOrg(orgId: string): AutoMergeConfigRecord[] {
     // TODO: 替换为 this.store.listAutoMergeConfigsByOrg(orgId)
-    // 当前返回所有已存储配置（不做过滤）
-    return Array.from(configStore.values()).sort(
-      (a, b) => b.updatedAt.getTime() - a.updatedAt.getTime()
-    );
+    return [];
   }
 
   /**
    * 删除仓库的自动合入配置（恢复默认）
+   *
+   * TODO: 需要 store 支持 deleteAutoMergeConfig 方法
    */
-  deleteConfig(repoId: string): void {
-    // TODO: 替换为 this.store.deleteAutoMergeConfig(repoId)
-    configStore.delete(repoId);
-    this.logger.log(`删除自动合入配置: repoId=${repoId}`);
+  async deleteConfig(repoId: string): Promise<void> {
+    // 配置不支持删除（由 store 管理），通过 updateConfig 禁用即可
+    this.logger.warn(`deleteConfig 暂未实现，请通过 updateConfig 设置 enabled=false: repoId=${repoId}`);
   }
 
   // ---- 校验逻辑 ----
@@ -125,7 +117,7 @@ export class AutoMergeConfigService {
   /**
    * 验证配置值的合法性
    */
-  private validateConfig(config: AutoMergeConfigRecord): void {
+  private validateConfig(config: Omit<import("../persistence/shipguard-store.port").AutoMergeConfigRecord, "createdAt" | "updatedAt">): void {
     const errors: string[] = [];
 
     // waitHours 范围：0.5 ~ 168 (30分钟 ~ 7天)

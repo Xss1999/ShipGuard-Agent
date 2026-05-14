@@ -17,7 +17,16 @@ export type Permission =
   | "ops:read"
   | "member:invite"
   | "member:remove"
-  | "member:role";
+  | "member:role"
+  | "audit:read"
+  | "compliance:read"
+  | "llm:manage"
+  | "llm:read"
+  | "org:read"
+  | "rbac:manage"
+  | "rbac:read"
+  | "sso:manage"
+  | "sso:read";
 
 const ALL_PERMISSIONS: Permission[] = [
   "org:manage",
@@ -36,7 +45,16 @@ const ALL_PERMISSIONS: Permission[] = [
   "ops:read",
   "member:invite",
   "member:remove",
-  "member:role"
+  "member:role",
+  "audit:read",
+  "compliance:read",
+  "llm:manage",
+  "llm:read",
+  "org:read",
+  "rbac:manage",
+  "rbac:read",
+  "sso:manage",
+  "sso:read"
 ];
 
 const ROLE_PERMISSIONS: Record<OrgRole, Permission[]> = {

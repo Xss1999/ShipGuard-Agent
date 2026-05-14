@@ -116,7 +116,7 @@ export class AutoMergeController {
     @Param("repoId") repoId: string,
     @Req() request: Request
   ): Promise<unknown> {
-    const config = this.configService.getConfig(repoId);
+    const config = await this.configService.getConfig(repoId);
     return apiOk(toConfigDto(config), request);
   }
 
@@ -196,7 +196,7 @@ export class AutoMergeController {
     }
     if (body.require_tests !== undefined) updates.requireTests = body.require_tests;
 
-    const config = this.configService.updateConfig(repoId, updates);
+    const config = await this.configService.updateConfig(repoId, updates);
     return apiOk(toConfigDto(config), request);
   }
 

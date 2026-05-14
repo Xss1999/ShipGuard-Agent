@@ -1,6 +1,6 @@
 import { Injectable, Inject, Logger, Optional } from "@nestjs/common";
 import { randomUUID } from "crypto";
-import { SHIPGUARD_STORE, ShipGuardStore } from "../persistence/shipguard-store.port";
+import { SHIPGUARD_STORE, ShipGuardStore, BugFixRunRecord as PortBugFixRunRecord } from "../persistence/shipguard-store.port";
 import {
   SentryIngestor,
   ParsedSentryError,
@@ -230,22 +230,20 @@ export class BugToFixService {
     }
 
     // 调用 store 更新
-    // TODO: Add updateBugFixRun to ShipGuardStore port
-    await this.updateBugFixRunInStore(runId, newStatus, updates);
+    await this.store.updateBugFixRun(runId, { status: newStatus, ...updates });
 
     this.logger.log(
       `BugFixRun ${runId} 状态更新: ${run.status} → ${newStatus}`
     );
 
-    return this.getBugFixRun(runId);
+    return this.store.getBugFixRun(runId) as unknown as BugFixRunRecord | null;
   }
 
   /**
    * 获取单个 BugFixRun
    */
   async getBugFixRun(runId: string): Promise<BugFixRunRecord | null> {
-    // TODO: Add getBugFixRun to ShipGuardStore port
-    return this.getBugFixRunFromStore(runId);
+    return this.store.getBugFixRun(runId) as unknown as BugFixRunRecord | null;
   }
 
   /**
@@ -255,9 +253,9 @@ export class BugToFixService {
     orgId: string,
     filters?: { status?: BugFixRunStatus; repositoryId?: string },
     pagination?: { cursor?: string; limit?: number }
-  ): Promise<{ items: BugFixRunRecord[]; hasMore: boolean; nextCursor: string | null }> {
-    // TODO: Add listBugFixRuns to ShipGuardStore port
-    return this.listBugFixRunsFromStore(orgId, filters, pagination);
+  ): Promise<{ items: BugFixRunRecord[]; hasMore: boolean }> {
+    const result = await this.store.listBugFixRuns(orgId, filters, pagination);
+    return { items: result.items as unknown as BugFixRunRecord[], hasMore: result.hasMore };
   }
 
   // ---- 内部方法 ----
@@ -266,15 +264,16 @@ export class BugToFixService {
   private async findExistingRun(
     sentryEventId: string
   ): Promise<BugFixRunRecord | null> {
-    // TODO: Add findBugFixRunBySentryEventId to ShipGuardStore port
-    return this.findBugFixRunByEventId(sentryEventId);
+    return this.store.findBugFixRunBySentryEventId(sentryEventId) as unknown as BugFixRunRecord | null;
   }
+
+  // ---- Store 方法调用（直接使用 this.store） ----
 
   /** 创建 BugFixRun 记录 */
   private async createBugFixRun(
     input: CreateBugFixRunInput
   ): Promise<BugFixRunRecord> {
-    const record: BugFixRunRecord = {
+    const record: Omit<PortBugFixRunRecord, "createdAt" | "updatedAt"> = {
       id: `bfr_${randomUUID().replace(/-/g, "").slice(0, 24)}`,
       organizationId: input.organizationId,
       repositoryId: input.repositoryId,
@@ -292,13 +291,9 @@ export class BugToFixService {
       relatedPrNumber: null,
       stackFramesSummary: input.stackFramesSummary,
       repositoryFullName: input.repositoryFullName,
-      createdAt: new Date(),
-      updatedAt: new Date()
     };
 
-    // TODO: Add createBugFixRun to ShipGuardStore port
-    await this.saveBugFixRunToStore(record);
-    return record;
+    return this.store.createBugFixRun(record) as unknown as BugFixRunRecord;
   }
 
   /** 调度 agent-runner 执行分析 */
@@ -391,99 +386,6 @@ export class BugToFixService {
     };
 
     return validTransitions[current]?.includes(next) ?? false;
-  }
-
-  // ---- Store 桥接方法（TODO: 迁移到 store port 实现后移除） ----
-
-  // TODO: 当 ShipGuardStore port 添加了 BugFixRun 方法后，
-  // 以下方法体替换为对 this.store 的直接调用
-
-  /** 内存存储作为临时方案 */
-  private bugFixRunStore: Map<string, BugFixRunRecord> = new Map();
-
-  private async saveBugFixRunToStore(record: BugFixRunRecord): Promise<void> {
-    this.bugFixRunStore.set(record.id, { ...record });
-  }
-
-  private async getBugFixRunFromStore(
-    runId: string
-  ): Promise<BugFixRunRecord | null> {
-    const record = this.bugFixRunStore.get(runId);
-    return record ? { ...record } : null;
-  }
-
-  private async updateBugFixRunInStore(
-    runId: string,
-    status: BugFixRunStatus,
-    updates?: Partial<{
-      agentTaskId: string;
-      patchRef: string;
-      draftPrUrl: string;
-      verificationResult: unknown;
-      relatedPrNumber: number;
-    }>
-  ): Promise<void> {
-    const existing = this.bugFixRunStore.get(runId);
-    if (!existing) return;
-
-    const updated: BugFixRunRecord = {
-      ...existing,
-      status,
-      updatedAt: new Date(),
-      ...(updates?.agentTaskId !== undefined && {
-        agentTaskId: updates.agentTaskId
-      }),
-      ...(updates?.patchRef !== undefined && { patchRef: updates.patchRef }),
-      ...(updates?.draftPrUrl !== undefined && {
-        draftPrUrl: updates.draftPrUrl
-      }),
-      ...(updates?.verificationResult !== undefined && {
-        verificationResult: updates.verificationResult
-      }),
-      ...(updates?.relatedPrNumber !== undefined && {
-        relatedPrNumber: updates.relatedPrNumber
-      })
-    };
-
-    this.bugFixRunStore.set(runId, updated);
-  }
-
-  private async findBugFixRunByEventId(
-    sentryEventId: string
-  ): Promise<BugFixRunRecord | null> {
-    for (const record of this.bugFixRunStore.values()) {
-      if (record.sentryEventId === sentryEventId) {
-        return { ...record };
-      }
-    }
-    return null;
-  }
-
-  private async listBugFixRunsFromStore(
-    orgId: string,
-    _filters?: { status?: BugFixRunStatus; repositoryId?: string },
-    _pagination?: { cursor?: string; limit?: number }
-  ): Promise<{
-    items: BugFixRunRecord[];
-    hasMore: boolean;
-    nextCursor: string | null;
-  }> {
-    const items: BugFixRunRecord[] = [];
-    for (const record of this.bugFixRunStore.values()) {
-      if (record.organizationId === orgId) {
-        items.push({ ...record });
-      }
-    }
-    // 按 createdAt 降序排列
-    items.sort(
-      (a, b) => b.createdAt.getTime() - a.createdAt.getTime()
-    );
-
-    return {
-      items,
-      hasMore: false,
-      nextCursor: null
-    };
   }
 }
 

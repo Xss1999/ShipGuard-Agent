@@ -67,7 +67,7 @@ export class EnterpriseController {
    * POST /api/v1/orgs/:orgId/sso/config — 配置组织 SSO
    */
   @Post("/api/v1/orgs/:orgId/sso/config")
-  @RequirePermission("report:read") // TODO: 替换为 "sso:manage" 权限
+  @RequirePermission("sso:manage")
   async configureSSO(
     @Param("orgId") orgId: string,
     @Body() body: ConfigureSSORequest,
@@ -81,7 +81,7 @@ export class EnterpriseController {
    * GET /api/v1/orgs/:orgId/sso/config — 获取组织 SSO 配置
    */
   @Get("/api/v1/orgs/:orgId/sso/config")
-  @RequirePermission("report:read") // TODO: 替换为 "sso:read" 权限
+  @RequirePermission("sso:read")
   async getSSOConfig(
     @Param("orgId") orgId: string,
     @Req() request: Request
@@ -167,7 +167,7 @@ export class EnterpriseController {
    * GET /api/v1/orgs/:orgId/custom-roles — 列出组织的所有角色
    */
   @Get("/api/v1/orgs/:orgId/custom-roles")
-  @RequirePermission("report:read") // TODO: 替换为 "org:manage" 权限
+  @RequirePermission("rbac:read")
   async listCustomRoles(
     @Param("orgId") orgId: string,
     @Req() request: Request
@@ -180,7 +180,7 @@ export class EnterpriseController {
    * POST /api/v1/orgs/:orgId/custom-roles — 创建自定义角色
    */
   @Post("/api/v1/orgs/:orgId/custom-roles")
-  @RequirePermission("report:read") // TODO: 替换为 "org:manage" 权限
+  @RequirePermission("rbac:manage")
   async createCustomRole(
     @Param("orgId") orgId: string,
     @Body() body: CreateCustomRoleRequest,
@@ -194,7 +194,7 @@ export class EnterpriseController {
    * PUT /api/v1/custom-roles/:roleId — 更新自定义角色
    */
   @Put("/api/v1/custom-roles/:roleId")
-  @RequirePermission("report:read") // TODO: 替换为 "org:manage" 权限
+  @RequirePermission("rbac:manage")
   async updateCustomRole(
     @Param("roleId") roleId: string,
     @Body() body: UpdateCustomRoleRequest,
@@ -211,7 +211,7 @@ export class EnterpriseController {
    * DELETE /api/v1/custom-roles/:roleId — 删除自定义角色
    */
   @Delete("/api/v1/custom-roles/:roleId")
-  @RequirePermission("report:read") // TODO: 替换为 "org:manage" 权限
+  @RequirePermission("rbac:manage")
   async deleteCustomRole(
     @Param("roleId") roleId: string,
     @Req() request: Request
@@ -224,7 +224,7 @@ export class EnterpriseController {
    * GET /api/v1/orgs/:orgId/permissions — 获取所有可用权限列表
    */
   @Get("/api/v1/orgs/:orgId/permissions")
-  @RequirePermission("report:read")
+  @RequirePermission("rbac:read")
   async getAvailablePermissions(
     @Param("orgId") _orgId: string,
     @Req() request: Request
@@ -241,7 +241,7 @@ export class EnterpriseController {
    * GET /api/v1/orgs/:orgId/llm-config — 获取 LLM 提供商配置
    */
   @Get("/api/v1/orgs/:orgId/llm-config")
-  @RequirePermission("report:read") // TODO: 替换为 "llm:read" 权限
+  @RequirePermission("llm:read")
   async getLLMConfig(
     @Param("orgId") orgId: string,
     @Req() request: Request
@@ -257,7 +257,7 @@ export class EnterpriseController {
    * POST /api/v1/orgs/:orgId/llm-config — 配置 LLM 提供商
    */
   @Post("/api/v1/orgs/:orgId/llm-config")
-  @RequirePermission("report:read") // TODO: 替换为 "llm:configure" 权限
+  @RequirePermission("llm:manage")
   async configureLLM(
     @Param("orgId") orgId: string,
     @Body() body: CreateLLMConfigRequest,
@@ -271,7 +271,7 @@ export class EnterpriseController {
    * PUT /api/v1/llm-config/:configId — 更新 LLM 配置
    */
   @Put("/api/v1/llm-config/:configId")
-  @RequirePermission("report:read") // TODO: 替换为 "llm:configure" 权限
+  @RequirePermission("llm:manage")
   async updateLLMConfig(
     @Param("configId") configId: string,
     @Body() body: Partial<CreateLLMConfigRequest>,
@@ -288,7 +288,7 @@ export class EnterpriseController {
    * GET /api/v1/llm/providers — 获取支持的 LLM 提供商列表
    */
   @Get("/api/v1/llm/providers")
-  @RequirePermission("report:read")
+  @RequirePermission("llm:read")
   async listLLMProviders(@Req() request: Request): Promise<unknown> {
     return apiOk(this.llmConfigService.listAvailableProviders(), request);
   }
@@ -297,7 +297,7 @@ export class EnterpriseController {
    * POST /api/v1/llm/test-connection — 测试 LLM API 连接
    */
   @Post("/api/v1/llm/test-connection")
-  @RequirePermission("report:read") // TODO: 替换为 "llm:configure" 权限
+  @RequirePermission("llm:manage")
   async testLLMConnection(
     @Body() body: CreateLLMConfigRequest,
     @Req() request: Request
@@ -314,7 +314,7 @@ export class EnterpriseController {
    * GET /api/v1/orgs/:orgId/data-residency — 获取数据驻留配置
    */
   @Get("/api/v1/orgs/:orgId/data-residency")
-  @RequirePermission("report:read") // TODO: 替换为 "data:residency:read" 权限
+  @RequirePermission("org:read")
   async getDataResidency(
     @Param("orgId") orgId: string,
     @Req() request: Request
@@ -338,7 +338,7 @@ export class EnterpriseController {
    * PUT /api/v1/orgs/:orgId/data-residency — 更新数据驻留配置
    */
   @Put("/api/v1/orgs/:orgId/data-residency")
-  @RequirePermission("report:read") // TODO: 替换为 "data:residency:manage" 权限
+  @RequirePermission("org:manage")
   async updateDataResidency(
     @Param("orgId") orgId: string,
     @Body() body: UpdateDataResidencyRequest,
@@ -373,7 +373,7 @@ export class EnterpriseController {
    * GET /api/v1/orgs/:orgId/audit-export — 导出审计日志
    */
   @Get("/api/v1/orgs/:orgId/audit-export")
-  @RequirePermission("report:read") // TODO: 替换为 "audit:export" 权限
+  @RequirePermission("audit:read")
   async exportAuditLog(
     @Param("orgId") orgId: string,
     @Query("format") formatStr: string,
@@ -410,7 +410,7 @@ export class EnterpriseController {
    * GET /api/v1/orgs/:orgId/audit-stats — 获取审计统计摘要
    */
   @Get("/api/v1/orgs/:orgId/audit-stats")
-  @RequirePermission("report:read") // TODO: 替换为 "audit:read" 权限
+  @RequirePermission("audit:read")
   async getAuditStats(
     @Param("orgId") orgId: string,
     @Query("from") from?: string,
@@ -429,7 +429,7 @@ export class EnterpriseController {
    * GET /api/v1/orgs/:orgId/compliance/:reportType — 获取合规报告
    */
   @Get("/api/v1/orgs/:orgId/compliance/:reportType")
-  @RequirePermission("report:read") // TODO: 替换为 "compliance:read" 权限
+  @RequirePermission("compliance:read")
   async getComplianceReport(
     @Param("orgId") orgId: string,
     @Param("reportType") reportType: string,
@@ -467,7 +467,7 @@ export class EnterpriseController {
    * POST /api/v1/orgs/:orgId/compliance/generate — 生成合规报告
    */
   @Post("/api/v1/orgs/:orgId/compliance/generate")
-  @RequirePermission("report:read") // TODO: 替换为 "compliance:manage" 权限
+  @RequirePermission("compliance:read")
   async generateComplianceReport(
     @Param("orgId") orgId: string,
     @Body() body: GenerateComplianceReportRequest,
@@ -496,7 +496,7 @@ export class EnterpriseController {
    * GET /api/v1/orgs/:orgId/compliance/score — 获取组织合规评分
    */
   @Get("/api/v1/orgs/:orgId/compliance/score")
-  @RequirePermission("report:read") // TODO: 替换为 "compliance:read" 权限
+  @RequirePermission("compliance:read")
   async getComplianceScore(
     @Param("orgId") orgId: string,
     @Req() request: Request

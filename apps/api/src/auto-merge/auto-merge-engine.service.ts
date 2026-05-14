@@ -35,13 +35,10 @@ import type { RiskLevel } from "@shipguard/shared";
 
 // ============================================================================
 // TODO: 后续接入 SHIPGUARD_STORE 持久化日志
-// 当前使用内存 Map 存储 AutoMergeLog
+// 使用 this.store 持久化 AutoMergeLog
 // ============================================================================
 
-/** 内存日志存储（临时方案） */
-const logStore = new Map<string, AutoMergeLogRecord>();
-
-/** 内存待合入队列（临时方案） */
+/** 内存待合入队列（引擎内部状态，非持久化） */
 const pendingMerges = new Map<string, { prId: string; waitUntil: Date }>();
 
 @Injectable()
@@ -71,7 +68,7 @@ export class AutoMergeEngineService {
     }
 
     // 2. 获取仓库自动合入配置
-    const config = this.configService.getConfig(pr.repositoryId);
+    const config = await this.configService.getConfig(pr.repositoryId);
 
     // 3. 获取最新分析报告
     const report = await this.store.getLatestAnalysisReportByPullRequest(prId);
@@ -499,27 +496,25 @@ export class AutoMergeEngineService {
     if (!pr) {
       throw new Error(`PR 不存在: ${prId}`);
     }
-    const config = this.configService.getConfig(pr.repositoryId);
+    const config = await this.configService.getConfig(pr.repositoryId);
 
     // 5. 创建合入日志
     const logId = stableId("amlog", randomUUID());
     const now = new Date();
-    const logRecord: AutoMergeLogRecord = {
+    const logInput = {
       id: logId,
+      orgId: pr.organizationId,
       prId,
       configSnapshot: config as unknown as Record<string, unknown>,
       checksResult: evaluation.checks as unknown as Record<string, unknown>,
       mergedAt: null,
       mergeMethod: method,
-      status: "approved",
+      status: "approved" as AutoMergeStatus,
       cancelReason: null,
       failureReason: null,
-      createdAt: now,
-      updatedAt: now,
     };
 
-    // TODO: 替换为 this.store.createAutoMergeLog(logRecord)
-    logStore.set(logId, logRecord);
+    const logRecord = await this.store.createAutoMergeLog(logInput);
 
     // 6. 执行 GitHub 合入（TODO）
     // TODO: 调用 GitHub Merge API
@@ -531,7 +526,7 @@ export class AutoMergeEngineService {
       `自动合入已审批但未执行: prId=${prId}, method=${method} (TODO: 接入 GitHub Merge API)`
     );
 
-    return logRecord;
+    return logRecord as unknown as AutoMergeLogRecord;
   }
 
   /**
@@ -555,43 +550,42 @@ export class AutoMergeEngineService {
       );
     }
 
-    const now = new Date();
-    const updated: AutoMergeLogRecord = {
-      ...activeLog,
-      status: "cancelled",
+    await this.store.updateAutoMergeLogStatus(activeLog.id, "cancelled", {
       cancelReason: reason,
-      updatedAt: now,
-    };
-
-    // TODO: 替换为 this.store.updateAutoMergeLog(activeLog.id, updated)
-    logStore.set(activeLog.id, updated);
+    });
 
     // 清理待合入队列
     pendingMerges.delete(prId);
 
     this.logger.log(`取消自动合入: prId=${prId}, reason=${reason}`);
 
-    return updated;
+    // 重新读取更新后的日志
+    const updatedLog = await this.store.getAutoMergeLog(activeLog.id);
+    return updatedLog as unknown as AutoMergeLogRecord | null;
   }
 
   /**
    * 获取 PR 的当前自动合入状态
    */
   async getAutoMergeStatus(prId: string): Promise<AutoMergeLogRecord | null> {
-    return this.findActiveAutoMergeLog(prId);
+    const log = await this.findActiveAutoMergeLog(prId);
+    return log as unknown as AutoMergeLogRecord | null;
   }
 
   /**
    * 获取仓库的自动合入日志列表
    */
   async getAutoMergeLogs(repoId: string): Promise<AutoMergeLogRecord[]> {
-    // TODO: 替换为 this.store.listAutoMergeLogsByRepo(repoId)
-    // 当前从内存存储中过滤（临时方案）
-    const allLogs = Array.from(logStore.values());
-    // 通过 pr.repositoryId 过滤（需获取 PR 信息，此处简化处理）
-    // TODO: 完善仓库过滤逻辑
-    return allLogs
-      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
+    // 通过 PR 关联查询仓库的合入日志
+    const repos = await this.store.listRepositoriesByOrganization("", { limit: 1 });
+    // 使用 prId 为 key 收集日志：先查 repo 下的 PR，再查每个 PR 的日志
+    const allLogs: AutoMergeLogRecord[] = [];
+    const prs = await this.store.listPullRequestsByRepository(repoId);
+    for (const pr of prs.items) {
+      const logs = await this.store.listAutoMergeLogs(pr.id);
+      allLogs.push(...(logs as unknown as AutoMergeLogRecord[]));
+    }
+    return allLogs.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime());
   }
 
   // ========================================================================
@@ -604,14 +598,8 @@ export class AutoMergeEngineService {
   private async findActiveAutoMergeLog(
     prId: string
   ): Promise<AutoMergeLogRecord | null> {
-    // TODO: 替换为 this.store.getActiveAutoMergeLog(prId)
-    // 当前遍历内存存储
-    for (const log of logStore.values()) {
-      if (log.prId === prId && !isTerminalAutoMergeStatus(log.status)) {
-        return log;
-      }
-    }
-    return null;
+    const logs = await this.store.listAutoMergeLogs(prId);
+    return (logs.find((l) => !isTerminalAutoMergeStatus(l.status as AutoMergeStatus)) ?? null) as unknown as AutoMergeLogRecord | null;
   }
 
   /**
