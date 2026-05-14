@@ -1,3 +1,7 @@
+export * from "./schemas/evidence-pack.schema";
+export { ShipguardYamlSchema, mergeYamlWithSettings } from "./config/shipguard-config-schema";
+export type { ShipguardYamlConfig } from "./config/shipguard-config-schema";
+
 export const ANALYSIS_JOB_STATUSES = [
   "queued",
   "running",
@@ -171,6 +175,10 @@ export interface RepositorySettingsDto {
   ruleset_version: TemplateRulesetVersion;
   enabled_template_rules: Record<TemplateRuleId, boolean>;
   risk_paths: RepositoryRiskPathDto[];
+  /** 评审评论模式: check_only | inline_comments | inline_with_check */
+  review_comment_mode: "check_only" | "inline_comments" | "inline_with_check";
+  /** 评审评论最小严重程度: high | medium | low */
+  review_comment_min_severity: "high" | "medium" | "low";
 }
 
 export interface TemplateRuleDto {
@@ -211,7 +219,9 @@ export const DEFAULT_REPOSITORY_SETTINGS: RepositorySettingsDto = {
   fail_check_on_high_risk: false,
   ruleset_version: TEMPLATE_RULESET_VERSION,
   enabled_template_rules: { ...DEFAULT_ENABLED_TEMPLATE_RULES },
-  risk_paths: []
+  risk_paths: [],
+  review_comment_mode: "check_only" as const,
+  review_comment_min_severity: "medium" as const,
 };
 
 export const BUILTIN_TEMPLATE_RULES: Omit<TemplateRuleDto, "enabled">[] = [
@@ -261,16 +271,16 @@ export function normalizeRepositorySettings(
   value: unknown
 ): RepositorySettingsDto {
   const record = asRecord(value);
-  if (record.publish_pr_comment === true) {
-    throw new Error("publish_pr_comment is not supported in Sprint 7");
-  }
 
   return {
     auto_analyze_pr: booleanValue(
       record.auto_analyze_pr,
       DEFAULT_REPOSITORY_SETTINGS.auto_analyze_pr
     ),
-    publish_pr_comment: false,
+    publish_pr_comment: booleanValue(
+      record.publish_pr_comment,
+      DEFAULT_REPOSITORY_SETTINGS.publish_pr_comment
+    ),
     fail_check_on_high_risk: booleanValue(
       record.fail_check_on_high_risk,
       DEFAULT_REPOSITORY_SETTINGS.fail_check_on_high_risk
@@ -279,7 +289,13 @@ export function normalizeRepositorySettings(
     enabled_template_rules: normalizeEnabledTemplateRules(
       record.enabled_template_rules
     ),
-    risk_paths: normalizeRiskPaths(record.risk_paths)
+    risk_paths: normalizeRiskPaths(record.risk_paths),
+    review_comment_mode: normalizeReviewCommentMode(
+      record.review_comment_mode
+    ),
+    review_comment_min_severity: normalizeReviewCommentMinSeverity(
+      record.review_comment_min_severity
+    ),
   };
 }
 
@@ -615,6 +631,8 @@ export interface AgentTaskDto {
   instructions: string;
   patch: AgentPatchDto | null;
   verification: SandboxRunDto | null;
+  arbitration_group_id: string | null;
+  arbitration_score: number | null;
   error_code: string | null;
   error_message: string | null;
   approved_at: string | null;
@@ -858,6 +876,27 @@ function normalizeRiskPaths(value: unknown): RepositoryRiskPathDto[] {
   });
 }
 
+const VALID_REVIEW_COMMENT_MODES = ["check_only", "inline_comments", "inline_with_check"] as const;
+const VALID_REVIEW_COMMENT_MIN_SEVERITIES = ["high", "medium", "low"] as const;
+
+function normalizeReviewCommentMode(
+  value: unknown
+): "check_only" | "inline_comments" | "inline_with_check" {
+  if (typeof value === "string" && (VALID_REVIEW_COMMENT_MODES as readonly string[]).includes(value)) {
+    return value as "check_only" | "inline_comments" | "inline_with_check";
+  }
+  return DEFAULT_REPOSITORY_SETTINGS.review_comment_mode;
+}
+
+function normalizeReviewCommentMinSeverity(
+  value: unknown
+): "high" | "medium" | "low" {
+  if (typeof value === "string" && (VALID_REVIEW_COMMENT_MIN_SEVERITIES as readonly string[]).includes(value)) {
+    return value as "high" | "medium" | "low";
+  }
+  return DEFAULT_REPOSITORY_SETTINGS.review_comment_min_severity;
+}
+
 export interface AuditLogDto {
   id: string;
   organization_id: string | null;
@@ -1002,8 +1041,267 @@ export interface PlanAnalysisJobQueuePayload {
   source_id: string;
 }
 
+export interface ArbitrationScoreDetail {
+  provider: string;
+  dimensions: {
+    risk: number;
+    test_completeness: number;
+    diff_size: number;
+    rule_compliance: number;
+    readability: number;
+    confidence: number;
+  };
+  totalScore: number;
+  isWinner: boolean;
+}
+
+export interface ArbitrationResultDto {
+  arbitration_group_id: string;
+  task_id: string;
+  winner_provider: string;
+  scores: ArbitrationScoreDetail[];
+  comparison_notes: string;
+  created_at: string;
+}
+
 function stringValue(value: unknown, fallback: string): string {
   return typeof value === "string" && value.trim() !== ""
     ? value.trim()
     : fallback;
+}
+
+// ========== Release Gate (P4-G5) ==========
+
+export interface FindingSummary {
+  id: string;
+  severity: string;
+  title: string;
+  category: string;
+}
+
+export interface ApprovalRequirement {
+  role: string;
+  min_count: number;
+  approved_count: number;
+  satisfied: boolean;
+}
+
+export interface ReleaseGateStatusDto {
+  release_id: string;
+  allowed: boolean;
+  recommendation: string;
+  blockers: FindingSummary[];
+  required_approvals: ApprovalRequirement[];
+  checked_at: string;
+}
+
+// Feature Flag (P4-G1) 类型
+export interface FeatureFlagState {
+  key: string;
+  name: string;
+  enabled: boolean;
+  rollout_percentage: number | null;
+  targeting_rules: Array<{ rule_name: string; variation: string }>;
+}
+
+export interface FeatureFlagRecommendation {
+  flag_key: string;
+  current_state: FeatureFlagState;
+  recommendation: string;
+  risk_if_changed: "low" | "medium" | "high";
+}
+
+export interface FeatureFlagConfigDto {
+  id: string;
+  organization_id: string;
+  provider: string;
+  project_key: string | null;
+  environment: string;
+  enabled: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface RollbackPlanDto {
+  id: string;
+  release_id: string;
+  organization_id: string;
+  code_rollback: string | null;
+  config_rollback: string | null;
+  feature_flag_rollback: string | null;
+  database_rollback: string | null;
+  data_repair: string | null;
+  verification_steps: unknown[];
+  owners: unknown[];
+  estimated_minutes: number | null;
+  risks: unknown[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MonitoringPlanDto {
+  id: string;
+  release_report_id: string;
+  organization_id: string;
+  metrics: unknown[];
+  alerts: unknown[];
+  dashboards: unknown[];
+  owners: unknown[];
+  created_at: string;
+  updated_at: string;
+}
+
+// ========== Auto Fix (P5-1) ==========
+
+export const FIX_CATEGORIES_LIST = ["lint_fix", "formatting", "type_error", "doc_sync", "small_dep_upgrade", "missing_tests", "low_risk_config"] as const;
+export type FixCategory = (typeof FIX_CATEGORIES_LIST)[number];
+
+export const AUTO_FIX_STATUSES = ["queued", "running", "completed", "verified", "rejected"] as const;
+export type AutoFixStatus = (typeof AUTO_FIX_STATUSES)[number];
+
+export interface AutoFixDto {
+  id: string;
+  organization_id: string;
+  finding_id: string;
+  analysis_report_id: string;
+  agent_task_id: string | null;
+  fix_category: FixCategory;
+  status: AutoFixStatus;
+  patch_ref: string | null;
+  verification_result: unknown;
+  draft_pr_url: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+// ========== Dependency Maintenance (P5-4) ==========
+
+export type UpgradeCategory = "security_patch" | "patch_upgrade" | "minor_upgrade" | "major_upgrade";
+
+export type BreakingChangeRisk = "low" | "medium" | "high";
+
+export interface DependencyScanResultDto {
+  name: string;
+  current_version: string;
+  latest_version: string;
+  upgrade_category: UpgradeCategory;
+  is_security: boolean;
+  breaking_change_risk: BreakingChangeRisk;
+}
+
+export interface DependencyScanRunDto {
+  id: string;
+  organization_id: string;
+  repository_id: string;
+  scan_type: string;
+  status: string;
+  dependencies: DependencyScanResultDto[];
+  security_alerts: unknown[];
+  risk_report: unknown;
+  created_at: string;
+  updated_at: string;
+}
+
+// ========== Test Generation (P5-2) ==========
+
+export const TEST_TYPE_LIST = ["regression", "edge_case", "migration", "compatibility", "contract", "snapshot"] as const;
+export type TestType = (typeof TEST_TYPE_LIST)[number];
+
+export const TEST_GEN_STATUSES = ["queued", "running", "completed", "verified", "rejected"] as const;
+export type TestGenStatus = (typeof TEST_GEN_STATUSES)[number];
+
+export interface TestGenerationRunDto {
+  id: string;
+  organization_id: string;
+  finding_id: string;
+  analysis_report_id: string;
+  agent_task_id: string | null;
+  test_types: TestType[];
+  framework: string;
+  status: TestGenStatus;
+  test_code: string | null;
+  test_result: unknown;
+  coverage_report: unknown;
+  created_at: string;
+  updated_at: string;
+}
+
+// ========== Technical Debt Radar (P5-6) ==========
+
+export interface DebtHotSpotDto {
+  module: string;
+  files: string[];
+  score: number; // 0-100
+  dimensions: {
+    high_complexity: number;
+    high_incident: number;
+    low_coverage: number;
+    missing_owner: number;
+    stale_dependency: number;
+    repeat_review_issues: number;
+  };
+  recommendation: string;
+}
+
+export interface DebtRadarSnapshotDto {
+  id: string;
+  organization_id: string;
+  repository_id: string;
+  snapshot_at: string;
+  hot_spots: DebtHotSpotDto[];
+  metrics: Record<string, unknown>;
+  created_at: string;
+}
+
+// ========== Refactor Planner (P5-5) ==========
+
+export interface RefactorPhaseDto {
+  phase: number;
+  name: string;
+  files: string[];
+  risk_level: "low" | "medium" | "high";
+  rollback_boundary: string;
+  test_plan: string[];
+  pr_plan: { title: string; estimated_lines: number };
+}
+
+export interface RefactorPlanDto {
+  id: string;
+  organization_id: string;
+  repository_id: string;
+  goal: string;
+  target_modules: string[];
+  phases: RefactorPhaseDto[];
+  compatibility_boundaries: string[];
+  risk_paths: string[];
+  owner_suggestions: string[];
+  status: string;
+  created_by: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+// Bug-to-Fix Agent (P5-3)
+export type BugFixRunStatusDto = "discovered" | "analyzing" | "fixing" | "verifying" | "pr_created" | "merged" | "closed";
+
+export interface BugFixRunDto {
+  id: string;
+  organization_id: string;
+  repository_id: string;
+  sentry_event_id: string;
+  status: BugFixRunStatusDto;
+  error_message: string;
+  error_type: string;
+  severity: string;
+  affected_users: number;
+  frequency: number;
+  agent_task_id: string | null;
+  patch_ref: string | null;
+  draft_pr_url: string | null;
+  verification_result: unknown;
+  related_pr_number: number | null;
+  stack_frames_summary: string | null;
+  repository_full_name: string;
+  created_at: string;
+  updated_at: string;
 }
