@@ -4,10 +4,15 @@
 // 持久化已接入 SHIPGUARD_STORE (Prisma)，支持服务重启后状态保持
 // ============================================================================
 
-import { Injectable, Inject, Logger } from "@nestjs/common";
+import { Injectable, Inject, Optional, Logger } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
 import { stableId } from "../ids";
 import { SHIPGUARD_STORE, type ShipGuardStore } from "../persistence/shipguard-store.port";
+import { AGENT_TASK_QUEUE, type AgentTaskQueue } from "../queues/agent-task-queue.port";
+import { ANALYSIS_QUEUE, type AnalysisQueue } from "../queues/analysis-queue.port";
+import { ReleaseGateService } from "../release-gate.service";
+import { ObservabilityService } from "../observability/observability.service";
+import { NotificationService } from "../notifications/notification.service";
 import type {
   DeliveryWorkflowRecord,
   WorkflowStepExecutionRecord,
@@ -31,14 +36,19 @@ import {
   getWorkflowDefinition,
   DEFAULT_DEFINITION_ID,
 } from "./workflow-definition";
-import { getStepHandler } from "./workflow-step-handlers";
+import { getStepHandler, type StepHandlerServices } from "./workflow-step-handlers";
 
 @Injectable()
 export class WorkflowEngineService {
   private readonly logger = new Logger(WorkflowEngineService.name);
 
   constructor(
-    @Inject(SHIPGUARD_STORE) private readonly store: ShipGuardStore
+    @Inject(SHIPGUARD_STORE) private readonly store: ShipGuardStore,
+    @Optional() @Inject(AGENT_TASK_QUEUE) private readonly agentTaskQueue: AgentTaskQueue | null,
+    @Optional() @Inject(ANALYSIS_QUEUE) private readonly analysisQueue: AnalysisQueue | null,
+    @Optional() private readonly releaseGateService: ReleaseGateService | null,
+    @Optional() private readonly observabilityService: ObservabilityService | null,
+    @Optional() private readonly notificationService: NotificationService | null,
   ) {}
 
   // ==========================================================================
@@ -224,10 +234,21 @@ export class WorkflowEngineService {
       repoId: wf.repoId,
     };
 
+    // 构建 StepHandlerServices 对象
+    const services: StepHandlerServices = {
+      store: this.store,
+      agentTaskQueue: this.agentTaskQueue ?? null,
+      analysisQueue: this.analysisQueue ?? null,
+      releaseGateService: this.releaseGateService ?? null,
+      observabilityService: this.observabilityService ?? null,
+      notificationService: this.notificationService ?? null,
+      githubToken: process.env.GITHUB_APP_TOKEN ?? null,
+    };
+
     // 执行 handler
     let result;
     try {
-      result = await handler(context);
+      result = await handler(context, services);
     } catch (err) {
       const errorMsg = err instanceof Error ? err.message : String(err);
       return this.failStep(workflowId, stepName, `执行异常: ${errorMsg}`);
