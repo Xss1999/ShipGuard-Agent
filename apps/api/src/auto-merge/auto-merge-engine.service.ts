@@ -33,14 +33,6 @@ import type {
 } from "../persistence/shipguard-store.port";
 import type { RiskLevel } from "@shipguard/shared";
 
-// ============================================================================
-// TODO: 后续接入 SHIPGUARD_STORE 持久化日志
-// 使用 this.store 持久化 AutoMergeLog
-// ============================================================================
-
-/** 内存待合入队列（引擎内部状态，非持久化） */
-const pendingMerges = new Map<string, { prId: string; waitUntil: Date }>();
-
 @Injectable()
 export class AutoMergeEngineService {
   private readonly logger = new Logger(AutoMergeEngineService.name);
@@ -89,11 +81,6 @@ export class AutoMergeEngineService {
     const waitUntil = allPassed
       ? this.calculateWaitUntil(config)
       : null;
-
-    // 5. 如果所有检查通过，创建或更新待合入记录
-    if (allPassed) {
-      pendingMerges.set(prId, { prId, waitUntil: waitUntil! });
-    }
 
     const evaluation: AutoMergeEvaluation = {
       canMerge: allPassed,
@@ -454,11 +441,8 @@ export class AutoMergeEngineService {
    * 先执行评估确认可以合入，然后：
    * 1. 检查等待窗口是否已过
    * 2. 检查是否有正在进行的合入（幂等性保护）
-   * 3. 执行合入操作
-   * 4. 记录合入日志
-   *
-   * TODO: 接入 GitHub Merge API 执行实际合入
-   * 当前记录日志并标记为待实现
+   * 3. 调用 GitHub Merge API 执行实际合入
+   * 4. 记录合入日志并持久化状态
    */
   async executeMerge(
     prId: string,
@@ -500,7 +484,6 @@ export class AutoMergeEngineService {
 
     // 5. 创建合入日志
     const logId = stableId("amlog", randomUUID());
-    const now = new Date();
     const logInput = {
       id: logId,
       orgId: pr.organizationId,
@@ -514,19 +497,93 @@ export class AutoMergeEngineService {
       failureReason: null,
     };
 
-    const logRecord = await this.store.createAutoMergeLog(logInput);
+    await this.store.createAutoMergeLog(logInput);
 
-    // 6. 执行 GitHub 合入（TODO）
-    // TODO: 调用 GitHub Merge API
-    // const result = await this.githubApi.mergePullRequest(
-    //   pr.owner, pr.name, pr.number, method
-    // );
-    // 成功后更新日志状态为 merged
-    this.logger.warn(
-      `自动合入已审批但未执行: prId=${prId}, method=${method} (TODO: 接入 GitHub Merge API)`
-    );
+    // 6. 执行 GitHub 合入
+    try {
+      // 获取仓库信息（需要 owner/name 构建 API URL）
+      const repo = await this.store.getRepository(pr.repositoryId);
+      if (!repo) {
+        throw new Error(`仓库不存在: ${pr.repositoryId}`);
+      }
 
-    return logRecord as unknown as AutoMergeLogRecord;
+      // 获取 GitHub App installation token
+      const githubToken = process.env.GITHUB_APP_TOKEN;
+      if (!githubToken) {
+        throw new Error("GITHUB_APP_TOKEN 环境变量未设置");
+      }
+
+      const owner = repo.owner;
+      const repoName = repo.name;
+      const pullNumber = pr.providerPrId;
+
+      // 调用 GitHub Merge API: PUT /repos/{owner}/{repo}/pulls/{pull_number}/merge
+      const mergeUrl = `https://api.github.com/repos/${owner}/${repoName}/pulls/${pullNumber}/merge`;
+
+      const response = await fetch(mergeUrl, {
+        method: "PUT",
+        headers: {
+          Authorization: `Bearer ${githubToken}`,
+          Accept: "application/vnd.github.v3+json",
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          commit_title: `Auto-merge PR #${pullNumber} via ShipGuard`,
+          commit_message:
+            `Auto-merged by ShipGuard auto-merge engine after all checks passed`,
+          merge_method: method,
+        }),
+      });
+
+      if (response.ok) {
+        // 200: 合入成功
+        await this.store.updateAutoMergeLogStatus(logId, "merged", {
+          mergedAt: new Date(),
+        });
+        this.logger.log(
+          `自动合入成功: prId=${prId}, prNumber=${pullNumber}, method=${method}`
+        );
+      } else if (response.status === 405) {
+        // 405: PR 不可合入（存在合并冲突）
+        await this.store.updateAutoMergeLogStatus(logId, "failed", {
+          failureReason: "merge conflict",
+        });
+        this.logger.warn(
+          `自动合入失败 (merge conflict): prId=${prId}, prNumber=${pullNumber}`
+        );
+      } else if (response.status === 409) {
+        // 409: 合入冲突（base branch 已变更，需重新评估）
+        await this.store.updateAutoMergeLogStatus(logId, "failed", {
+          failureReason: "base branch changed, re-evaluation needed",
+        });
+        this.logger.warn(
+          `自动合入失败 (base branch changed): prId=${prId}, prNumber=${pullNumber}`
+        );
+      } else {
+        // 其他非预期错误
+        const errorBody = await response.text().catch(() => "unknown error");
+        await this.store.updateAutoMergeLogStatus(logId, "failed", {
+          failureReason: `GitHub API error ${response.status}: ${errorBody.slice(0, 500)}`,
+        });
+        this.logger.error(
+          `自动合入失败: prId=${prId}, status=${response.status}, body=${errorBody.slice(0, 200)}`
+        );
+      }
+    } catch (error) {
+      // 网络错误或其他异常
+      const errorMessage =
+        error instanceof Error ? error.message : String(error);
+      await this.store.updateAutoMergeLogStatus(logId, "failed", {
+        failureReason: errorMessage,
+      });
+      this.logger.error(
+        `自动合入异常: prId=${prId}, error=${errorMessage}`
+      );
+    }
+
+    // 7. 读取更新后的日志记录并返回
+    const updatedLog = await this.store.getAutoMergeLog(logId);
+    return updatedLog as unknown as AutoMergeLogRecord;
   }
 
   /**
@@ -554,9 +611,6 @@ export class AutoMergeEngineService {
       cancelReason: reason,
     });
 
-    // 清理待合入队列
-    pendingMerges.delete(prId);
-
     this.logger.log(`取消自动合入: prId=${prId}, reason=${reason}`);
 
     // 重新读取更新后的日志
@@ -577,8 +631,6 @@ export class AutoMergeEngineService {
    */
   async getAutoMergeLogs(repoId: string): Promise<AutoMergeLogRecord[]> {
     // 通过 PR 关联查询仓库的合入日志
-    const repos = await this.store.listRepositoriesByOrganization("", { limit: 1 });
-    // 使用 prId 为 key 收集日志：先查 repo 下的 PR，再查每个 PR 的日志
     const allLogs: AutoMergeLogRecord[] = [];
     const prs = await this.store.listPullRequestsByRepository(repoId);
     for (const pr of prs.items) {

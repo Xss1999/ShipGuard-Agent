@@ -103,7 +103,7 @@ export class DeliveryWorkflowController {
       metadata: body.metadata,
     });
 
-    const stepExecs = this.workflowEngine.getStepExecutions(workflow.id);
+    const stepExecs = await this.workflowEngine.getStepExecutions(workflow.id);
 
     return apiOk(toWorkflowDto(workflow, stepExecs), request!);
   }
@@ -123,7 +123,7 @@ export class DeliveryWorkflowController {
       throw new NotFoundException(`工作流 ${workflowId} 不存在`);
     }
 
-    const stepExecs = this.workflowEngine.getStepExecutions(workflowId);
+    const stepExecs = await this.workflowEngine.getStepExecutions(workflowId);
 
     return apiOk(toWorkflowDto(workflow, stepExecs), request!);
   }
@@ -174,9 +174,10 @@ export class DeliveryWorkflowController {
     );
 
     // 将每个工作流转换为 DTO（不含步骤详情以节省响应大小）
-    return apiOk(
-      {
-        items: result.items.map((wf) => ({
+    const items = await Promise.all(
+      result.items.map(async (wf) => {
+        const steps = await this.workflowEngine.getStepExecutions(wf.id);
+        return {
           id: wf.id,
           org_id: wf.orgId,
           repo_id: wf.repoId,
@@ -189,8 +190,14 @@ export class DeliveryWorkflowController {
           created_at: wf.createdAt.toISOString(),
           updated_at: wf.updatedAt.toISOString(),
           // 列表视图不包含完整步骤详情
-          step_count: this.workflowEngine.getStepExecutions(wf.id).length,
-        })),
+          step_count: steps.length,
+        };
+      })
+    );
+
+    return apiOk(
+      {
+        items,
         next_cursor: result.next_cursor,
         has_more: result.has_more,
       },
@@ -267,7 +274,7 @@ export class DeliveryWorkflowController {
       body.reason
     );
 
-    const stepExecs = this.workflowEngine.getStepExecutions(workflowId);
+    const stepExecs = await this.workflowEngine.getStepExecutions(workflowId);
 
     return apiOk(
       {
@@ -295,7 +302,7 @@ export class DeliveryWorkflowController {
     }
 
     const resumed = await this.workflowEngine.resumeWorkflow(workflowId);
-    const stepExecs = this.workflowEngine.getStepExecutions(workflowId);
+    const stepExecs = await this.workflowEngine.getStepExecutions(workflowId);
 
     return apiOk(toWorkflowDto(resumed, stepExecs), request!);
   }

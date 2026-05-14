@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { stableId } from "../ids";
 import {
   SHIPGUARD_STORE,
+  ShipGuardStore,
 } from "../persistence/shipguard-store.port";
 import {
   DeliveryNodeType,
@@ -89,26 +90,13 @@ const FEATURE_FLAG_PATTERNS = [
  *
  * 负责从仓库源码、PR 合并事件、发布事件、事故报告等多源数据中
  * 提取节点和边，构建并维护交付图。
- *
- * TODO: 在 ShipGuardStore port 中添加以下方法：
- *   - createDeliveryNode(record) → DeliveryNodeRecord
- *   - getDeliveryNode(nodeId) → DeliveryNodeRecord | null
- *   - deleteDeliveryNode(nodeId) → void
- *   - createDeliveryEdge(record) → DeliveryEdgeRecord
- *   - getDeliveryEdge(edgeId) → DeliveryEdgeRecord | null
- *   - deleteDeliveryEdge(edgeId) → void
- *   - listDeliveryEdgesByNode(nodeId) → DeliveryEdgeRecord[]
- *   - listDeliveryNodesByOrg(orgId, filters?) → DeliveryNodeRecord[]
- *   - listDeliveryEdgesByOrg(orgId, filters?) → DeliveryEdgeRecord[]
- *   - searchDeliveryNodes(orgId, query, type?) → DeliveryNodeRecord[]
  */
 @Injectable()
 export class GraphBuilderService {
   private readonly logger = new Logger(GraphBuilderService.name);
 
   constructor(
-    /** 通过 any 类型注入 store，避免未实现方法编译报错 */
-    @Inject(SHIPGUARD_STORE) private readonly store: any
+    @Inject(SHIPGUARD_STORE) private readonly store: ShipGuardStore
   ) {}
 
   // ==========================================================================
@@ -353,19 +341,15 @@ export class GraphBuilderService {
 
     // 关联包含的 PR（建立 release → PR 的 triggers 边）
     for (const prId of releaseData.includedPrIds) {
-      try {
-        const prNode = await this.store.getDeliveryNode?.(prId);
-        if (prNode) {
-          await this.addEdge(
-            orgId,
-            releaseNode.id,
-            prNode.id,
-            DeliveryEdgeType.TRIGGERS,
-            { triggerCondition: `包含于 release ${releaseData.versionTag}` }
-          );
-        }
-      } catch {
-        this.logger.warn(`未找到 PR 节点: ${prId}`);
+      const prNode = await this.store.getDeliveryNode(prId);
+      if (prNode) {
+        await this.addEdge(
+          orgId,
+          releaseNode.id,
+          prNode.id,
+          DeliveryEdgeType.TRIGGERS,
+          { triggerCondition: `包含于 release ${releaseData.versionTag}` }
+        );
       }
     }
 
@@ -466,17 +450,7 @@ export class GraphBuilderService {
       updatedAt: now,
     };
 
-    // TODO: Add createDeliveryNode to ShipGuardStore port
-    try {
-      if (typeof this.store.createDeliveryNode === "function") {
-        return await this.store.createDeliveryNode(record);
-      }
-    } catch {
-      // 存储方法尚未实现时，返回内存中的记录
-    }
-
-    this.logger.verbose(`[内存模式] 已创建节点: ${id} (${type}: ${name})`);
-    return record;
+    return await this.store.createDeliveryNode(record) as unknown as DeliveryNodeRecord;
   }
 
   /**
@@ -508,19 +482,7 @@ export class GraphBuilderService {
       createdAt: now,
     };
 
-    // TODO: Add createDeliveryEdge to ShipGuardStore port
-    try {
-      if (typeof this.store.createDeliveryEdge === "function") {
-        return await this.store.createDeliveryEdge(record);
-      }
-    } catch {
-      // 存储方法尚未实现时，返回内存中的记录
-    }
-
-    this.logger.verbose(
-      `[内存模式] 已创建边: ${id} (${sourceNodeId} -[${relationType}]→ ${targetNodeId})`
-    );
-    return record;
+    return await this.store.createDeliveryEdge(record) as unknown as DeliveryEdgeRecord;
   }
 
   /**
@@ -529,37 +491,24 @@ export class GraphBuilderService {
    * @param nodeId 节点 ID
    */
   async removeNode(nodeId: string): Promise<void> {
-    // 删除所有相连的边
-    // TODO: Add listDeliveryEdgesByNode / deleteDeliveryEdge to ShipGuardStore port
+    // 获取节点以确定其组织 ID
+    const node = await this.store.getDeliveryNode(nodeId);
     let edges: DeliveryEdgeRecord[] = [];
 
-    try {
-      if (typeof this.store.listDeliveryEdgesByNode === "function") {
-        edges = await this.store.listDeliveryEdgesByNode(nodeId);
-      }
-    } catch {
-      // 存储方法未实现
+    if (node) {
+      const allEdges = await this.store.listDeliveryEdges(node.organizationId) as DeliveryEdgeRecord[];
+      edges = allEdges.filter(
+        (e) => e.sourceNodeId === nodeId || e.targetNodeId === nodeId
+      );
     }
 
+    // 删除所有相连的边
     for (const edge of edges) {
-      try {
-        if (typeof this.store.deleteDeliveryEdge === "function") {
-          await this.store.deleteDeliveryEdge(edge.id);
-        }
-      } catch {
-        // 忽略
-      }
+      await this.store.deleteDeliveryEdge(edge.id);
     }
 
     // 删除节点本身
-    // TODO: Add deleteDeliveryNode to ShipGuardStore port
-    try {
-      if (typeof this.store.deleteDeliveryNode === "function") {
-        await this.store.deleteDeliveryNode(nodeId);
-      }
-    } catch {
-      // 忽略
-    }
+    await this.store.deleteDeliveryNode(nodeId);
 
     this.logger.log(`已删除节点 ${nodeId} 及其 ${edges.length} 条关联边`);
   }
@@ -579,16 +528,11 @@ export class GraphBuilderService {
     name: string,
     metadata: DeliveryNodeMetadata = {}
   ): Promise<DeliveryNodeRecord> {
-    // 尝试通过搜索找到已有节点
-    try {
-      if (typeof this.store.searchDeliveryNodes === "function") {
-        const existing = await this.store.searchDeliveryNodes(orgId, name, type);
-        if (existing && existing.length > 0) {
-          return existing[0];
-        }
-      }
-    } catch {
-      // 存储方法未实现，走创建路径
+    // 通过 store 查找已有节点
+    const existingNodes = await this.store.listDeliveryNodes(orgId, { type }) as DeliveryNodeRecord[];
+    const existing = existingNodes.find((n) => n.name === name);
+    if (existing) {
+      return existing;
     }
 
     return this.addNode(orgId, repoId, type, name, metadata);

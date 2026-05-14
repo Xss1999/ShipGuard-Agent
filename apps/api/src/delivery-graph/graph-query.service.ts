@@ -1,6 +1,7 @@
 import { Injectable, Inject, Logger } from "@nestjs/common";
 import {
   SHIPGUARD_STORE,
+  ShipGuardStore,
 } from "../persistence/shipguard-store.port";
 import {
   DeliveryNodeRecord,
@@ -21,21 +22,13 @@ import {
  *
  * 提供交付图的查询能力，包括影响分析（BFS/DFS）、依赖追溯、
  * 爆炸半径计算、关键路径发现等。
- *
- * TODO: 在 ShipGuardStore port 中添加以下方法：
- *   - getDeliveryNode(nodeId) → DeliveryNodeRecord | null
- *   - listDeliveryNodesByOrg(orgId, filters?) → DeliveryNodeRecord[]
- *   - listDeliveryEdgesByOrg(orgId, filters?) → DeliveryEdgeRecord[]
- *   - listDeliveryEdgesByNode(nodeId) → DeliveryEdgeRecord[]
- *   - searchDeliveryNodes(orgId, query, type?) → DeliveryNodeRecord[]
  */
 @Injectable()
 export class GraphQueryService {
   private readonly logger = new Logger(GraphQueryService.name);
 
   constructor(
-    /** 通过 any 类型注入 store，避免未实现方法编译报错 */
-    @Inject(SHIPGUARD_STORE) private readonly store: any
+    @Inject(SHIPGUARD_STORE) private readonly store: ShipGuardStore
   ) {}
 
   // ==========================================================================
@@ -325,26 +318,10 @@ export class GraphQueryService {
     this.logger.log(`获取子图: org=${orgId}, filters=${JSON.stringify(filters)}`);
 
     // 获取组织下所有节点
-    // TODO: Add listDeliveryNodesByOrg to ShipGuardStore port
-    let nodes: DeliveryNodeRecord[] = [];
-    try {
-      if (typeof this.store.listDeliveryNodesByOrg === "function") {
-        nodes = await this.store.listDeliveryNodesByOrg(orgId, {});
-      }
-    } catch {
-      this.logger.warn("listDeliveryNodesByOrg 方法未实现，返回空集合");
-    }
+    let nodes = await this.store.listDeliveryNodes(orgId, {}) as DeliveryNodeRecord[];
 
     // 获取组织下所有边
-    // TODO: Add listDeliveryEdgesByOrg to ShipGuardStore port
-    let edges: DeliveryEdgeRecord[] = [];
-    try {
-      if (typeof this.store.listDeliveryEdgesByOrg === "function") {
-        edges = await this.store.listDeliveryEdgesByOrg(orgId, {});
-      }
-    } catch {
-      this.logger.warn("listDeliveryEdgesByOrg 方法未实现，返回空集合");
-    }
+    let edges = await this.store.listDeliveryEdges(orgId, {}) as DeliveryEdgeRecord[];
 
     // 应用节点类型过滤
     if (filters.nodeTypes && filters.nodeTypes.length > 0) {
@@ -402,25 +379,10 @@ export class GraphQueryService {
     const { query, type, cursor, limit = 20 } = params;
     this.logger.log(`搜索节点: org=${orgId}, query="${query}", type=${type ?? "all"}`);
 
-    // TODO: Add searchDeliveryNodes to ShipGuardStore port
-    let nodes: DeliveryNodeRecord[] = [];
-    try {
-      if (typeof this.store.searchDeliveryNodes === "function") {
-        nodes = await this.store.searchDeliveryNodes(orgId, query, type);
-      }
-    } catch {
-      this.logger.warn("searchDeliveryNodes 方法未实现，使用客户端过滤");
-      // 回退：获取所有节点，在内存中过滤
-      try {
-        if (typeof this.store.listDeliveryNodesByOrg === "function") {
-          nodes = await this.store.listDeliveryNodesByOrg(orgId, {});
-        }
-      } catch {
-        // 存储方法不可用
-      }
-    }
+    // 从 store 获取节点并按类型预过滤
+    let nodes = await this.store.listDeliveryNodes(orgId, { type: type as (string | undefined) }) as DeliveryNodeRecord[];
 
-    // 客户端过滤（存储层未实现精确搜索时）
+    // 客户端名称过滤（store 的 listDeliveryNodes 不做模糊搜索）
     const lowerQuery = query.toLowerCase();
     let filtered = nodes.filter((n) => {
       const nameMatch = n.name.toLowerCase().includes(lowerQuery);
@@ -456,15 +418,7 @@ export class GraphQueryService {
    * 获取节点或其抛出异常
    */
   private async getNodeOrThrow(nodeId: string): Promise<DeliveryNodeRecord> {
-    // TODO: Add getDeliveryNode to ShipGuardStore port
-    let node: DeliveryNodeRecord | null = null;
-    try {
-      if (typeof this.store.getDeliveryNode === "function") {
-        node = await this.store.getDeliveryNode(nodeId);
-      }
-    } catch {
-      // 存储方法未实现
-    }
+    const node = await this.store.getDeliveryNode(nodeId) as DeliveryNodeRecord | null;
 
     if (!node) {
       throw new Error(`未找到节点: ${nodeId}`);
@@ -487,16 +441,14 @@ export class GraphQueryService {
       neighborNode: DeliveryNodeRecord;
     }>
   > {
-    // 获取与该节点相关的所有边
-    // TODO: Add listDeliveryEdgesByNode to ShipGuardStore port
-    let edges: DeliveryEdgeRecord[] = [];
-    try {
-      if (typeof this.store.listDeliveryEdgesByNode === "function") {
-        edges = await this.store.listDeliveryEdgesByNode(nodeId);
-      }
-    } catch {
-      // 存储方法未实现
-    }
+    // 获取节点以确定其组织 ID
+    const node = await this.getNodeOrThrow(nodeId);
+    const allEdges = await this.store.listDeliveryEdges(node.organizationId) as DeliveryEdgeRecord[];
+
+    // 筛选与该节点相关的边
+    const edges = allEdges.filter(
+      (e) => e.sourceNodeId === nodeId || e.targetNodeId === nodeId
+    );
 
     const result: Array<{
       edge: DeliveryEdgeRecord;
