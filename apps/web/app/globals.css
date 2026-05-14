@@ -572,3 +572,272 @@ dd {
   font-size: 13px;
 }
 
+/* ===== Enterprise Settings ===== */
+
+/* Tab 按钮（继承 .navTabs 容器） */
+.navTabBtn {
+  padding: 10px 16px;
+  font-weight: 700;
+  font-size: 14px;
+  color: var(--muted);
+  background: none;
+  border: none;
+  border-bottom: 2px solid transparent;
+  cursor: pointer;
+  font-family: inherit;
+}
+
+.navTabBtn:hover {
+  color: var(--ink);
+  background: #f7f8fb;
+}
+
+.navTabBtn.active {
+  color: var(--accent);
+  border-bottom-color: var(--accent);
+}
+
+/* 权限网格 */
+.permissionGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(280px, 1fr));
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.permissionItem {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 10px 12px;
+  cursor: pointer;
+  background: var(--panel);
+}
+
+.permissionItem:hover {
+  background: #f7f8fb;
+}
+
+.permissionItem input[type="checkbox"] {
+  margin-top: 1px;
+  accent-color: var(--accent);
+}
+
+.permissionItem strong {
+  display: block;
+  font-size: 13px;
+  font-weight: 600;
+  margin-bottom: 2px;
+}
+
+.permissionItem small {
+  display: block;
+  font-size: 11px;
+}
+
+/* LLM 连接测试结果 */
+.testResult {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border-radius: 6px;
+  font-size: 13px;
+}
+
+.testResult.success {
+  background: #f0fdf4;
+  border: 1px solid #bbf7d0;
+  color: #16a34a;
+}
+
+.testResult.fail {
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: var(--danger);
+}
+
+/* 合规仪表盘 */
+.gaugeWrap {
+  display: inline-block;
+}
+
+/* Policy Engine */
+.policyFieldset {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 14px 16px;
+  display: grid;
+  gap: 10px;
+}
+
+.policyFieldset legend {
+  padding: 0 6px;
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.policyConditionRow {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.policyConditionRow input {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #ffffff;
+  color: var(--ink);
+  font: inherit;
+  padding: 6px 10px;
+  font-size: 13px;
+  flex: 1;
+  min-width: 120px;
+}
+
+/* ---- Intelligence Dashboard ---- */
+
+.intelGrid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  margin-top: 16px;
+}
+
+/* 健康评分仪表 */
+.intelHealthGauge {
+  display: flex;
+  align-items: center;
+  gap: 32px;
+  padding: 16px 0 8px;
+}
+
+.intelGaugeCircle {
+  width: 140px;
+  height: 140px;
+  border-radius: 50%;
+  border: 6px solid var(--accent);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.intelGaugeNumber {
+  font-size: 42px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.intelGaugeLabel {
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 4px;
+  font-weight: 700;
+}
+
+.intelHealthSubs {
+  display: grid;
+  gap: 12px;
+  flex: 1;
+  min-width: 0;
+}
+
+.intelSubItem {
+  display: grid;
+  grid-template-columns: 120px 1fr 48px;
+  align-items: center;
+  gap: 10px;
+}
+
+.intelSubLabel {
+  font-size: 13px;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.intelSubValue {
+  font-size: 18px;
+  font-weight: 800;
+  text-align: right;
+}
+
+.intelMiniBar {
+  height: 6px;
+  border-radius: 3px;
+  background: #eef2f7;
+  overflow: hidden;
+}
+
+.intelMiniBarFill {
+  height: 100%;
+  border-radius: 3px;
+  transition: width 0.4s ease;
+}
+
+/* 水平柱状图行 */
+.intelBarRow {
+  display: grid;
+  grid-template-columns: 140px 1fr 48px;
+  align-items: center;
+  gap: 12px;
+}
+
+.intelBarLabel {
+  display: grid;
+  gap: 2px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.intelBarWrap {
+  height: 12px;
+  border-radius: 6px;
+  background: #eef2f7;
+  overflow: hidden;
+}
+
+.intelBarFill {
+  height: 100%;
+  border-radius: 6px;
+  transition: width 0.5s ease;
+  min-width: 4px;
+}
+
+.intelBarValue {
+  font-size: 16px;
+  font-weight: 800;
+  text-align: right;
+}
+
+@media (max-width: 760px) {
+  .intelGrid {
+    grid-template-columns: 1fr;
+  }
+
+  .intelHealthGauge {
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+  }
+
+  .intelSubItem {
+    grid-template-columns: 1fr;
+    justify-items: center;
+    text-align: center;
+  }
+
+  .intelBarRow {
+    grid-template-columns: 1fr;
+    gap: 6px;
+  }
+
+  .intelBarValue {
+    text-align: left;
+  }
+}
+

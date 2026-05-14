@@ -2,25 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-
-interface ReleaseDto {
-  id: string;
-  organization_id: string;
-  repository_id: string;
-  version_tag: string;
-  target_branch: string;
-  head_sha: string | null;
-  status: string;
-  release_type: string;
-  included_pr_ids: unknown[];
-  release_recommendation: string | null;
-  risk_summary: string | null;
-  created_by: string | null;
-  released_at: string | null;
-  rolled_back_at: string | null;
-  created_at: string | null;
-  updated_at: string | null;
-}
+import { type ReleaseDto } from "../dashboard-api";
 
 interface ReleasesResult {
   items: ReleaseDto[];

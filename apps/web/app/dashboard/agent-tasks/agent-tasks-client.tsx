@@ -1,37 +1,7 @@
 "use client";
 
 import { useState } from "react";
-
-interface AgentTaskDto {
-  id: string;
-  provider: string;
-  status: string;
-  task_type: string;
-  report_id: string;
-  repository_id: string;
-  pull_request_id: string;
-  head_sha: string | null;
-  source: Record<string, unknown>;
-  instructions: string;
-  patch: {
-    id: string;
-    changed_files: string[];
-    explanation: string;
-    confidence: number | null;
-    patch: string;
-  } | null;
-  verification: {
-    id: string;
-    status: string;
-    steps: { name: string; status: string; message: string | null }[];
-  } | null;
-  error_code: string | null;
-  error_message: string | null;
-  approved_at: string | null;
-  rejected_at: string | null;
-  created_at: string | null;
-  updated_at: string | null;
-}
+import { type AgentTaskDto } from "../dashboard-api";
 
 interface AgentTasksResult {
   items: AgentTaskDto[];
@@ -101,8 +71,9 @@ export function AgentTasksClient({
         : "确认拒绝此 agent task？";
     if (!confirm(confirmMsg)) return;
 
-    const prev = tasks.find((t) => t.id === taskId);
-    if (!prev) return;
+    const prevTask = tasks.find((t) => t.id === taskId);
+    if (!prevTask) return;
+    const prevStatus = prevTask.status;
 
     // 乐观更新
     setTasks((prev) =>
@@ -126,7 +97,7 @@ export function AgentTasksClient({
     } catch (err: any) {
       // 失败时回滚状态
       setTasks((prev) =>
-        prev.map((t) => (t.id === taskId ? { ...t, status: prev.status } : t))
+        prev.map((t) => (t.id === taskId ? { ...t, status: prevStatus } : t))
       );
       setError(err.message);
     }

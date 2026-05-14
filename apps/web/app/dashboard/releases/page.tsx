@@ -1,23 +1,10 @@
 import { redirect } from "next/navigation";
 import { currentSession } from "../../auth/server-session";
 import Link from "next/link";
-import { apiGet, type OrgDto, type RepoDto } from "../dashboard-api";
+import { apiGet, type OrgDto, type RepoDto, type ReleaseDto } from "../dashboard-api";
 import { ReleasesClient } from "./releases-client";
 
 export const dynamic = "force-dynamic";
-
-interface ReleaseDto {
-  id: string;
-  organization_id: string;
-  repository_id: string;
-  version_tag: string;
-  target_branch: string;
-  status: string;
-  release_type: string;
-  included_pr_ids: unknown[];
-  release_recommendation: string | null;
-  created_at: string | null;
-}
 
 interface ReleasesResult {
   items: ReleaseDto[];

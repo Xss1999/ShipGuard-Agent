@@ -1,37 +1,8 @@
 import { redirect } from "next/navigation";
 import { currentSession } from "../../auth/server-session";
 import Link from "next/link";
-import { apiGet, type OrgDto } from "../dashboard-api";
+import { apiGet, type OrgDto, type AgentTaskDto } from "../dashboard-api";
 import { AgentTasksClient } from "./agent-tasks-client";
-
-interface AgentTaskDto {
-  id: string;
-  provider: string;
-  status: string;
-  task_type: string;
-  report_id: string;
-  repository_id: string;
-  pull_request_id: string;
-  head_sha: string | null;
-  source: Record<string, unknown>;
-  instructions: string;
-  patch: {
-    id: string;
-    changed_files: string[];
-    explanation: string;
-    confidence: number | null;
-    patch: string;
-  } | null;
-  verification: {
-    id: string;
-    status: string;
-    steps: { name: string; status: string; message: string | null }[];
-  } | null;
-  error_code: string | null;
-  error_message: string | null;
-  created_at: string | null;
-  updated_at: string | null;
-}
 
 interface AgentTasksResult {
   items: AgentTaskDto[];

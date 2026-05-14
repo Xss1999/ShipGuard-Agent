@@ -1,0 +1,70 @@
+import { redirect } from "next/navigation";
+import { currentSession } from "../../auth/server-session";
+import Link from "next/link";
+import { apiGet, type OrgDto, type RepoDto, type MemberDto, type Paginated } from "../dashboard-api";
+import { EnterpriseClient } from "./enterprise-client";
+
+export default async function EnterprisePage() {
+  const session = await currentSession();
+  if (!session) redirect("/auth/github/start?return_to=/dashboard/enterprise");
+
+  const orgs = await apiGet<OrgDto[]>("/api/v1/organizations", session.login, session.githubId);
+  const org = orgs[0];
+  let repos: RepoDto[] = [];
+  let members: MemberDto[] = [];
+  if (org) {
+    const reposResult = await apiGet<Paginated<RepoDto>>(
+      `/api/v1/orgs/${org.id}/repositories?limit=50`,
+      session.login,
+      session.githubId
+    );
+    repos = reposResult.items;
+    members = await apiGet<MemberDto[]>(
+      `/api/v1/orgs/${org.id}/members`,
+      session.login,
+      session.githubId
+    );
+  }
+
+  return (
+    <main className="shell">
+      <section className="topbar">
+        <div>
+          <p className="eyebrow">Enterprise</p>
+          <h1>Enterprise Settings</h1>
+          <p className="muted">
+            {org ? `${org.name} · ${session.login}` : session.login}
+          </p>
+        </div>
+        <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
+          <Link href="/dashboard" className="secondaryAction smallAction">Dashboard</Link>
+          <Link href="/dashboard/rules" className="secondaryAction smallAction">Rules</Link>
+          <Link href="/dashboard/memories" className="secondaryAction smallAction">Memory</Link>
+          <Link href="/dashboard/analytics" className="secondaryAction smallAction">Analytics</Link>
+          <Link href="/dashboard/reports" className="secondaryAction smallAction">Reports</Link>
+          <Link href="/dashboard/members" className="secondaryAction smallAction">Members</Link>
+          <Link href="/dashboard/settings" className="secondaryAction smallAction">Settings</Link>
+          <Link href="/dashboard/audit-logs" className="secondaryAction smallAction">Audit Log</Link>
+          <Link href="/dashboard/agent-tasks" className="secondaryAction smallAction">Agent Tasks</Link>
+          <Link href="/dashboard/releases" className="secondaryAction smallAction">Releases</Link>
+          <Link href="/dashboard/enterprise" className="secondaryAction smallAction">Enterprise</Link>
+          <form action="/auth/logout" method="post">
+            <button className="secondaryAction smallAction" type="submit">Sign out</button>
+          </form>
+        </div>
+      </section>
+
+      {org ? (
+        <EnterpriseClient
+          org={org}
+          repos={repos}
+          members={members}
+          login={session.login}
+          githubId={session.githubId}
+        />
+      ) : (
+        <p className="muted" style={{ marginTop: 24 }}>未找到组织。</p>
+      )}
+    </main>
+  );
+}
