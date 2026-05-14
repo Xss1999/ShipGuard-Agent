@@ -14,48 +14,12 @@ import {
 import { AgentRegistry } from "./agent-registry";
 import { redactSecrets } from "./security/redaction";
 import { logger } from "./structured-logger";
+import { loadSandboxPolicy, getDefaultSandboxPolicy, type SandboxPolicy } from "./sandbox-policy";
 
 const execFileAsync = promisify(execFile);
 
-/** 最大允许变更文件数 */
-const MAX_CHANGED_FILES = 200;
-
-const FORBIDDEN_PATHS = [
-  /^\.env(?:\.|$)/,
-  /(^|\/)\.env(?:\.|$)/,
-  /\.pem$/,
-  /private-key/i,
-  /secret/i,
-  /^deploy\/online\/.*\.env/i,
-  // 加固：阻止更多敏感文件路径
-  /\.key$/,
-  /\.p12$/,
-  /\.pfx$/,
-  /\.jks$/,
-  /\.keystore$/i,
-  /\.htpasswd$/i,
-  /\.netrc$/i,
-  /\.npmrc$/i,
-  /(^|\/)credentials(?:\.json)?$/i,
-  /(^|\/)service-account[^/]*\.json$/i,
-  /(^|\/)\.aws\//,
-  /(^|\/)\.ssh\//,
-  /(^|\/)id_rsa(?:\.pub)?$/,
-  /(^|\/)id_ed25519(?:\.pub)?$/
-];
-
-const SECRET_LIKE_PATCH_PATTERNS = [
-  /gh[pousr]_[A-Za-z0-9_]+/,
-  /sk-[A-Za-z0-9_-]{12,}/,
-  /AKIA[A-Z0-9]{16}/,
-  /postgres(?:ql)?:\/\/[^\s'"]+/i,
-  /mysql:\/\/[^\s'"]+/i,
-  /mongodb(?:\+srv)?:\/\/[^\s'"]+/i,
-  /redis:\/\/[^\s'"]+/i,
-  /(?:api[_-]?key|token|secret|password|auth[_-]?token|access[_-]?key|private[_-]?key)\s*[=:]\s*[^\s'"]+/i,
-  /-----BEGIN [^-]+ PRIVATE KEY-----/,
-  /eyJ[A-Za-z0-9_-]+\.eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/
-];
+/** 加载沙箱安全策略（支持环境变量/JSON 配置覆盖） */
+const policy = loadSandboxPolicy();
 
 interface VerificationStep {
   name: string;
@@ -220,11 +184,11 @@ export class AgentTaskProcessor implements AgentTaskProcessorPort {
     }
 
     // Step 2: 变更文件数量限制
-    if (input.changedFiles.length > MAX_CHANGED_FILES) {
+    if (input.changedFiles.length > policy.maxFilesChanged) {
       steps.push({
         name: "file_count",
         status: "failed",
-        message: `Patch modifies too many files: ${input.changedFiles.length} (max ${MAX_CHANGED_FILES})`
+        message: `Patch modifies too many files: ${input.changedFiles.length} (max ${policy.maxFilesChanged})`
       });
     }
 
@@ -251,7 +215,7 @@ export class AgentTaskProcessor implements AgentTaskProcessorPort {
     }
 
     // Step 5: Patch 秘密扫描
-    if (SECRET_LIKE_PATCH_PATTERNS.some((pattern) => pattern.test(input.patchText))) {
+    if (policy.secretPatterns.some((pattern) => pattern.test(input.patchText))) {
       steps.push({
         name: "secret_scan",
         status: "failed",
@@ -456,39 +420,18 @@ export function buildPrompt(task: AgentRunnerTaskRecord): string {
   return sections.join("\n");
 }
 
-export function buildSanitizedChildEnv(): Record<string, string> {
-  // 严格的 env allowlist — 只传递 LLM 和 OpenCode 运行所需的最小变量
-  const allowlist = [
-    "PATH",
-    "HOME",
-    "USER",
-    "LOGNAME",
-    "SHELL",
-    "LANG",
-    "LC_ALL",
-    "TERM",
-    "TMPDIR",
-    // OpenCode 运行所需
-    "OPENCODE_HOME",
-    "OPENCODE_MODEL",
-    "OPENCODE_AGENT_NAME",
-    // LLM API Key（OpenCode 需要调用 LLM）
-    "DEEPSEEK_API_KEY"
-  ];
+export function buildSanitizedChildEnv(customPolicy?: SandboxPolicy): Record<string, string> {
+  // 使用传入的策略或回退到默认策略（保持向后兼容）
+  const p = customPolicy ?? getDefaultSandboxPolicy();
   const env: Record<string, string> = {};
-  for (const key of allowlist) {
+  for (const key of p.envAllowlist) {
     const value = process.env[key];
     if (value) {
       env[key] = value;
     }
   }
   // 显式阻止敏感变量泄漏（即使 allowlist 机制已足够）
-  const blocked = [
-    "DATABASE_URL", "REDIS_URL", "GITHUB_PRIVATE_KEY", "GITHUB_APP_ID",
-    "SHIPGUARD_INTERNAL_API_TOKEN", "AWS_SECRET_ACCESS_KEY", "AWS_ACCESS_KEY_ID",
-    "GITHUB_TOKEN", "GITHUB_OAUTH_CLIENT_ID", "GITHUB_OAUTH_CLIENT_SECRET"
-  ];
-  for (const key of blocked) {
+  for (const key of p.envBlocklist) {
     delete env[key];
   }
   return env;
@@ -615,7 +558,7 @@ function isTestPath(path: string): boolean {
 }
 
 function isForbiddenPath(path: string): boolean {
-  return FORBIDDEN_PATHS.some((pattern) => pattern.test(path));
+  return policy.forbiddenPaths.some((pattern) => pattern.test(path));
 }
 
 function hasFailed(steps: VerificationStep[]): boolean {

@@ -30,6 +30,25 @@ export class PrismaAgentRunnerStore implements AgentRunnerStore {
     await this.prisma.$disconnect();
   }
 
+  async createTask(task: AgentRunnerTaskRecord): Promise<void> {
+    await (this.prisma as any).agentTask.create({
+      data: {
+        id: task.id,
+        organizationId: task.organizationId,
+        repositoryId: task.repositoryId,
+        pullRequestId: task.pullRequestId,
+        analysisReportId: task.reportId,
+        provider: task.provider,
+        status: task.status,
+        taskType: task.taskType,
+        headSha: task.headSha ?? null,
+        source: task.source ?? {},
+        instructions: task.instructions,
+        arbitrationGroupId: task.arbitrationGroupId ?? null,
+      },
+    });
+  }
+
   async getTask(taskId: string): Promise<AgentRunnerTaskRecord | null> {
     const task = await (this.prisma as any).agentTask.findUnique({
       where: { id: taskId },
@@ -61,6 +80,10 @@ export class PrismaAgentRunnerStore implements AgentRunnerStore {
       status: task.status,
       taskType: task.taskType,
       headSha: task.headSha,
+      errorCode: task.errorCode ?? null,
+      errorMessage: task.errorMessage ?? null,
+      arbitrationGroupId: task.arbitrationGroupId ?? null,
+      arbitrationScore: task.arbitrationScore ?? null,
       providerInstallationId: task.repository.githubInstallation
         ? Number(task.repository.githubInstallation.providerInstallationId)
         : null,
@@ -173,6 +196,96 @@ export class PrismaAgentRunnerStore implements AgentRunnerStore {
         verificationSteps: record.verificationSteps
       }
     });
+  }
+
+  async getPatch(taskId: string): Promise<AgentPatchRecord | null> {
+    const patch = await (this.prisma as any).agentPatch.findUnique({
+      where: { agentTaskId: taskId },
+    });
+    if (!patch) {
+      return null;
+    }
+    return {
+      id: patch.id,
+      agentTaskId: patch.agentTaskId,
+      patchText: patch.patchText,
+      changedFiles: patch.changedFiles ?? [],
+      testsAdded: patch.testsAdded ?? [],
+      testsRun: patch.testsRun ?? [],
+      explanation: patch.explanation ?? "",
+      confidence: patch.confidence ?? null,
+      knownLimitations: patch.knownLimitations ?? [],
+    };
+  }
+
+  async getSandboxRun(taskId: string): Promise<SandboxRunRecord | null> {
+    const run = await (this.prisma as any).sandboxRun.findUnique({
+      where: { agentTaskId: taskId },
+    });
+    if (!run) {
+      return null;
+    }
+    return {
+      id: run.id,
+      agentTaskId: run.agentTaskId,
+      status: run.status,
+      policy: run.policy ?? {},
+      verificationSteps: run.verificationSteps ?? [],
+    };
+  }
+
+  async getTasksByArbitrationGroupId(
+    arbitrationGroupId: string
+  ): Promise<AgentRunnerTaskRecord[]> {
+    const tasks = await (this.prisma as any).agentTask.findMany({
+      where: { arbitrationGroupId },
+      include: {
+        repository: { include: { githubInstallation: true } },
+        analysisReport: {
+          select: {
+            summary: true,
+            riskLevel: true,
+            recommendation: true,
+            findings: true,
+            missingTests: true,
+            evidencePack: true,
+          },
+        },
+      },
+      orderBy: { createdAt: "asc" },
+    });
+
+    return tasks
+      .filter((task: any) => task?.repository)
+      .map((task: any) => ({
+        id: task.id,
+        organizationId: task.organizationId,
+        repositoryId: task.repositoryId,
+        pullRequestId: task.pullRequestId,
+        reportId: task.analysisReportId,
+        provider: task.provider,
+        status: task.status,
+        taskType: task.taskType,
+        headSha: task.headSha,
+        errorCode: task.errorCode ?? null,
+        errorMessage: task.errorMessage ?? null,
+        arbitrationGroupId: task.arbitrationGroupId ?? null,
+        arbitrationScore: task.arbitrationScore ?? null,
+        providerInstallationId: task.repository.githubInstallation
+          ? Number(task.repository.githubInstallation.providerInstallationId)
+          : null,
+        repositoryFullName: task.repository.fullName,
+        source: task.source ?? {},
+        instructions: task.instructions,
+        reportContext: extractReportContext(task.analysisReport),
+      }));
+  }
+
+  async updateTaskArbitrationScore(
+    taskId: string,
+    score: number
+  ): Promise<void> {
+    await this.updateTask(taskId, { arbitrationScore: score });
   }
 
   private async requireTask(taskId: string): Promise<AgentRunnerTaskRecord> {

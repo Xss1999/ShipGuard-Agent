@@ -12,6 +12,8 @@ export interface AgentRunnerTaskRecord {
   headSha: string | null;
   errorCode?: string | null;
   errorMessage?: string | null;
+  arbitrationGroupId?: string | null;
+  arbitrationScore?: number | null;
   providerInstallationId?: number | null;
   repositoryFullName: string;
   source: Record<string, unknown>;
@@ -74,6 +76,7 @@ export interface SandboxRunRecord {
 }
 
 export interface AgentRunnerStore {
+  createTask(task: AgentRunnerTaskRecord): Promise<void>;
   getTask(taskId: string): Promise<AgentRunnerTaskRecord | null>;
   markTaskRunning(taskId: string): Promise<void>;
   markTaskCompleted(taskId: string): Promise<void>;
@@ -82,6 +85,10 @@ export interface AgentRunnerStore {
   savePatch(record: AgentPatchRecord): Promise<void>;
   saveActionLog(record: AgentActionLogRecord): Promise<void>;
   saveSandboxRun(record: SandboxRunRecord): Promise<void>;
+  getPatch(taskId: string): Promise<AgentPatchRecord | null>;
+  getSandboxRun(taskId: string): Promise<SandboxRunRecord | null>;
+  getTasksByArbitrationGroupId(arbitrationGroupId: string): Promise<AgentRunnerTaskRecord[]>;
+  updateTaskArbitrationScore(taskId: string, score: number): Promise<void>;
 }
 
 export interface GitHubWorkspaceClient {

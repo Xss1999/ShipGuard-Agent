@@ -103,6 +103,38 @@ export class InMemoryAgentRunnerStore implements AgentRunnerStore {
     this.sandboxRuns.push(record);
   }
 
+  async createTask(task: AgentRunnerTaskRecord): Promise<void> {
+    this.agentTasks.push(task);
+  }
+
+  async getPatch(taskId: string): Promise<AgentPatchRecord | null> {
+    return this.patches.find((patch) => patch.agentTaskId === taskId) ?? null;
+  }
+
+  async getSandboxRun(taskId: string): Promise<SandboxRunRecord | null> {
+    return (
+      this.sandboxRuns.find((run) => run.agentTaskId === taskId) ?? null
+    );
+  }
+
+  async getTasksByArbitrationGroupId(
+    arbitrationGroupId: string
+  ): Promise<AgentRunnerTaskRecord[]> {
+    return this.agentTasks.filter(
+      (task) => task.arbitrationGroupId === arbitrationGroupId
+    );
+  }
+
+  async updateTaskArbitrationScore(
+    taskId: string,
+    score: number
+  ): Promise<void> {
+    const task = this.agentTasks.find((candidate) => candidate.id === taskId);
+    if (task) {
+      task.arbitrationScore = score;
+    }
+  }
+
   private updateStatus(taskId: string, status: string): void {
     const task = this.agentTasks.find((candidate) => candidate.id === taskId);
     if (task) {
