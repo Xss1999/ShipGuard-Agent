@@ -61,18 +61,26 @@ export class LlmConfigService {
       updatedAt: now
     };
 
-    // TODO: 持久化配置
-    // await this.store.saveLLMConfig(llmConfig);
+    // 持久化配置
+    await this.store.saveLLMProviderConfig({
+      id,
+      orgId,
+      providerName: config.providerName,
+      apiKey: encryptedApiKey,
+      baseUrl: config.baseUrl || provider.defaultBaseUrl,
+      modelName: config.modelName || provider.defaultModels[0] || "",
+      enabled: config.enabled ?? true
+    });
 
-    // TODO: 追加审计日志
-    // await this.store.appendAuditLog({
-    //   organizationId: orgId,
-    //   actorType: "user",
-    //   action: "llm.configured",
-    //   resourceType: "llm_config",
-    //   resourceId: id,
-    //   metadata: { providerName: config.providerName, modelName: config.modelName }
-    // });
+    // 追加审计日志
+    await this.store.appendAuditLog({
+      organizationId: orgId,
+      actorType: "user",
+      action: "llm.configured",
+      resourceType: "llm_config",
+      resourceId: id,
+      metadata: { providerName: config.providerName, modelName: config.modelName }
+    });
 
     // 返回时脱敏 API Key
     return {
@@ -86,11 +94,12 @@ export class LlmConfigService {
    * @param orgId 组织 ID
    */
   async getLLMConfig(orgId: string): Promise<LLMProviderConfig | null> {
-    // TODO: 从存储获取配置
-    // return this.store.getLLMConfig(orgId);
-
-    this.logger.warn(`[getLLMConfig] 存储层未实现，返回 null`);
-    return null;
+    const configs = await this.store.getLLMProviderConfigs(orgId);
+    const record = configs.find(c => c.enabled);
+    if (!record) {
+      return null;
+    }
+    return this.toProviderConfig(record);
   }
 
   /**
@@ -104,14 +113,46 @@ export class LlmConfigService {
   ): Promise<LLMProviderConfig | null> {
     this.logger.log(`[updateLLMConfig] 更新 LLM 配置: ${configId}`);
 
-    // TODO: 从存储获取并更新配置
-    // const existing = await this.store.getLLMConfigById(configId);
-    // if (!existing) return null;
-    // const updated = { ...existing, ...updates, updatedAt: new Date().toISOString() };
-    // await this.store.saveLLMConfig(updated);
-    // return { ...updated, apiKey: this.maskApiKey(existing.apiKey) };
+    // 从 configId 解析 orgId：格式为 llm_<orgId>_<timestamp>
+    const orgId = this.extractOrgIdFromConfigId(configId);
 
-    return null;
+    const configs = await this.store.getLLMProviderConfigs(orgId);
+    const existing = configs.find(c => c.id === configId);
+    if (!existing) {
+      this.logger.warn(`[updateLLMConfig] 未找到配置: ${configId}`);
+      return null;
+    }
+
+    // 合并更新
+    const updated: LLMProviderConfig = {
+      ...this.toProviderConfig(existing),
+      ...updates,
+      // 如果更新了 apiKey 或 baseUrl，使用新值；否则保留原值
+      apiKey: updates.apiKey
+        ? this.encryptApiKey(updates.apiKey)
+        : existing.apiKey,
+      baseUrl: updates.baseUrl ?? existing.baseUrl,
+      modelName: updates.modelName ?? existing.modelName,
+      enabled: updates.enabled ?? existing.enabled,
+      updatedAt: new Date().toISOString()
+    };
+
+    // 持久化
+    await this.store.saveLLMProviderConfig({
+      id: configId,
+      orgId,
+      providerName: updated.providerName,
+      apiKey: updated.apiKey,
+      baseUrl: updated.baseUrl,
+      modelName: updated.modelName,
+      enabled: updated.enabled
+    });
+
+    // 返回脱敏配置
+    return {
+      ...updated,
+      apiKey: this.maskApiKey(updates.apiKey ? this.decryptApiKey(updates.apiKey) : "")
+    };
   }
 
   /**
@@ -149,21 +190,19 @@ export class LlmConfigService {
 
       this.logger.debug(`[testConnection] 发送测试请求: ${testUrl}`);
 
-      // TODO: 实际 HTTP 请求（需注入 HttpService 或使用 fetch）
-      // const response = await fetch(testUrl, { method: "GET", headers });
-      // if (response.ok) {
-      //   const latencyMs = Date.now() - startTime;
-      //   return { success: true, message: "连接成功", latencyMs };
-      // }
+      // 发送测试请求：获取模型列表
+      const response = await fetch(testUrl, {
+        method: "GET",
+        headers,
+        signal: AbortSignal.timeout(10000)
+      });
 
-      // 占位：模拟测试结果
       const latencyMs = Date.now() - startTime;
 
-      return {
-        success: true,
-        message: "连接测试成功（模拟结果）",
-        latencyMs
-      };
+      if (response.ok) {
+        return { success: true, message: "连接成功", latencyMs };
+      }
+      return { success: false, message: `连接失败: HTTP ${response.status}` };
     } catch (error) {
       const message = error instanceof Error ? error.message : "连接失败";
       this.logger.error(`[testConnection] 连接测试失败: ${message}`);
@@ -196,6 +235,35 @@ export class LlmConfigService {
   // ============================================================
   // 私有辅助方法
   // ============================================================
+
+  /** 将存储记录转换为服务模型 */
+  private toProviderConfig(record: { id: string; orgId: string; providerName: string; apiKey: string; baseUrl: string; modelName: string; enabled: boolean; createdAt: Date | string; updatedAt: Date | string }): LLMProviderConfig {
+    return {
+      id: record.id,
+      orgId: record.orgId,
+      providerName: record.providerName,
+      apiKey: this.maskApiKey(this.decryptApiKey(record.apiKey)),
+      baseUrl: record.baseUrl,
+      modelName: record.modelName,
+      enabled: record.enabled,
+      createdAt: record.createdAt instanceof Date ? record.createdAt.toISOString() : record.createdAt,
+      updatedAt: record.updatedAt instanceof Date ? record.updatedAt.toISOString() : record.updatedAt
+    };
+  }
+
+  /** 从 configId 提取 orgId：格式 llm_<orgId>_<timestamp> */
+  private extractOrgIdFromConfigId(configId: string): string {
+    const prefix = "llm_";
+    if (!configId.startsWith(prefix)) {
+      throw new Error(`无效的 LLM 配置 ID 格式: ${configId}`);
+    }
+    const rest = configId.slice(prefix.length);
+    const lastUnderscore = rest.lastIndexOf("_");
+    if (lastUnderscore < 0) {
+      throw new Error(`无法从配置 ID 解析 orgId: ${configId}`);
+    }
+    return rest.slice(0, lastUnderscore);
+  }
 
   /** 验证 LLM 配置 */
   private validateLLMConfig(config: CreateLLMConfigRequest): void {

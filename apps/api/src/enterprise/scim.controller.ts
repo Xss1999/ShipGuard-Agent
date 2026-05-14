@@ -65,6 +65,20 @@ export class ScimController {
   }
 
   /**
+   * 解析请求所属的组织 ID
+   * SCIM Bearer Token 不绑定组织，通过请求头或环境变量指定
+   */
+  private resolveOrgId(request: Request): string {
+    const orgId = (request.headers["x-shipguard-org-id"] as string | undefined)
+      ?? process.env.SCIM_ORG_ID;
+    if (!orgId) {
+      const error = this.scimError("Missing x-shipguard-org-id header and SCIM_ORG_ID env var", 400);
+      throw { status: 400, response: error };
+    }
+    return orgId;
+  }
+
+  /**
    * GET /scim/v2/Users — 列出用户
    * 支持过滤参数：filter（如 userName eq "xxx"）、startIndex、count
    */
@@ -76,24 +90,53 @@ export class ScimController {
     @Req() request?: Request
   ): Promise<SCIMListResponse<SCIMUser>> {
     this.validateSCIMToken(request!);
+    const orgId = this.resolveOrgId(request!);
 
     const startIndex = startIndexStr ? Math.max(1, parseInt(startIndexStr, 10)) : 1;
     const count = countStr ? Math.min(500, Math.max(1, parseInt(countStr, 10))) : 100;
 
-    // TODO: 从存储层获取用户列表
-    // const members = await this.store.listOrganizationMembers(orgId);
+    this.logger.log(`[SCIM] 列出用户 (orgId=${orgId}, filter=${filter}, startIndex=${startIndex}, count=${count})`);
 
-    // 占位：返回模拟数据
-    const users: SCIMUser[] = [];
+    const members = await this.store.listOrganizationMembers(orgId);
 
-    this.logger.log(`[SCIM] 列出用户 (filter=${filter}, startIndex=${startIndex}, count=${count})`);
+    // SCIM 过滤器：支持 userName eq "xxx" 格式
+    let filtered = members;
+    if (filter) {
+      const eqMatch = filter.match(/^userName\s+eq\s+"(.+)"$/i);
+      if (eqMatch) {
+        const searchValue = eqMatch[1].toLowerCase();
+        filtered = members.filter((m) =>
+          (m.userEmail ?? "").toLowerCase() === searchValue
+        );
+      }
+    }
+
+    const totalResults = filtered.length;
+    const paged = filtered.slice(startIndex - 1, startIndex - 1 + count);
+
+    const scimUsers: SCIMUser[] = paged.map((m) => ({
+      id: m.userId,
+      externalId: m.userId,
+      userName: m.userEmail ?? "",
+      displayName: m.userName ?? m.userId,
+      emails: m.userEmail
+        ? [{ value: m.userEmail, primary: true, type: "work" }]
+        : [],
+      active: true,
+      schemas: [SCIM_SCHEMAS.USER],
+      meta: {
+        resourceType: "User",
+        created: m.createdAt instanceof Date ? m.createdAt.toISOString() : String(m.createdAt),
+        lastModified: m.updatedAt instanceof Date ? m.updatedAt.toISOString() : String(m.updatedAt)
+      }
+    }));
 
     return {
       schemas: [SCIM_SCHEMAS.LIST_RESPONSE],
-      totalResults: 0,
+      totalResults,
       startIndex,
       itemsPerPage: count,
-      Resources: users
+      Resources: scimUsers
     };
   }
 
@@ -107,16 +150,35 @@ export class ScimController {
     @Res() response: Response
   ): Promise<void> {
     this.validateSCIMToken(request);
+    const orgId = this.resolveOrgId(request);
 
-    // TODO: 从存储层获取用户
-    // const member = await this.store.getOrganizationMember(orgId, userId);
-    // const user = await this.store.getUserByEmail(member.userEmail ?? "");
+    this.logger.log(`[SCIM] 获取用户 ${userId} (orgId=${orgId})`);
 
-    this.logger.log(`[SCIM] 获取用户 ${userId}`);
+    const member = await this.store.getOrganizationMember(orgId, userId);
+    if (!member) {
+      const error = this.scimError(`用户 ${userId} 不存在`, 404);
+      response.status(404).json(error);
+      return;
+    }
 
-    // 占位：返回 404
-    const error = this.scimError(`用户 ${userId} 不存在`, 404);
-    response.status(404).json(error);
+    const scimUser: SCIMUser = {
+      id: member.userId,
+      externalId: member.userId,
+      userName: member.userEmail ?? "",
+      displayName: member.userName ?? member.userId,
+      emails: member.userEmail
+        ? [{ value: member.userEmail, primary: true, type: "work" }]
+        : [],
+      active: true,
+      schemas: [SCIM_SCHEMAS.USER],
+      meta: {
+        resourceType: "User",
+        created: member.createdAt instanceof Date ? member.createdAt.toISOString() : String(member.createdAt),
+        lastModified: member.updatedAt instanceof Date ? member.updatedAt.toISOString() : String(member.updatedAt)
+      }
+    };
+
+    response.status(200).json(scimUser);
   }
 
   /**
@@ -129,30 +191,40 @@ export class ScimController {
     @Res() response: Response
   ): Promise<void> {
     this.validateSCIMToken(request);
+    const orgId = this.resolveOrgId(request);
 
-    this.logger.log(`[SCIM] 创建用户: userName=${body.userName}, externalId=${body.externalId}`);
+    this.logger.log(`[SCIM] 创建用户: userName=${body.userName}, externalId=${body.externalId} (orgId=${orgId})`);
 
     // 验证必填字段
-    if (!body.userName || !body.externalId || !body.emails || body.emails.length === 0) {
-      const error = this.scimError("缺少必填字段: userName, externalId, emails", 400, "invalidValue");
+    if (!body.userName || !body.emails || body.emails.length === 0) {
+      const error = this.scimError("缺少必填字段: userName, emails", 400, "invalidValue");
       response.status(400).json(error);
       return;
     }
 
     const primaryEmail = body.emails.find((e) => e.primary !== false) ?? body.emails[0];
 
-    // TODO: 创建用户并添加到组织
-    // const newUser = await this.store.upsertUser({
-    //   provider: "scim",
-    //   providerUserId: body.externalId,
-    //   email: primaryEmail.value,
-    //   name: body.displayName ?? body.userName
-    // });
+    const user = await this.store.upsertUser({
+      provider: "scim",
+      providerUserId: body.externalId ?? body.userName,
+      email: primaryEmail.value,
+      name: body.displayName ?? body.userName
+    });
 
-    // 占位：构造 SCIM 用户响应
+    // 将用户加入组织（如果还不是成员）
+    try {
+      await this.store.addOrganizationMember({
+        organizationId: orgId,
+        userId: user.id,
+        role: "member"
+      });
+    } catch {
+      this.logger.warn(`[SCIM] 用户 ${user.id} 可能已是组织成员，跳过 addOrganizationMember`);
+    }
+
     const scimUser: SCIMUser = {
-      id: `user_${Date.now()}`,
-      externalId: body.externalId,
+      id: user.id,
+      externalId: body.externalId ?? user.id,
       userName: body.userName,
       displayName: body.displayName ?? body.userName,
       emails: [
@@ -181,8 +253,9 @@ export class ScimController {
     @Res() response: Response
   ): Promise<void> {
     this.validateSCIMToken(request);
+    const orgId = this.resolveOrgId(request);
 
-    this.logger.log(`[SCIM] 更新用户 ${userId}`);
+    this.logger.log(`[SCIM] 更新用户 ${userId} (orgId=${orgId})`);
 
     // 验证必填字段（SCIM PUT 要求完整的资源表示）
     if (!body.userName || !body.emails || body.emails.length === 0) {
@@ -193,13 +266,39 @@ export class ScimController {
 
     const primaryEmail = body.emails.find((e) => e.primary !== false) ?? body.emails[0];
 
-    // TODO: 更新用户信息
-    // await this.store.updateUser(userId, { ... });
+    // 获取当前成员信息
+    const member = await this.store.getOrganizationMember(orgId, userId);
+    if (!member) {
+      const error = this.scimError(`用户 ${userId} 不存在`, 404);
+      response.status(404).json(error);
+      return;
+    }
 
-    // 占位：构造更新后的 SCIM 用户响应
+    // 获取现有用户记录以保留 provider 信息
+    const existingUser = member.userEmail
+      ? await this.store.getUserByEmail(member.userEmail)
+      : null;
+
+    // 使用 upsertUser 更新用户数据（保留原有 provider 信息）
+    const user = await this.store.upsertUser({
+      provider: existingUser?.provider ?? "scim",
+      providerUserId: body.externalId ?? existingUser?.providerUserId ?? userId,
+      email: primaryEmail.value,
+      name: body.displayName ?? body.userName
+    });
+
+    // 处理 active 状态变更
+    if (body.active === false) {
+      try {
+        await this.store.removeOrganizationMember(member.id);
+      } catch {
+        this.logger.warn(`[SCIM] 移除组织成员失败: memberId=${member.id}`);
+      }
+    }
+
     const scimUser: SCIMUser = {
-      id: userId,
-      externalId: body.externalId ?? userId,
+      id: user.id,
+      externalId: body.externalId ?? existingUser?.providerUserId ?? user.id,
       userName: body.userName,
       displayName: body.displayName ?? body.userName,
       emails: [
@@ -228,11 +327,19 @@ export class ScimController {
     @Res() response: Response
   ): Promise<void> {
     this.validateSCIMToken(request);
+    const orgId = this.resolveOrgId(request);
 
-    this.logger.log(`[SCIM] 停用用户 ${userId}`);
+    this.logger.log(`[SCIM] 停用用户 ${userId} (orgId=${orgId})`);
 
-    // TODO: 从组织停用用户
-    // await this.store.deactivateUser(userId);
+    // 获取成员记录以取得 memberId
+    const member = await this.store.getOrganizationMember(orgId, userId);
+    if (!member) {
+      // 用户不存在时仍返回 204（幂等删除）
+      response.status(204).send();
+      return;
+    }
+
+    await this.store.removeOrganizationMember(member.id);
 
     // SCIM 删除成功返回 204 No Content
     response.status(204).send();

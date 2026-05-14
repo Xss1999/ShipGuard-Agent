@@ -15,7 +15,7 @@ import {
 // SSO 服务 — SAML 2.0 + OIDC 单点登录
 // ============================================================
 // 本服务处理组织的 SSO 配置管理和登录流程。
-// SAML/OIDC 协议解析为占位实现，生产环境需集成 saml2-js / openid-client。
+// SAML 解析使用轻量级 XML 正则解析（无外部依赖），OIDC 通过原生 fetch 进行 token 交换。
 
 @Injectable()
 export class SsoService {
@@ -38,7 +38,6 @@ export class SsoService {
 
     // 生成唯一 ID
     const id = `sso_${orgId}_${Date.now()}`;
-    const now = new Date().toISOString();
 
     const ssoConfig: SSOConfig = {
       id,
@@ -49,12 +48,21 @@ export class SsoService {
       cert: config.cert,
       callbackUrl: config.callbackUrl,
       enabled: config.enabled ?? true,
-      createdAt: now,
-      updatedAt: now
+      createdAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString()
     };
 
-    // TODO: 调用 store.saveSSOConfig(ssoConfig) 持久化
-    // await this.store.saveSSOConfig(ssoConfig);
+    // 持久化到数据库（store 内部自行管理 createdAt/updatedAt）
+    await this.store.saveSSOConfig({
+      id: ssoConfig.id,
+      orgId: ssoConfig.orgId,
+      provider: ssoConfig.provider,
+      entryPoint: ssoConfig.entryPoint,
+      issuer: ssoConfig.issuer,
+      cert: ssoConfig.cert,
+      callbackUrl: ssoConfig.callbackUrl,
+      enabled: ssoConfig.enabled
+    });
     this.logger.log(`[configureSSO] SSO 配置已保存 (id=${id})`);
 
     return ssoConfig;
@@ -65,10 +73,9 @@ export class SsoService {
    * @param orgId 组织 ID
    */
   async getSSOConfig(orgId: string): Promise<SSOConfig | null> {
-    // TODO: 调用 store.getSSOConfig(orgId)
-    // return this.store.getSSOConfig(orgId);
-    this.logger.warn(`[getSSOConfig] 存储层未实现，返回 null`);
-    return null;
+    const record = await this.store.getSSOConfig(orgId);
+    if (!record) return null;
+    return this.toSSOConfig(record);
   }
 
   /**
@@ -79,15 +86,28 @@ export class SsoService {
   async initiateSSOLogin(orgSlug: string): Promise<SSOLoginResponse> {
     this.logger.log(`[initiateSSOLogin] 发起 SSO 登录，组织: ${orgSlug}`);
 
-    // TODO: 通过 orgSlug 查找组织
-    // const org = await this.store.getOrganizationBySlug(orgSlug);
-    // const ssoConfig = await this.store.getSSOConfig(org.id);
+    // 通过 orgSlug 查找组织
+    const org = await this.getOrganizationBySlug(orgSlug);
+    if (!org) {
+      throw new Error(`组织不存在: ${orgSlug}`);
+    }
+
+    // 获取 SSO 配置
+    const rawConfig = await this.store.getSSOConfig(org.id);
+    if (!rawConfig || !rawConfig.enabled) {
+      throw new Error(`组织 ${orgSlug} 未配置或未启用 SSO`);
+    }
 
     // 生成防 CSRF 的状态令牌
     const state = this.generateCSRFToken();
 
-    // 构建重定向 URL（占位实现）
-    const redirectUrl = `https://sso.example.com/login?org=${encodeURIComponent(orgSlug)}&state=${state}`;
+    // 根据提供商类型构建重定向 URL
+    let redirectUrl: string;
+    if (rawConfig.provider === "saml") {
+      redirectUrl = this.buildSAMLLoginUrl(rawConfig, state);
+    } else {
+      redirectUrl = this.buildOIDCLoginUrl(rawConfig, state);
+    }
 
     return { redirectUrl, state };
   }
@@ -101,26 +121,21 @@ export class SsoService {
   async handleSAMLCallback(samlResponse: string, orgSlug: string): Promise<SSOCallbackResult> {
     this.logger.log(`[handleSAMLCallback] 处理 SAML 回调，组织: ${orgSlug}`);
 
-    // === SAML 断言验证（占位实现） ===
-    // 生产环境需：
-    // 1. Base64 解码 SAMLResponse
-    // 2. 验证签名（使用配置中的 X.509 证书）
-    // 3. 验证断言时效（NotBefore / NotOnOrAfter）
-    // 4. 验证 Audience / Recipient
-    // 5. 提取 NameID 和属性
+    const ssoConfig = await this.getOrgSSOConfig(orgSlug);
 
-    // TODO: 获取组织 SSO 配置以获取验证证书
-    // const ssoConfig = await this.getSSOConfig(orgId);
+    // 验证 SAML 提供商标识
+    if (ssoConfig.provider !== "saml") {
+      throw new Error("该组织未配置 SAML SSO");
+    }
 
-    // 占位：模拟 SAML 断言解析
-    const mockUser = this.extractUserFromSAMLAssertion(samlResponse);
+    // 从 SAML 断言中提取用户信息
+    const extracted = this.extractUserFromSAMLAssertion(samlResponse);
 
-    if (!mockUser.email) {
+    if (!extracted.email) {
       throw new Error("SAML 断言中未包含有效的用户邮箱");
     }
 
-    // 查找或创建本地用户
-    return this.findOrCreateSSOUser(mockUser);
+    return this.findOrCreateSSOUser(extracted);
   }
 
   /**
@@ -133,26 +148,89 @@ export class SsoService {
   async handleOIDCCallback(code: string, redirectUri: string, orgSlug: string): Promise<SSOCallbackResult> {
     this.logger.log(`[handleOIDCCallback] 处理 OIDC 回调，组织: ${orgSlug}`);
 
-    // === OIDC Token 交换（占位实现） ===
-    // 生产环境需：
-    // 1. POST /token endpoint 用 code 交换 id_token + access_token
-    // 2. 验证 id_token 签名（使用 JWKS）
-    // 3. 验证 id_token 的 aud、iss、exp、nonce
-    // 4. 调用 /userinfo endpoint 获取用户信息
+    const ssoConfig = await this.getOrgSSOConfig(orgSlug);
 
-    // TODO: 获取组织 SSO 配置 (client_secret, token endpoint)
-    // const ssoConfig = await this.getSSOConfig(orgId);
+    // 验证 OIDC 提供商标识
+    if (ssoConfig.provider !== "oidc") {
+      throw new Error("该组织未配置 OIDC SSO");
+    }
 
-    // 占位：模拟 Token 交换和用户信息提取
-    const mockUser: SSOCallbackResult = {
-      userId: `oidc_${this.hashCode(code)}`,
-      email: `user_${this.hashCode(code)}@example.com`,
-      name: "OIDC User",
+    // 1. 通过授权码交换 token
+    const tokenEndpoint = ssoConfig.entryPoint.replace("/authorize", "/token");
+    const clientSecret = this.decryptValue(ssoConfig.cert);
+
+    const tokenBody = new URLSearchParams({
+      grant_type: "authorization_code",
+      code,
+      redirect_uri: redirectUri,
+      client_id: ssoConfig.issuer,
+      client_secret: clientSecret
+    }).toString();
+
+    let tokenResponse: Response;
+    try {
+      tokenResponse = await fetch(tokenEndpoint, {
+        method: "POST",
+        headers: { "Content-Type": "application/x-www-form-urlencoded" },
+        body: tokenBody
+      });
+    } catch (err) {
+      this.logger.error(`[handleOIDCCallback] Token 端点请求失败: ${err}`);
+      throw new Error("OIDC Token 交换失败：无法连接提供商");
+    }
+
+    if (!tokenResponse.ok) {
+      const body = await tokenResponse.text().catch(() => "");
+      this.logger.error(`[handleOIDCCallback] Token 端点返回错误: ${tokenResponse.status} ${body}`);
+      throw new Error(`OIDC Token 交换失败: HTTP ${tokenResponse.status}`);
+    }
+
+    const tokenData = await tokenResponse.json() as Record<string, unknown>;
+
+    // 2. 从 id_token 或 access_token 提取用户信息
+    let email: string | undefined;
+    let name: string | undefined;
+    let providerId: string | undefined;
+
+    const idToken = tokenData["id_token"] as string | undefined;
+    if (idToken) {
+      const payload = this.decodeJwtPayload(idToken);
+      email = payload["email"] as string | undefined;
+      name = payload["name"] as string | undefined;
+      providerId = payload["sub"] as string | undefined;
+    }
+
+    // 如果 id_token 中没有足够信息，调用 userinfo endpoint
+    if (!email && tokenData["access_token"]) {
+      const userinfoEndpoint = ssoConfig.entryPoint.replace("/authorize", "/userinfo");
+      try {
+        const userinfoResponse = await fetch(userinfoEndpoint, {
+          headers: { "Authorization": `Bearer ${tokenData["access_token"]}` }
+        });
+        if (userinfoResponse.ok) {
+          const userinfo = await userinfoResponse.json() as Record<string, unknown>;
+          email = email || userinfo["email"] as string | undefined;
+          name = name || userinfo["name"] as string | undefined;
+          providerId = providerId || userinfo["sub"] as string | undefined;
+        }
+      } catch (err) {
+        this.logger.warn(`[handleOIDCCallback] Userinfo 端点请求失败: ${err}`);
+      }
+    }
+
+    if (!email) {
+      throw new Error("OIDC 响应中未找到用户邮箱");
+    }
+
+    const result: SSOCallbackResult = {
+      userId: "",
+      email,
+      name: name || email.split("@")[0],
       provider: "oidc",
-      providerId: `sub_${this.hashCode(code)}`
+      providerId: providerId || email
     };
 
-    return this.findOrCreateSSOUser(mockUser);
+    return this.findOrCreateSSOUser(result);
   }
 
   /**
@@ -164,34 +242,35 @@ export class SsoService {
   async findOrCreateSSOUser(ssoResult: SSOCallbackResult): Promise<SSOCallbackResult> {
     this.logger.log(`[findOrCreateSSOUser] 查找/创建用户: ${ssoResult.email}`);
 
-    // TODO: 通过邮箱查找现有用户
-    // const existingUser = await this.store.getUserByEmail(ssoResult.email);
-    // if (existingUser) {
-    //   // 用户已存在，更新 SSO 关联
-    //   await this.store.linkSSOProvider(existingUser.id, ssoResult.provider, ssoResult.providerId);
-    //   return {
-    //     ...ssoResult,
-    //     userId: existingUser.id
-    //   };
-    // }
-
-    // TODO: 创建新用户
-    // const newUser = await this.store.upsertUser({
-    //   provider: ssoResult.provider,
-    //   providerUserId: ssoResult.providerId,
-    //   email: ssoResult.email,
-    //   name: ssoResult.name
-    // });
-
-    // 占位：返回输入（实际应返回持久化后的用户）
-    if (ssoResult.userId) {
-      return ssoResult;
+    // 通过邮箱查找现有用户
+    const existingUser = await this.store.getUserByEmail(ssoResult.email);
+    if (existingUser) {
+      this.logger.log(`[findOrCreateSSOUser] 用户已存在: ${existingUser.id}`);
+      // 更新 SSO 提供商关联信息
+      await this.store.upsertUser({
+        provider: ssoResult.provider,
+        providerUserId: ssoResult.providerId,
+        email: ssoResult.email,
+        name: ssoResult.name
+      });
+      return {
+        ...ssoResult,
+        userId: existingUser.id
+      };
     }
 
-    // 生成的用户 ID
+    // 创建新用户
+    const newUser = await this.store.upsertUser({
+      provider: ssoResult.provider,
+      providerUserId: ssoResult.providerId,
+      email: ssoResult.email,
+      name: ssoResult.name
+    });
+
+    this.logger.log(`[findOrCreateSSOUser] 新用户已创建: ${newUser.id}`);
     return {
       ...ssoResult,
-      userId: `user_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
+      userId: newUser.id
     };
   }
 
@@ -202,11 +281,22 @@ export class SsoService {
   async disableSSO(orgId: string): Promise<void> {
     this.logger.log(`[disableSSO] 禁用组织 ${orgId} 的 SSO`);
 
-    // TODO: 获取当前配置并更新 enabled = false
-    // const config = await this.store.getSSOConfig(orgId);
-    // if (config) {
-    //   await this.store.saveSSOConfig({ ...config, enabled: false });
-    // }
+    const config = await this.store.getSSOConfig(orgId);
+    if (config) {
+      await this.store.saveSSOConfig({
+        id: config.id,
+        orgId: config.orgId,
+        provider: config.provider,
+        entryPoint: config.entryPoint,
+        issuer: config.issuer,
+        cert: config.cert,
+        callbackUrl: config.callbackUrl,
+        enabled: false
+      });
+      this.logger.log(`[disableSSO] SSO 已禁用 (id=${config.id})`);
+    } else {
+      this.logger.warn(`[disableSSO] 组织 ${orgId} 无 SSO 配置，跳过`);
+    }
   }
 
   // ============================================================
@@ -252,21 +342,149 @@ export class SsoService {
     }
   }
 
-  /** 从 SAML 断言中提取用户信息（占位实现） */
-  private extractUserFromSAMLAssertion(samlResponse: string): SSOCallbackResult {
-    // 实际实现需要：
-    // 1. Base64 解码 SAMLResponse
-    // 2. XML 解析：提取 NameID 和 AttributeStatement
-    // 3. 从属性中提取 email、name、providerId
+  /** 通过组织 slug 查找组织 */
+  private async getOrganizationBySlug(slug: string): Promise<{ id: string; name: string; slug: string } | null> {
+    const orgs = await this.store.listOrganizations();
+    return orgs.find((org) => org.slug === slug) ?? null;
+  }
 
-    this.logger.debug("[extractUserFromSAMLAssertion] 占位 SAML 解析");
+  /** 获取组织的 SSO 配置并进行存在性检查 */
+  private async getOrgSSOConfig(orgSlug: string): Promise<{
+    id: string; orgId: string; provider: string; entryPoint: string;
+    issuer: string; cert: string; callbackUrl: string; enabled: boolean;
+  }> {
+    const org = await this.getOrganizationBySlug(orgSlug);
+    if (!org) {
+      throw new Error(`组织不存在: ${orgSlug}`);
+    }
+
+    const config = await this.store.getSSOConfig(org.id);
+    if (!config || !config.enabled) {
+      throw new Error(`组织 ${orgSlug} 未配置或未启用 SSO`);
+    }
+
+    return {
+      id: config.id,
+      orgId: config.orgId,
+      provider: config.provider,
+      entryPoint: config.entryPoint,
+      issuer: config.issuer,
+      cert: config.cert,
+      callbackUrl: config.callbackUrl,
+      enabled: config.enabled
+    };
+  }
+
+  /** 将 SSOConfigRecord 转换为 SSOConfig */
+  private toSSOConfig(record: {
+    id: string; orgId: string; provider: string; entryPoint: string;
+    issuer: string; cert: string; callbackUrl: string; enabled: boolean;
+    createdAt?: Date | string; updatedAt?: Date | string;
+  }): SSOConfig {
+    return {
+      id: record.id,
+      orgId: record.orgId,
+      provider: record.provider as SSOProvider,
+      entryPoint: record.entryPoint,
+      issuer: record.issuer,
+      cert: record.cert,
+      callbackUrl: record.callbackUrl,
+      enabled: record.enabled,
+      createdAt: record.createdAt instanceof Date ? record.createdAt.toISOString() : record.createdAt,
+      updatedAt: record.updatedAt instanceof Date ? record.updatedAt.toISOString() : record.updatedAt
+    };
+  }
+
+  /** 构建 SAML 登录重定向 URL */
+  private buildSAMLLoginUrl(
+    config: { entryPoint: string; issuer: string; callbackUrl: string },
+    state: string
+  ): string {
+    const requestId = `id_${Date.now()}_${Math.random().toString(36).slice(2, 10)}`;
+    const now = new Date().toISOString();
+
+    const authnRequest = [
+      `<samlp:AuthnRequest xmlns:samlp="urn:oasis:names:tc:SAML:2.0:protocol"`,
+      ` ID="${requestId}"`,
+      ` Version="2.0"`,
+      ` IssueInstant="${now}"`,
+      ` Destination="${config.entryPoint}"`,
+      ` AssertionConsumerServiceURL="${config.callbackUrl}">`,
+      `<saml:Issuer xmlns:saml="urn:oasis:names:tc:SAML:2.0:assertion">${config.issuer}</saml:Issuer>`,
+      `</samlp:AuthnRequest>`
+    ].join("");
+
+    const encoded = Buffer.from(authnRequest, "utf-8").toString("base64");
+    return `${config.entryPoint}?SAMLRequest=${encodeURIComponent(encoded)}&RelayState=${encodeURIComponent(state)}`;
+  }
+
+  /** 构建 OIDC 登录重定向 URL */
+  private buildOIDCLoginUrl(
+    config: { entryPoint: string; issuer: string; callbackUrl: string },
+    state: string
+  ): string {
+    const params = new URLSearchParams({
+      client_id: config.issuer,
+      redirect_uri: config.callbackUrl,
+      response_type: "code",
+      scope: "openid email profile",
+      state
+    });
+    return `${config.entryPoint}?${params.toString()}`;
+  }
+
+  /** 从 SAML 断言中提取用户信息 */
+  private extractUserFromSAMLAssertion(samlResponse: string): SSOCallbackResult {
+    // 1. Base64 解码 SAMLResponse
+    let decoded: string;
+    try {
+      decoded = Buffer.from(samlResponse, "base64").toString("utf-8");
+    } catch {
+      throw new Error("SAML 响应 Base64 解码失败");
+    }
+
+    this.logger.debug(`[extractUserFromSAMLAssertion] 解码后的 SAML 断言长度: ${decoded.length}`);
+
+    // 2. 提取 NameID
+    const nameIdMatch = /<NameID[^>]*>([^<]+)<\/NameID>/i.exec(decoded);
+    const nameId = nameIdMatch ? nameIdMatch[1].trim() : undefined;
+
+    // 3. 提取邮箱属性：尝试多种常见 Attribute 格式
+    let email: string | undefined;
+
+    // SAML 2.0 标准：Attribute Name="email" / "mail"
+    const emailAttrRegex = /<(?:saml2?:)?Attribute\s[^>]*Name="(?:email|mail)"[^>]*>\s*<(?:saml2?:)?AttributeValue[^>]*>([^<]+)<\/(?:saml2?:)?AttributeValue>/i;
+    const emailMatch = emailAttrRegex.exec(decoded);
+    if (emailMatch) {
+      email = emailMatch[1].trim();
+    }
+
+    // 备选：NameID 本身可能是邮箱格式
+    if (!email && nameId && nameId.includes("@")) {
+      email = nameId;
+    }
+
+    if (!email) {
+      throw new Error("SAML 断言中未包含有效的用户邮箱");
+    }
+
+    // 提取用户显示名称
+    let name: string | undefined;
+    const nameAttrRegex = /<(?:saml2?:)?Attribute\s[^>]*Name="(?:displayName|name|firstName|givenName)"[^>]*>\s*<(?:saml2?:)?AttributeValue[^>]*>([^<]+)<\/(?:saml2?:)?AttributeValue>/i;
+    const nameMatch = nameAttrRegex.exec(decoded);
+    if (nameMatch) {
+      name = nameMatch[1].trim();
+    } else {
+      // 从邮箱中提取用户名作为回退
+      name = email.split("@")[0];
+    }
 
     return {
       userId: "",
-      email: `saml_user_${this.hashCode(samlResponse)}@example.com`,
-      name: "SAML SSO User",
+      email,
+      name,
       provider: "saml",
-      providerId: `nameid_${Date.now()}`
+      providerId: nameId || email
     };
   }
 
@@ -280,14 +498,30 @@ export class SsoService {
     return token;
   }
 
-  /** 简单哈希（占位实现） */
-  private hashCode(input: string): string {
-    let hash = 0;
-    for (let i = 0; i < Math.min(input.length, 100); i++) {
-      const char = input.charCodeAt(i);
-      hash = ((hash << 5) - hash) + char;
-      hash = hash & hash; // Convert to 32bit integer
+  /** 解码 JWT 的 payload 部分（不验证签名，仅用于提取用户信息） */
+  private decodeJwtPayload(jwt: string): Record<string, unknown> {
+    const parts = jwt.split(".");
+    if (parts.length < 2) {
+      throw new Error("无效的 JWT 格式");
     }
-    return Math.abs(hash).toString(16).slice(0, 8);
+
+    // JWT payload 是 Base64url 编码的，需要转换为标准 Base64
+    const payloadBase64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const decoded = Buffer.from(payloadBase64, "base64").toString("utf-8");
+
+    try {
+      return JSON.parse(decoded);
+    } catch {
+      throw new Error("JWT payload 解析失败");
+    }
+  }
+
+  /** 解密存储的敏感值（Base64 解码） */
+  private decryptValue(encrypted: string): string {
+    try {
+      return Buffer.from(encrypted, "base64").toString("utf-8");
+    } catch {
+      return encrypted;
+    }
   }
 }

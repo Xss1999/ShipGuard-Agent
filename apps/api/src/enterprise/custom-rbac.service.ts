@@ -1,7 +1,10 @@
 import { Injectable, Logger, Inject } from "@nestjs/common";
 import {
   SHIPGUARD_STORE,
-  ShipGuardStore
+  ShipGuardStore,
+  CustomRoleRecord,
+  RoleAssignmentRecord,
+  AuditLogRecord
 } from "../persistence/shipguard-store.port";
 import {
   CustomRole,
@@ -16,14 +19,11 @@ import {
 // 自定义 RBAC 服务 — 增强角色权限管理
 // ============================================================
 // 支持创建/管理自定义角色、细粒度权限检查、权限继承。
+// 持久化通过 ShipGuardStore 实现。
 
 @Injectable()
 export class CustomRbacService {
   private readonly logger = new Logger(CustomRbacService.name);
-
-  // 内存存储（占位，生产环境应使用数据库）
-  private customRoles = new Map<string, CustomRole>();
-  private roleAssignments = new Map<string, string[]>(); // userId -> roleId[]
 
   constructor(
     @Inject(SHIPGUARD_STORE) private readonly store: ShipGuardStore
@@ -51,40 +51,34 @@ export class CustomRbacService {
     this.validatePermissions(request.permissions);
 
     // 检查角色名唯一性
-    const existingRoles = await this.listCustomRoles(orgId);
+    const existingRoles = await this.store.listCustomRoles(orgId);
     if (existingRoles.some((r) => r.name === request.name)) {
       throw new Error(`角色名称 "${request.name}" 已存在`);
     }
 
-    const now = new Date().toISOString();
-    const role: CustomRole = {
-      id: `role_${orgId}_${Date.now()}`,
+    const roleId = `role_${orgId}_${Date.now()}`;
+
+    // 持久化到 Store
+    const stored = await this.store.createCustomRole({
+      id: roleId,
       orgId,
       name: request.name,
       description: request.description,
       permissions: request.permissions,
-      isDefault: request.isDefault ?? false,
-      createdAt: now,
-      updatedAt: now
-    };
+      isDefault: request.isDefault ?? false
+    });
 
-    // 存储角色（占位：使用内存 Map）
-    this.customRoles.set(role.id, role);
+    // 追加审计日志
+    await this.store.appendAuditLog({
+      organizationId: orgId,
+      actorType: "user",
+      action: "custom_role.created",
+      resourceType: "custom_role",
+      resourceId: roleId,
+      metadata: { roleName: request.name, permissions: request.permissions }
+    });
 
-    // TODO: 调用 store.createCustomRole(role)
-    // await this.store.createCustomRole(role);
-
-    // TODO: 追加审计日志
-    // await this.store.appendAuditLog({
-    //   organizationId: orgId,
-    //   actorType: "user",
-    //   action: "custom_role.created",
-    //   resourceType: "custom_role",
-    //   resourceId: role.id,
-    //   metadata: { roleName: role.name, permissions: role.permissions }
-    // });
-
-    return role;
+    return this.toCustomRole(stored);
   }
 
   /**
@@ -95,34 +89,35 @@ export class CustomRbacService {
   async updateCustomRole(roleId: string, updates: UpdateCustomRoleRequest): Promise<CustomRole | null> {
     this.logger.log(`[updateCustomRole] 更新角色: ${roleId}`);
 
-    const role = this.customRoles.get(roleId);
-    if (!role) {
-      // TODO: 从 store 加载
-      // const role = await this.store.getCustomRole(roleId);
-      return null;
-    }
-
     // 验证权限合法性
     if (updates.permissions) {
       this.validatePermissions(updates.permissions);
     }
 
-    // 更新字段
-    const updated: CustomRole = {
-      ...role,
-      name: updates.name ?? role.name,
-      description: updates.description ?? role.description,
-      permissions: updates.permissions ?? role.permissions,
-      isDefault: updates.isDefault ?? role.isDefault,
-      updatedAt: new Date().toISOString()
-    };
+    // 从角色 ID 提取 orgId 以验证角色存在
+    const orgId = this.extractOrgIdFromRoleId(roleId);
+    if (!orgId) {
+      // 非自定义角色 ID 格式（如内置角色），无法更新
+      return null;
+    }
 
-    this.customRoles.set(roleId, updated);
+    // 确认角色存在
+    const existingRoles = await this.store.listCustomRoles(orgId);
+    if (!existingRoles.some((r) => r.id === roleId)) {
+      return null;
+    }
 
-    // TODO: 调用 store.updateCustomRole(roleId, updates)
-    // await this.store.updateCustomRole(roleId, updates);
+    // 构建更新 payload（仅传递变更字段，不传 updatedAt — Store 自行处理）
+    const updatePayload: Partial<Omit<CustomRoleRecord, "id" | "orgId" | "createdAt">> = {};
+    if (updates.name !== undefined) updatePayload.name = updates.name;
+    if (updates.description !== undefined) updatePayload.description = updates.description;
+    if (updates.permissions !== undefined) updatePayload.permissions = updates.permissions;
+    if (updates.isDefault !== undefined) updatePayload.isDefault = updates.isDefault;
 
-    return updated;
+    const updated = await this.store.updateCustomRole(roleId, updatePayload);
+    if (!updated) return null;
+
+    return this.toCustomRole(updated);
   }
 
   /**
@@ -132,23 +127,34 @@ export class CustomRbacService {
   async deleteCustomRole(roleId: string): Promise<void> {
     this.logger.log(`[deleteCustomRole] 删除角色: ${roleId}`);
 
-    const role = this.customRoles.get(roleId);
-    if (!role) {
-      throw new Error(`角色 ${roleId} 不存在`);
-    }
-
     // 不允许删除内置角色
     if (BUILT_IN_ROLES[roleId] !== undefined) {
       throw new Error("不能删除内置角色");
     }
 
-    this.customRoles.delete(roleId);
+    const orgId = this.extractOrgIdFromRoleId(roleId);
+    if (!orgId) {
+      throw new Error(`角色 ${roleId} 不存在`);
+    }
 
-    // TODO: 调用 store.deleteCustomRole(roleId)（软删除）
-    // await this.store.deleteCustomRole(roleId);
+    // 确认角色存在
+    const existingRoles = await this.store.listCustomRoles(orgId);
+    const role = existingRoles.find((r) => r.id === roleId);
+    if (!role) {
+      throw new Error(`角色 ${roleId} 不存在`);
+    }
 
-    // TODO: 追加审计日志
-    // await this.store.appendAuditLog({ ... });
+    await this.store.deleteCustomRole(roleId);
+
+    // 追加审计日志
+    await this.store.appendAuditLog({
+      organizationId: orgId,
+      actorType: "user",
+      action: "custom_role.deleted",
+      resourceType: "custom_role",
+      resourceId: roleId,
+      metadata: { roleName: role.name }
+    });
   }
 
   /**
@@ -156,15 +162,9 @@ export class CustomRbacService {
    * @param orgId 组织 ID
    */
   async listCustomRoles(orgId: string): Promise<CustomRole[]> {
-    // TODO: 调用 store.listCustomRoles(orgId)
-    // return this.store.listCustomRoles(orgId);
-
-    const roles: CustomRole[] = [];
-    this.customRoles.forEach((role) => {
-      if (role.orgId === orgId) {
-        roles.push(role);
-      }
-    });
+    // 从 Store 加载自定义角色
+    const stored = await this.store.listCustomRoles(orgId);
+    const customRoles = stored.map((r) => this.toCustomRole(r));
 
     // 同时返回内置角色定义
     const builtInRoles: CustomRole[] = Object.entries(BUILT_IN_ROLES).map(([key, def]) => ({
@@ -178,7 +178,7 @@ export class CustomRbacService {
       updatedAt: ""
     }));
 
-    return [...builtInRoles, ...roles];
+    return [...builtInRoles, ...customRoles];
   }
 
   // ============================================================
@@ -193,19 +193,40 @@ export class CustomRbacService {
   async assignRole(userId: string, roleId: string): Promise<void> {
     this.logger.log(`[assignRole] 为用户 ${userId} 分配角色 ${roleId}`);
 
-    const existingAssignments = this.roleAssignments.get(userId) ?? [];
-    if (existingAssignments.includes(roleId)) {
+    // 内置角色通过 OrganizationMember.role 管理，不可通过此方法分配
+    if (BUILT_IN_ROLES[roleId] !== undefined) {
+      throw new Error("不能通过此方法分配内置角色，请使用组织成员管理接口");
+    }
+
+    const orgId = this.extractOrgIdFromRoleId(roleId);
+    if (!orgId) {
+      throw new Error(`无效的角色 ID: ${roleId}`);
+    }
+
+    // 幂等性检查：已分配则直接返回
+    const existingAssignments = await this.store.getRoleAssignments(userId);
+    if (existingAssignments.some((a) => a.roleId === roleId)) {
       return;
     }
 
-    existingAssignments.push(roleId);
-    this.roleAssignments.set(userId, existingAssignments);
+    const assignmentId = `ra_${userId}_${roleId}`;
+    const assigned = await this.store.assignRole({
+      id: assignmentId,
+      orgId,
+      userId,
+      roleId,
+      assignedBy: "system"
+    });
 
-    // TODO: 调用 store.assignRole(userId, roleId)
-    // await this.store.assignRole(userId, roleId);
-
-    // TODO: 追加审计日志
-    // await this.store.appendAuditLog({ ... });
+    // 追加审计日志
+    await this.store.appendAuditLog({
+      organizationId: orgId,
+      actorType: "system",
+      action: "role.assigned",
+      resourceType: "role_assignment",
+      resourceId: assigned.id,
+      metadata: { userId, roleId }
+    });
   }
 
   /**
@@ -216,12 +237,24 @@ export class CustomRbacService {
   async revokeRole(userId: string, roleId: string): Promise<void> {
     this.logger.log(`[revokeRole] 撤销用户 ${userId} 的角色 ${roleId}`);
 
-    const existingAssignments = this.roleAssignments.get(userId) ?? [];
-    const filtered = existingAssignments.filter((r) => r !== roleId);
-    this.roleAssignments.set(userId, filtered);
+    // 查找对应的分配记录
+    const assignments = await this.store.getRoleAssignments(userId);
+    const target = assignments.find((a) => a.roleId === roleId);
+    if (!target) {
+      return; // 未分配，无需撤销
+    }
 
-    // TODO: 调用 store.revokeRole(userId, roleId)
-    // await this.store.revokeRole(userId, roleId);
+    await this.store.removeRoleAssignment(target.id);
+
+    // 追加审计日志
+    await this.store.appendAuditLog({
+      organizationId: target.orgId,
+      actorType: "system",
+      action: "role.revoked",
+      resourceType: "role_assignment",
+      resourceId: target.id,
+      metadata: { userId, roleId }
+    });
   }
 
   // ============================================================
@@ -263,25 +296,22 @@ export class CustomRbacService {
       }
     }
 
-    // 2. 从自定义角色中获取权限
-    const assignedRoleIds = this.roleAssignments.get(userId) ?? [];
-    for (const roleId of assignedRoleIds) {
-      const role = this.customRoles.get(roleId);
+    // 2. 从自定义角色中获取权限（通过 Store）
+    const [assignments, allOrgRoles] = await Promise.all([
+      this.store.getRoleAssignments(userId),
+      this.store.listCustomRoles(orgId)
+    ]);
+
+    const orgAssignments = assignments.filter((a) => a.orgId === orgId);
+    for (const assignment of orgAssignments) {
+      const role = allOrgRoles.find((r) => r.id === assignment.roleId);
       if (role) {
-        for (const perm of role.permissions) {
+        const perms = role.permissions as FineGrainedPermission[];
+        for (const perm of perms) {
           permissionSet.add(perm);
         }
       }
     }
-
-    // TODO: 从 store 加载自定义角色分配
-    // const customAssignments = await this.store.getUserRoleAssignments(userId, orgId);
-    // for (const assignment of customAssignments) {
-    //   const role = await this.store.getCustomRole(assignment.roleId);
-    //   if (role) {
-    //     role.permissions.forEach(p => permissionSet.add(p));
-    //   }
-    // }
 
     return [...permissionSet];
   }
@@ -304,10 +334,15 @@ export class CustomRbacService {
       });
     }
 
-    // 自定义角色
-    const assignedRoleIds = this.roleAssignments.get(userId) ?? [];
-    for (const roleId of assignedRoleIds) {
-      const role = this.customRoles.get(roleId);
+    // 自定义角色（通过 Store）
+    const [assignments, allOrgRoles] = await Promise.all([
+      this.store.getRoleAssignments(userId),
+      this.store.listCustomRoles(orgId)
+    ]);
+
+    const orgAssignments = assignments.filter((a) => a.orgId === orgId);
+    for (const assignment of orgAssignments) {
+      const role = allOrgRoles.find((r) => r.id === assignment.roleId);
       if (role) {
         roles.push({
           roleId: role.id,
@@ -348,5 +383,25 @@ export class CustomRbacService {
     if (invalidPermissions.length > 0) {
       throw new Error(`无效的权限: ${invalidPermissions.join(", ")}`);
     }
+  }
+
+  /** 将 Store 返回的 CustomRoleRecord 转换为服务层 CustomRole 类型 */
+  private toCustomRole(record: CustomRoleRecord): CustomRole {
+    return {
+      id: record.id,
+      orgId: record.orgId,
+      name: record.name,
+      description: record.description,
+      permissions: record.permissions as FineGrainedPermission[],
+      isDefault: record.isDefault,
+      createdAt: record.createdAt instanceof Date ? record.createdAt.toISOString() : String(record.createdAt),
+      updatedAt: record.updatedAt instanceof Date ? record.updatedAt.toISOString() : String(record.updatedAt)
+    };
+  }
+
+  /** 从自定义角色 ID 中提取 orgId（格式：role_<orgId>_<timestamp>） */
+  private extractOrgIdFromRoleId(roleId: string): string | null {
+    const match = roleId.match(/^role_(.+)_(\d+)$/);
+    return match ? match[1] : null;
   }
 }
