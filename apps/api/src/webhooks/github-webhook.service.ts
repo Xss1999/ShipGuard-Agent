@@ -4,6 +4,7 @@ import { stableId } from "../ids";
 import { ANALYSIS_QUEUE, AnalysisQueue } from "../queues/analysis-queue.port";
 import { PLAN_ANALYSIS_QUEUE, PlanAnalysisQueue } from "../queues/plan-analysis-queue.port";
 import { ShipGuardStore } from "../persistence/shipguard-store.port";
+import { ShipGuardCommandHandler } from "../commands/shipguard-command-handler";
 import {
   mapInstallationCreatedPayload,
   mapIssuePayload,
@@ -41,7 +42,9 @@ export class GitHubWebhookService {
     private readonly queue?: AnalysisQueue,
     @Optional()
     @Inject(PLAN_ANALYSIS_QUEUE)
-    private readonly planAnalysisQueue?: PlanAnalysisQueue
+    private readonly planAnalysisQueue?: PlanAnalysisQueue,
+    @Optional()
+    private readonly commandHandler?: ShipGuardCommandHandler
   ) {}
 
   async handle(envelope: GitHubWebhookEnvelope): Promise<GitHubWebhookResult> {
@@ -162,6 +165,16 @@ export class GitHubWebhookService {
             issue_title: mapped.issue.title
           }
         });
+      }
+    } else if (
+      envelope.eventType === "issue_comment" &&
+      envelope.action === "created" &&
+      (envelope.payload as any)?.comment?.body?.includes("@shipguard")
+    ) {
+      try {
+        await this.commandHandler?.handle(envelope.payload as any);
+      } catch (err) {
+        console.error(`[issue_comment] Command handler error:`, err);
       }
     }
 
