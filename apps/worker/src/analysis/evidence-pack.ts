@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import * as z from "zod";
 import {
   AnalysisFindingDto,
   AnalysisReportDto,
@@ -16,7 +17,11 @@ import {
   UncertaintyNoteDto,
   FINDING_CATEGORIES,
   FindingCategory,
-  SourceRefDto
+  SourceRefDto,
+  LlmFindingInputSchema,
+  SummaryOutputSchema,
+  RiskFindingsOutputSchema,
+  MissingTestsOutputSchema,
 } from "@shipguard/shared";
 import { generateFindingId } from "./finding-id";
 import {
@@ -26,6 +31,7 @@ import {
   PullRequestContextRecord,
   WorkerAnalysisJobRecord
 } from "../persistence/worker-store.port";
+import { CostTrackerSummary } from "./cost-tracker";
 
 export class EvidencePackValidationError extends Error {
   constructor(message: string) {
@@ -57,6 +63,8 @@ export interface ComposeAnalysisReportInput {
   promptVersions: Record<string, unknown>;
   modelInfo: Record<string, unknown>;
   rawOutputs: Record<string, unknown>;
+  tokenUsage?: unknown;
+  overBudgetNote?: string;
 }
 
 export function buildEvidencePackV1(
@@ -189,10 +197,18 @@ export function composeAnalysisReport(
     missingTests,
     evidencePack: input.evidencePack,
     promptVersions: input.promptVersions,
-    modelInfo: input.modelInfo,
+    modelInfo: {
+      ...input.modelInfo,
+      ...(input.tokenUsage ? { token_usage: input.tokenUsage } : {})
+    },
     rawOutputs: input.rawOutputs,
     validationErrors,
-    uncertaintyNotes: input.evidencePack.uncertainty_notes ?? [],
+    uncertaintyNotes: [
+      ...(input.evidencePack.uncertainty_notes ?? []),
+      ...(input.overBudgetNote
+        ? [{ note: input.overBudgetNote, impact: "Analysis may be incomplete — review manually." }]
+        : [])
+    ],
     generatedAt: new Date()
   };
 }
@@ -271,6 +287,7 @@ export function toAnalysisReportDto(
   };
 }
 
+// FIX: 使用 zod LlmFindingInputSchema 替代手动字段校验
 function normalizeFindings(value: unknown, reportIdStr: string): AnalysisFindingDto[] {
   if (!Array.isArray(value)) {
     throw new EvidencePackValidationError("findings must be an array");
@@ -281,69 +298,50 @@ function normalizeFindings(value: unknown, reportIdStr: string): AnalysisFinding
       throw new EvidencePackValidationError(`findings[${index}] must be an object`);
     }
 
-    const title = requireNonEmptyString(finding.title, `findings[${index}].title`);
-    const filePath = optionalString(finding.file_path);
-    const category = parseCategory(finding.category);
-    const confidence = parseConfidence(finding.confidence);
-    const sourceRefs = parseSourceRefs(finding.source_refs, filePath);
+    const result = LlmFindingInputSchema.safeParse(finding);
+    if (!result.success) {
+      const messages = (result.error.issues as Array<{ message: string; path: (string | number)[] }>)
+        .map((i) => `findings[${index}].${i.path.join(".")}: ${i.message}`)
+        .join("; ");
+      throw new EvidencePackValidationError(messages);
+    }
+
+    const f = result.data;
+    const category = f.category as FindingCategory;
 
     return {
-      id: generateFindingId(reportIdStr, index, title),
-      severity: requireEnum<RiskLevel>(
-        finding.severity,
-        RISK_LEVELS,
-        `findings[${index}].severity`
-      ),
+      id: generateFindingId(reportIdStr, index, f.title),
+      severity: f.severity,
       category,
-      confidence,
-      title,
-      description: requireNonEmptyString(
-        finding.description,
-        `findings[${index}].description`
-      ),
-      file_path: filePath,
-      source_refs: sourceRefs,
-      evidence: optionalString(finding.evidence),
-      recommendation: optionalString(finding.recommendation),
-      status: "open" as const
+      confidence: f.confidence,
+      title: f.title,
+      description: f.description,
+      file_path: f.file_path ?? null,
+      source_refs: (f.source_refs ?? []).map((ref: { path?: string; start_line?: number | null; end_line?: number | null; commit_sha?: string | null }) => ({
+        type: "file" as const,
+        path: (ref.path ?? f.file_path ?? ""),
+        start_line: ref.start_line ?? null,
+        end_line: ref.end_line ?? null,
+        commit_sha: ref.commit_sha ?? null,
+      })),
+      evidence: f.evidence ?? null,
+      recommendation: f.recommendation ?? null,
+      status: "open" as const,
     };
   });
 }
 
-function parseCategory(value: unknown): FindingCategory {
-  if (typeof value === "string" && FINDING_CATEGORIES.includes(value as FindingCategory)) {
-    return value as FindingCategory;
-  }
-  return "unknown_risk";
-}
-
-function parseConfidence(value: unknown): number {
-  if (typeof value === "number" && isFinite(value)) {
-    return Math.max(0, Math.min(1, value));
-  }
-  return 0.7;
-}
-
-function parseSourceRefs(value: unknown, fallbackPath: string | null): SourceRefDto[] {
-  if (Array.isArray(value) && value.length > 0) {
-    return value.filter(isRecord).map((ref) => ({
-      type: "file" as const,
-      path: typeof ref.path === "string" ? ref.path : (fallbackPath ?? ""),
-      start_line: typeof ref.start_line === "number" ? ref.start_line : null,
-      end_line: typeof ref.end_line === "number" ? ref.end_line : null,
-      commit_sha: typeof ref.commit_sha === "string" ? ref.commit_sha : null
-    }));
-  }
-  if (fallbackPath) {
-    return [{ type: "file", path: fallbackPath, start_line: null, end_line: null, commit_sha: null }];
-  }
-  return [];
-}
-
+// FIX: 使用 zod 替代手动校验
 function normalizeMissingTests(value: unknown) {
   if (!Array.isArray(value)) {
     throw new EvidencePackValidationError("missing_tests must be an array");
   }
+
+  const itemSchema = z.object({
+    area: z.string().min(1),
+    reason: z.string().min(1),
+    suggested_test: z.string().min(1),
+  });
 
   return value.map((missingTest, index) => {
     if (!isRecord(missingTest)) {
@@ -352,46 +350,44 @@ function normalizeMissingTests(value: unknown) {
       );
     }
 
+    const result = itemSchema.safeParse(missingTest);
+    if (!result.success) {
+      const messages = (result.error.issues as Array<{ message: string; path: (string | number)[] }>)
+        .map((i) => `missing_tests[${index}].${i.path.join(".")}: ${i.message}`)
+        .join("; ");
+      throw new EvidencePackValidationError(messages);
+    }
+
     return {
-      area: requireNonEmptyString(missingTest.area, `missing_tests[${index}].area`),
-      reason: requireNonEmptyString(
-        missingTest.reason,
-        `missing_tests[${index}].reason`
-      ),
-      suggested_test: requireNonEmptyString(
-        missingTest.suggested_test,
-        `missing_tests[${index}].suggested_test`
-      )
+      area: result.data.area,
+      reason: result.data.reason,
+      suggested_test: result.data.suggested_test,
     };
   });
 }
 
+// FIX: 使用 zod 替代手动字符串校验
 function requireNonEmptyString(value: unknown, field: string): string {
-  if (typeof value !== "string" || value.trim() === "") {
-    throw new EvidencePackValidationError(`${field} must be a non-empty string`);
+  const result = z.string().min(1).safeParse(value);
+  if (!result.success) {
+    const messages = (result.error.issues as Array<{ message: string }>).map((i) => i.message).join("; ");
+    throw new EvidencePackValidationError(`${field}: ${messages}`);
   }
-  return value.trim();
+  return result.data.trim();
 }
 
+// FIX: 使用 zod 替代手动枚举校验
 function requireEnum<T extends string>(
   value: unknown,
   allowedValues: readonly T[],
   field: string
 ): T {
-  if (typeof value !== "string" || !allowedValues.includes(value as T)) {
-    throw new EvidencePackValidationError(`${field} has an unsupported value`);
+  const result = z.enum(allowedValues as unknown as [string, ...string[]]).safeParse(value);
+  if (!result.success) {
+    const messages = (result.error.issues as Array<{ message: string }>).map((i) => i.message).join("; ");
+    throw new EvidencePackValidationError(`${field}: ${messages}`);
   }
-  return value as T;
-}
-
-function optionalString(value: unknown): string | null {
-  if (value === null || value === undefined) {
-    return null;
-  }
-  if (typeof value !== "string") {
-    return null;
-  }
-  return value;
+  return result.data as T;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

@@ -2,6 +2,8 @@ import {
   GitHubPrContext,
   GitHubPrContextClient,
   GitHubPrContextRequest,
+  GitHubCompareCommitsInput,
+  GitHubCompareCommitsResult,
   toGitHubPrContextError
 } from "./github-pr-context-client";
 import { parseCodeowners } from "./codeowners-parser";
@@ -67,10 +69,48 @@ export interface GitHubContextResponses {
   commitStatuses: GitHubCommitStatusLike[];
 }
 
+/**
+ * 分页获取 GitHub API 的全部数据。
+ * 持续按 page 参数递增获取，直到返回的数组为空或少于 per_page。
+ */
+async function fetchAllPages(
+  octokit: { request: (route: string, parameters: Record<string, unknown>) => Promise<any> },
+  route: string,
+  baseParams: Record<string, unknown>
+): Promise<Record<string, unknown>[]> {
+  const perPage = (baseParams.per_page as number) ?? 100;
+  const allItems: Record<string, unknown>[] = [];
+  let page = 1;
+
+  while (true) {
+    const resp = await octokit.request(route, {
+      ...baseParams,
+      page,
+    });
+
+    const items: unknown[] = Array.isArray(resp.data) ? resp.data : [];
+    if (items.length === 0) {
+      break;
+    }
+
+    allItems.push(...(items as Record<string, unknown>[]));
+
+    // 少于 perPage 说明已是最后一页
+    if (items.length < perPage) {
+      break;
+    }
+
+    page++;
+  }
+
+  return allItems;
+}
+
 export class GitHubAppPrContextClient implements GitHubPrContextClient {
   private readonly appId: string;
   private readonly privateKey: string;
   private app?: OctokitApp;
+  private lastInstallationId?: number;
 
   constructor() {
     const appId = process.env.GITHUB_APP_ID;
@@ -87,6 +127,7 @@ export class GitHubAppPrContextClient implements GitHubPrContextClient {
     request: GitHubPrContextRequest
   ): Promise<GitHubPrContext> {
     try {
+      this.lastInstallationId = request.installationId;
       const app = await this.getApp();
       const octokit = await app.getInstallationOctokit(request.installationId);
       const [pullRequest, files, checkRuns, status] = await Promise.all([
@@ -95,12 +136,16 @@ export class GitHubAppPrContextClient implements GitHubPrContextClient {
           repo: request.repo,
           pull_number: request.pullNumber
         }),
-        octokit.request("GET /repos/{owner}/{repo}/pulls/{pull_number}/files", {
-          owner: request.owner,
-          repo: request.repo,
-          pull_number: request.pullNumber,
-          per_page: 100
-        }),
+        fetchAllPages(
+          octokit,
+          "GET /repos/{owner}/{repo}/pulls/{pull_number}/files",
+          {
+            owner: request.owner,
+            repo: request.repo,
+            pull_number: request.pullNumber,
+            per_page: 100
+          }
+        ),
         octokit.request("GET /repos/{owner}/{repo}/commits/{ref}/check-runs", {
           owner: request.owner,
           repo: request.repo,
@@ -123,11 +168,55 @@ export class GitHubAppPrContextClient implements GitHubPrContextClient {
       return {
         ...mapGitHubContextResponses({
           pullRequest: pullRequest.data,
-          files: files.data,
+          files: files as unknown as GitHubFileLike[],
           checkRuns: checkRuns.data.check_runs,
           commitStatuses: status.data.statuses
         }),
         codeowners
+      };
+    } catch (error) {
+      throw toGitHubPrContextError(error);
+    }
+  }
+
+  async fetchShipguardYaml(owner: string, repo: string, ref: string): Promise<string | null> {
+    try {
+      const octokit = await this.getOctokit();
+      const response = await octokit.request("GET /repos/{owner}/{repo}/contents/.shipguard.yaml", {
+        owner,
+        repo,
+        ref,
+        headers: { accept: "application/vnd.github.v3.raw" },
+      });
+      return typeof response.data === "string" ? response.data : null;
+    } catch (err: any) {
+      if (err?.status === 404) return null;
+      console.warn(`Failed to fetch .shipguard.yaml: ${err?.message}`);
+      return null;
+    }
+  }
+
+  async fetchCompareCommits(input: GitHubCompareCommitsInput): Promise<GitHubCompareCommitsResult> {
+    try {
+      this.lastInstallationId = input.installationId;
+      const app = await this.getApp();
+      const octokit = await app.getInstallationOctokit(input.installationId);
+      const response = await octokit.request(
+        "GET /repos/{owner}/{repo}/compare/{basehead}",
+        {
+          owner: input.owner,
+          repo: input.repo,
+          basehead: `${input.baseSha}...${input.headSha}`
+        }
+      );
+      const fileList = Array.isArray(response.data?.files) ? response.data.files : [];
+      return {
+        files: fileList.map((f: any) => ({
+          filename: f.filename ?? "",
+          status: f.status ?? "unknown",
+          additions: f.additions ?? 0,
+          deletions: f.deletions ?? 0
+        }))
       };
     } catch (error) {
       throw toGitHubPrContextError(error);
@@ -143,6 +232,16 @@ export class GitHubAppPrContextClient implements GitHubPrContextClient {
       });
     }
     return this.app;
+  }
+
+  private async getOctokit(): Promise<{
+    request: (route: string, parameters: Record<string, unknown>) => Promise<any>;
+  }> {
+    if (!this.lastInstallationId) {
+      throw new Error("No installation context available for fetchShipguardYaml");
+    }
+    const app = await this.getApp();
+    return app.getInstallationOctokit(this.lastInstallationId);
   }
 
   private async fetchCodeowners(

@@ -66,6 +66,7 @@ export class InMemoryWorkerStore implements WorkerStore {
       pullRequestId: "pr_7",
       status: "queued",
       headSha: "head456",
+      maxDuration: 900,
       retryCount: options.retryCount ?? 0
     });
     return store;
@@ -83,6 +84,20 @@ export class InMemoryWorkerStore implements WorkerStore {
       pull_request_id: analysisJob.pullRequestId,
       head_sha: analysisJob.headSha
     };
+  }
+
+  async resetRunningJobsToQueued(): Promise<number> {
+    let count = 0;
+    for (const job of this.analysisJobs) {
+      if (job.status === "running") {
+        (job as any).status = "queued";
+        (job as any).startedAt = null;
+        (job as any).errorCode = null;
+        (job as any).errorMessage = null;
+        count++;
+      }
+    }
+    return count;
   }
 
   async getAnalysisJobExecutionBundle(
@@ -204,6 +219,10 @@ export class InMemoryWorkerStore implements WorkerStore {
     ) {
       pullRequest.latestReportId = report.id;
     }
+  }
+
+  async getAnalysisReport(reportId: string): Promise<AnalysisReportRecord | null> {
+    return this.reports.find((r) => r.id === reportId) ?? null;
   }
 
   async getGithubCheckRunByReport(

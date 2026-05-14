@@ -1,7 +1,8 @@
 import {
   LlmCompletionRequest,
   LlmGateway,
-  LlmGatewayError
+  LlmGatewayError,
+  LlmUsage
 } from "./llm-gateway";
 
 export { LlmGatewayError };
@@ -18,12 +19,17 @@ export type FetchLike = (
 ) => Promise<Response>;
 
 export class DeepSeekLlmGateway implements LlmGateway {
+  /** 最近一次 LLM 调用的 token 消耗记录 */
+  private lastUsage?: LlmUsage;
+
   constructor(
     private readonly config: DeepSeekLlmGatewayConfig = configFromEnv(),
     private readonly fetcher: FetchLike = fetch
   ) {}
 
   async completeJson(request: LlmCompletionRequest): Promise<unknown> {
+    const maxTokens = request.max_tokens ?? defaultMaxTokens();
+
     let response: Response;
     try {
       response = await this.fetcher(this.endpoint(), {
@@ -35,6 +41,7 @@ export class DeepSeekLlmGateway implements LlmGateway {
         body: JSON.stringify({
           model: this.config.model,
           response_format: { type: "json_object" },
+          max_tokens: maxTokens,
           messages: [
             { role: "system", content: request.system },
             { role: "user", content: request.user }
@@ -56,8 +63,14 @@ export class DeepSeekLlmGateway implements LlmGateway {
     }
 
     const responseBody = await parseJsonResponse(response);
+    this.lastUsage = extractUsage(responseBody, request);
     const content = extractMessageContent(responseBody);
     return parseJsonContent(content);
+  }
+
+  /** 获取最近一次 LLM 调用的 token 消耗 */
+  getLastUsage(): LlmUsage | undefined {
+    return this.lastUsage;
   }
 
   modelInfo(): Record<string, unknown> {
@@ -157,4 +170,62 @@ function errorCodeForStatus(status: number): string {
     return "llm_provider_unavailable";
   }
   return "llm_provider_error";
+}
+
+/**
+ * 从 LLM API 响应中提取 token 消耗信息。
+ * 如果响应包含 usage 字段则直接使用，否则基于文本长度估算。
+ */
+function extractUsage(
+  responseBody: unknown,
+  request: LlmCompletionRequest
+): LlmUsage {
+  // 尝试从 API 响应中提取 usage 字段（OpenAI 兼容格式）
+  if (
+    typeof responseBody === "object" &&
+    responseBody !== null &&
+    "usage" in responseBody
+  ) {
+    const raw = (responseBody as { usage?: unknown }).usage;
+    if (typeof raw === "object" && raw !== null) {
+      const u = raw as Record<string, unknown>;
+      const prompt = typeof u.prompt_tokens === "number" ? u.prompt_tokens : 0;
+      const completion = typeof u.completion_tokens === "number" ? u.completion_tokens : 0;
+      const total = typeof u.total_tokens === "number" ? u.total_tokens : prompt + completion;
+      if (prompt > 0 || completion > 0) {
+        return { prompt_tokens: prompt, completion_tokens: completion, total_tokens: total };
+      }
+    }
+  }
+
+  // usage 字段缺失时，基于文本长度粗略估算（~4 字符/token）
+  const promptChars = request.system.length + request.user.length;
+  const promptTokens = Math.ceil(promptChars / 4);
+
+  // 从响应中提取 completion 文本长度
+  let completionTokens = 0;
+  try {
+    const content = extractMessageContent(responseBody);
+    completionTokens = Math.ceil(content.length / 4);
+  } catch {
+    // 如果提取内容失败，completion 按 0 算
+  }
+
+  return {
+    prompt_tokens: promptTokens,
+    completion_tokens: completionTokens,
+    total_tokens: promptTokens + completionTokens
+  };
+}
+
+/** 默认单次调用最大 token 数，可通过 LLM_MAX_TOKENS 环境变量覆盖 */
+function defaultMaxTokens(): number {
+  const env = process.env.LLM_MAX_TOKENS;
+  if (env) {
+    const parsed = parseInt(env, 10);
+    if (!isNaN(parsed) && parsed > 0) {
+      return parsed;
+    }
+  }
+  return 4096;
 }

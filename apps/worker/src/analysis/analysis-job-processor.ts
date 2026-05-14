@@ -2,8 +2,10 @@ import {
   AnalysisJobQueuePayload,
   PULL_REQUEST_CONTEXT_VERSION,
   CHANGEGRAPH_LITE_VERSION,
-  normalizeRepositorySettings
+  normalizeRepositorySettings,
+  DEFAULT_REPOSITORY_SETTINGS
 } from "@shipguard/shared";
+import { DefaultRepoYamlConfigLoader } from "../config/repo-yaml-config-loader";
 import { createHash } from "node:crypto";
 import {
   GitHubPrContextClient,
@@ -18,6 +20,7 @@ import {
 import {
   AnalysisJobExecutionBundle,
   AnalysisReportRecord,
+  PullRequestContextRecord,
   WorkerStore
 } from "../persistence/worker-store.port";
 import {
@@ -25,6 +28,10 @@ import {
   GitHubCheckPublishError,
   NoopGithubCheckPublisher
 } from "../github/github-check-publisher";
+import {
+  GithubReviewPublisher,
+  NoopGithubReviewPublisher
+} from "../github/github-review-publisher";
 import {
   checkConclusionForRecommendation,
   renderGithubCheckOutput
@@ -44,15 +51,30 @@ import {
   evaluateTemplateRules
 } from "./template-rules";
 import { generateDeterministicUncertaintyNotes } from "./uncertainty-notes";
+import { shouldUseChunking, chunkDiffFiles } from "./diff-chunker";
+import { CostTracker } from "./cost-tracker";
+import { computeIncrementalDiff, mergeIncrementalFindings } from "./incremental-merge";
 
 export const MAX_ANALYSIS_JOB_ATTEMPTS = 3;
+
+/** 分析任务执行超时错误（非可重试） */
+export class StaleRunningError extends Error {
+  public readonly code = "stale_running";
+  public readonly retryable = false;
+
+  constructor(timeoutMs: number) {
+    super(`分析执行超时（${Math.round(timeoutMs / 1000)}s），标记为 stale_running`);
+    this.name = "StaleRunningError";
+  }
+}
 
 export class AnalysisJobProcessor {
   constructor(
     private readonly store: WorkerStore,
     private readonly github: GitHubPrContextClient,
     private readonly analysisEngine: LlmAnalysisEngine,
-    private readonly checkPublisher: GithubCheckPublisher = new NoopGithubCheckPublisher()
+    private readonly checkPublisher: GithubCheckPublisher = new NoopGithubCheckPublisher(),
+    private readonly reviewPublisher: GithubReviewPublisher = new NoopGithubReviewPublisher()
   ) {}
 
   async process(payload: AnalysisJobQueuePayload): Promise<void> {
@@ -139,9 +161,20 @@ export class AnalysisJobProcessor {
         prompt_injection_signals: injectionSignals,
         redaction_applied: true
       };
-      const repositorySettings = normalizeRepositorySettings(
-        bundle.repository.settings ?? {}
+      // 获取仓库级 .shipguard.yaml 配置并合并到 DB 设置
+      const yamlContent = await this.github.fetchShipguardYaml(
+        bundle.repository.owner,
+        bundle.repository.name,
+        bundle.pullRequest.headBranch,
+      ).catch(() => null);
+
+      const yamlConfigLoader = new DefaultRepoYamlConfigLoader();
+      const mergedSettings = yamlConfigLoader.loadAndMerge(
+        yamlContent,
+        bundle.repository.settings ?? {},
+        DEFAULT_REPOSITORY_SETTINGS as unknown as Record<string, unknown>,
       );
+      const repositorySettings = normalizeRepositorySettings(mergedSettings);
       const templateRules = evaluateTemplateRules({
         settings: repositorySettings,
         context: contextRecord,
@@ -169,15 +202,154 @@ export class AnalysisJobProcessor {
         highRiskPathsWithoutCI
       });
 
-      let analysisReport = await this.analysisEngine.analyze(
-        bundle,
-        contextRecord,
-        changeGraph,
-        securitySignals,
-        templateRules,
-        customRules,
-        teamMemories
+      const timeoutMs = bundle.analysisJob.maxDuration * 1000;
+
+      // ---- 增量分析：检测 synchronize 事件并复用上次 findings ----
+      let analysisContext: PullRequestContextRecord = contextRecord;
+      let incrementalReusedFindings: import("@shipguard/shared").AnalysisFindingDto[] | null = null;
+
+      if (
+        bundle.analysisJob.triggerRef === "synchronize" &&
+        bundle.pullRequest.latestReportId
+      ) {
+        try {
+          const previousReport = await this.store.getAnalysisReport(
+            bundle.pullRequest.latestReportId
+          );
+          if (previousReport?.headSha && previousReport.findings?.length > 0) {
+            const headSha = bundle.pullRequest.headSha ?? bundle.analysisJob.headSha ?? "";
+            const compareResult = await this.github.fetchCompareCommits({
+              installationId: bundle.installation!.providerInstallationId,
+              owner: bundle.repository.owner,
+              repo: bundle.repository.name,
+              baseSha: previousReport.headSha,
+              headSha,
+            });
+
+            const currentFiles = (contextRecord.changedFiles as Record<string, unknown>[]).map(
+              (f) => f.path as string
+            );
+
+            const incrementalDiff = computeIncrementalDiff(
+              currentFiles,
+              previousReport.findings,
+              compareResult.files,
+            );
+
+            // 全部文件未变更 → 完全复用上次报告
+            if (incrementalDiff.changedFiles.length === 0) {
+              const reusedReport: AnalysisReportRecord = {
+                ...previousReport,
+                id: `${bundle.analysisJob.id}_incremental`,
+                analysisJobId: bundle.analysisJob.id,
+                headSha,
+                uncertaintyNotes: [
+                  ...(previousReport.uncertaintyNotes || []),
+                  { note: "增量分析：未检测到文件变更，复用上次 findings。", impact: "none" },
+                ],
+              };
+              await this.store.saveAnalysisReport(reusedReport);
+              await this.publishGithubCheck(bundle, reusedReport);
+              await this.store.markAnalysisJobSucceeded(
+                bundle.analysisJob.id,
+                PULL_REQUEST_CONTEXT_VERSION,
+                reusedReport.promptVersions,
+                reusedReport.modelInfo
+              );
+              return;
+            }
+
+            // 部分文件变更 → 过滤分析上下文，仅分析变更文件
+            const changedFileSet = new Set(incrementalDiff.changedFiles);
+            analysisContext = {
+              ...contextRecord,
+              changedFiles: (contextRecord.changedFiles as Record<string, unknown>[]).filter(
+                (f) => changedFileSet.has(f.path as string)
+              ),
+              diffChunks: (contextRecord.diffChunks as Record<string, unknown>[]).filter(
+                (dc) => changedFileSet.has(dc.file_path as string)
+              ),
+            };
+            incrementalReusedFindings = incrementalDiff.reusedFindings;
+
+            console.log(
+              `[incremental] 分析 ${incrementalDiff.changedFiles.length} 个变更文件，` +
+                `复用 ${incrementalDiff.reusedFindings.length} 个 findings（${incrementalDiff.unchangedFiles.length} 个文件未变更）`
+            );
+          }
+        } catch (err) {
+          // 增量分析失败时回退到全量分析
+          console.warn(`[incremental] 增量检测失败，回退到全量分析: ${err}`);
+        }
+      }
+
+      const useChunking = shouldUseChunking(
+        analysisContext.changedFiles as Record<string, unknown>[],
+        analysisContext.diffChunks as Record<string, unknown>[]
       );
+
+      const costTracker = new CostTracker();
+
+      let analysisReport: AnalysisReportRecord;
+
+      if (useChunking) {
+        const diffChunks = chunkDiffFiles(
+          analysisContext.diffChunks as Record<string, unknown>[]
+        );
+        analysisReport = await Promise.race([
+          this.analysisEngine.chunkAndAnalyze(
+            bundle,
+            analysisContext,
+            diffChunks,
+            changeGraph,
+            securitySignals,
+            templateRules,
+            customRules,
+            teamMemories,
+            costTracker
+          ),
+          new Promise<never>((_, reject) =>
+            setTimeout(
+              () => reject(new StaleRunningError(timeoutMs)),
+              timeoutMs
+            )
+          )
+        ]);
+      } else {
+        analysisReport = await Promise.race([
+          this.analysisEngine.analyze(
+            bundle,
+            analysisContext,
+            changeGraph,
+            securitySignals,
+            templateRules,
+            customRules,
+            teamMemories,
+            costTracker
+          ),
+          new Promise<never>((_, reject) =>
+            setTimeout(
+              () => reject(new StaleRunningError(timeoutMs)),
+              timeoutMs
+            )
+          )
+        ]);
+      }
+
+      // ---- 增量分析：将新 findings 与复用的 findings 合并 ----
+      if (incrementalReusedFindings) {
+        analysisReport = {
+          ...analysisReport,
+          findings: mergeIncrementalFindings(
+            incrementalReusedFindings,
+            analysisReport.findings,
+          ),
+          uncertaintyNotes: [
+            ...(analysisReport.uncertaintyNotes || []),
+            { note: "增量分析：仅对变更文件进行了重新分析。", impact: "low" },
+          ],
+        };
+      }
 
       analysisReport = {
         ...analysisReport,
@@ -221,6 +393,16 @@ export class AnalysisJobProcessor {
         analysisReport.modelInfo
       );
     } catch (error) {
+      // FIX: StaleRunningError 直接标记为失败，不走重试逻辑
+      if (error instanceof StaleRunningError) {
+        await this.store.markAnalysisJobFailed(
+          bundle.analysisJob.id,
+          error.code,
+          error.message
+        );
+        return;
+      }
+
       const contextError = toAnalysisProcessingError(error);
       const nextRetryCount = bundle.analysisJob.retryCount + 1;
       if (
@@ -294,6 +476,30 @@ export class AnalysisJobProcessor {
         retryCount: existing?.retryCount ?? 0,
         publishedAt: new Date()
       });
+
+      // 内联 PR 评论（非阻塞）
+      const settings = normalizeRepositorySettings(
+        bundle.repository.settings ?? {}
+      );
+      if (settings.publish_pr_comment || settings.review_comment_mode !== "check_only") {
+        try {
+          await this.reviewPublisher.publish({
+            installationId: bundle.installation.providerInstallationId,
+            owner: bundle.repository.owner,
+            repo: bundle.repository.name,
+            pullNumber: bundle.pullRequest.number,
+            headSha: report.headSha ?? bundle.analysisJob.headSha ?? "",
+            findings: report.findings,
+            reportId: report.id,
+            commentMode: settings.review_comment_mode ?? "inline_with_check",
+            minSeverity: settings.review_comment_min_severity ?? "medium",
+          });
+        } catch (err) {
+          // 评审评论失败不中断任务
+          const message = err instanceof Error ? err.message : String(err);
+          console.warn(`Failed to publish inline review comments: ${message}`);
+        }
+      }
     } catch (error) {
       const publishError = toGithubCheckPublishError(error);
       await this.store.saveGithubCheckRun({

@@ -18,7 +18,9 @@ export interface WorkerAnalysisJobRecord {
   repositoryId: string;
   pullRequestId: string;
   status: AnalysisJobStatus;
+  triggerRef?: string | null;
   headSha: string | null;
+  maxDuration: number;
   retryCount: number;
   contextVersion?: string | null;
   promptVersions?: Record<string, unknown>;
@@ -141,6 +143,7 @@ export interface GithubCheckRunRecord {
 }
 
 export interface WorkerStore {
+  resetRunningJobsToQueued(): Promise<number>;
   getAnalysisJobExecutionBundle(
     analysisJobId: string
   ): Promise<AnalysisJobExecutionBundle | null>;
@@ -164,6 +167,7 @@ export interface WorkerStore {
   savePullRequestContext(context: PullRequestContextRecord): Promise<void>;
   saveChangeGraph(graph: ChangeGraphRecord): Promise<void>;
   saveAnalysisReport(report: AnalysisReportRecord): Promise<void>;
+  getAnalysisReport(reportId: string): Promise<AnalysisReportRecord | null>;
   getGithubCheckRunByReport(
     analysisReportId: string
   ): Promise<GithubCheckRunRecord | null>;

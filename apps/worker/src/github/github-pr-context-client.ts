@@ -19,10 +19,24 @@ export interface GitHubPrContext {
   codeowners: CodeownersRuleDto[] | null;
 }
 
+export interface GitHubCompareCommitsInput {
+  installationId: number;
+  owner: string;
+  repo: string;
+  baseSha: string;
+  headSha: string;
+}
+
+export interface GitHubCompareCommitsResult {
+  files: Array<{ filename: string; status: string; additions: number; deletions: number }>;
+}
+
 export interface GitHubPrContextClient {
   fetchPullRequestContext(
     request: GitHubPrContextRequest
   ): Promise<GitHubPrContext>;
+  fetchShipguardYaml(owner: string, repo: string, ref: string): Promise<string | null>;
+  fetchCompareCommits(input: GitHubCompareCommitsInput): Promise<GitHubCompareCommitsResult>;
 }
 
 export class GitHubPrContextError extends Error {

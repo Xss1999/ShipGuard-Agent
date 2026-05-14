@@ -34,6 +34,20 @@ export class PrismaWorkerStore implements WorkerStore {
     await this.prisma.$disconnect();
   }
 
+  /** 启动时将所有 running 状态的 job 重置回 queued，防止僵尸 job */
+  async resetRunningJobsToQueued(): Promise<number> {
+    const result = await (this.prisma as any).analysisJob.updateMany({
+      where: { status: "running" },
+      data: {
+        status: "queued",
+        startedAt: null,
+        errorCode: null,
+        errorMessage: null
+      }
+    });
+    return result.count;
+  }
+
   async getAnalysisJobExecutionBundle(
     analysisJobId: string
   ): Promise<AnalysisJobExecutionBundle | null> {
@@ -69,7 +83,9 @@ export class PrismaWorkerStore implements WorkerStore {
         repositoryId: analysisJob.repositoryId,
         pullRequestId: analysisJob.pullRequestId,
         status: analysisJob.status,
+        triggerRef: analysisJob.triggerRef,
         headSha: analysisJob.headSha,
+        maxDuration: analysisJob.maxDuration ?? 900,
         retryCount: analysisJob.retryCount,
         contextVersion: analysisJob.contextVersion,
         promptVersions: analysisJob.promptVersions,
@@ -189,6 +205,14 @@ export class PrismaWorkerStore implements WorkerStore {
       create: this.toChangeGraphData(graph),
       update: this.toChangeGraphData(graph)
     });
+  }
+
+  async getAnalysisReport(reportId: string): Promise<AnalysisReportRecord | null> {
+    const record = await (this.prisma as any).analysisReport.findUnique({
+      where: { id: reportId }
+    });
+    if (!record) return null;
+    return this.toAnalysisReportRecord(record);
   }
 
   async saveAnalysisReport(report: AnalysisReportRecord): Promise<void> {
@@ -438,6 +462,30 @@ export class PrismaWorkerStore implements WorkerStore {
       publishError: record.publishError,
       retryCount: record.retryCount,
       publishedAt: record.publishedAt
+    };
+  }
+
+  private toAnalysisReportRecord(record: any): AnalysisReportRecord {
+    return {
+      id: record.id,
+      organizationId: record.organizationId,
+      repositoryId: record.repositoryId,
+      pullRequestId: record.pullRequestId,
+      analysisJobId: record.analysisJobId,
+      headSha: record.headSha,
+      evidencePackVersion: record.evidencePackVersion,
+      summary: record.summary,
+      riskLevel: record.riskLevel,
+      recommendation: record.recommendation,
+      findings: record.findings ?? [],
+      missingTests: record.missingTests ?? [],
+      evidencePack: record.evidencePack ?? {},
+      promptVersions: record.promptVersions ?? {},
+      modelInfo: record.modelInfo ?? {},
+      rawOutputs: record.rawOutputs ?? {},
+      validationErrors: record.validationErrors ?? [],
+      uncertaintyNotes: record.uncertaintyNotes ?? [],
+      generatedAt: record.generatedAt ?? new Date()
     };
   }
 

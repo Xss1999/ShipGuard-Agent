@@ -15,6 +15,14 @@ async function bootstrap(): Promise<void> {
   const store = new PrismaWorkerStore();
   await store.connect();
 
+  // 启动时将当前 running 状态的 job 重置回 queued，防止僵尸 job
+  const resetCount = await store.resetRunningJobsToQueued();
+  if (resetCount > 0) {
+    console.log(
+      `[Worker Startup] 已将 ${resetCount} 个 running 状态的 job 重置回 queued`
+    );
+  }
+
   const llmGateway = new DeepSeekLlmGateway();
 
   const processor = new AnalysisJobProcessor(
