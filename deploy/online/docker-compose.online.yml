@@ -115,6 +115,8 @@ services:
     container_name: shipguard_worker
     env_file:
       - /opt/shipguard/.env.online
+    environment:
+      WORKER_HEALTH_PORT: "3010"
     # 使用 entrypoint 包装器等待 Redis 就绪后再启动
     command: ["bash", "/app/deploy/scripts/docker-entrypoint.sh", "pnpm", "--filter", "@shipguard/worker", "start"]
     depends_on:
@@ -125,7 +127,7 @@ services:
     networks:
       - shipguard_net
     healthcheck:
-      test: ["CMD-SHELL", "pgrep -f 'node' || exit 1"]
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3010/ >/dev/null || exit 1"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -149,6 +151,8 @@ services:
     container_name: shipguard_agent_runner
     env_file:
       - /opt/shipguard/.env.online
+    environment:
+      AGENT_RUNNER_HEALTH_PORT: "3011"
     # 使用 entrypoint 包装器等待 Redis 就绪后再启动
     command: ["bash", "/app/deploy/scripts/docker-entrypoint.sh", "pnpm", "--filter", "@shipguard/agent-runner", "start"]
     volumes:
@@ -163,7 +167,7 @@ services:
     networks:
       - shipguard_net
     healthcheck:
-      test: ["CMD-SHELL", "pgrep -f 'node' || exit 1"]
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3011/ >/dev/null || exit 1"]
       interval: 30s
       timeout: 10s
       retries: 3
@@ -270,6 +274,71 @@ services:
         max-file: "3"
     restart: unless-stopped
 
+  # ========================================
+  # 监控服务 — Prometheus + Grafana
+  # ========================================
+  shipguard_prometheus:
+    image: ${SHIPGUARD_PROMETHEUS_IMAGE:-prom/prometheus:latest}
+    container_name: shipguard_prometheus
+    volumes:
+      - ../monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+      - shipguard_prometheus_data:/prometheus
+    networks:
+      - shipguard_net
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:9090/-/healthy >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 15s
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+          cpus: '0.25'
+        reservations:
+          memory: 64M
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    restart: unless-stopped
+
+  shipguard_grafana:
+    image: ${SHIPGUARD_GRAFANA_IMAGE:-grafana/grafana:latest}
+    container_name: shipguard_grafana
+    environment:
+      GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-shipguard}
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+    volumes:
+      - ../monitoring/grafana-datasources.yml:/etc/grafana/provisioning/datasources/datasources.yml:ro
+      - ../monitoring/grafana-dashboards.yml:/etc/grafana/provisioning/dashboards/dashboards.yml:ro
+      - ../monitoring/grafana-dashboard.json:/var/lib/grafana/dashboards/shipguard-api.json:ro
+      - shipguard_grafana_data:/var/lib/grafana
+    ports:
+      - "3003:3000"
+    depends_on:
+      shipguard_prometheus:
+        condition: service_healthy
+    networks:
+      - shipguard_net
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+          cpus: '0.25'
+        reservations:
+          memory: 64M
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+    restart: unless-stopped
+
 volumes:
   shipguard_postgres_data:
     name: shipguard_postgres_data
@@ -279,6 +348,10 @@ volumes:
     name: shipguard_agent_runs
   shipguard_opencode_home:
     name: shipguard_opencode_home
+  shipguard_prometheus_data:
+    name: shipguard_prometheus_data
+  shipguard_grafana_data:
+    name: shipguard_grafana_data
 
 networks:
   shipguard_net:

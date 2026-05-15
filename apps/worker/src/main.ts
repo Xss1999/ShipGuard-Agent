@@ -1,4 +1,5 @@
 import "dotenv/config";
+import { createServer } from "node:http";
 import { ANALYSIS_QUEUE_NAME, AnalysisJobQueuePayload, PLAN_ANALYSIS_QUEUE_NAME, PlanAnalysisJobQueuePayload } from "@shipguard/shared";
 import { Worker as BullMqWorker } from "bullmq";
 import { AnalysisJobProcessor } from "./analysis/analysis-job-processor";
@@ -11,7 +12,27 @@ import { DeepSeekLlmGateway } from "./llm/deepseek-llm-gateway";
 import { PrismaWorkerStore } from "./persistence/prisma-worker-store";
 import { redisOptionsFromUrl } from "./queues/redis-options";
 
+const STARTED_AT = Date.now();
+
+/** 轻量 HTTP 健康检查服务器 — 供 Docker healthcheck 使用 */
+function startHealthServer(port: number): void {
+  const server = createServer((_req, res) => {
+    const uptimeSeconds = Math.floor((Date.now() - STARTED_AT) / 1000);
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({
+      data: { status: "ok", service: "shipguard_worker", uptime_seconds: uptimeSeconds }
+    }));
+  });
+  server.listen(port, () => {
+    console.log(`[Worker] Health check server listening on port ${port}`);
+  });
+}
+
 async function bootstrap(): Promise<void> {
+  // 启动健康检查 HTTP 服务器
+  const healthPort = Number(process.env.WORKER_HEALTH_PORT ?? "3010");
+  startHealthServer(healthPort);
+
   const store = new PrismaWorkerStore();
   await store.connect();
 

@@ -2,12 +2,28 @@ import { Controller, Get, Inject, Req } from "@nestjs/common";
 import { Request } from "express";
 import { ANALYSIS_QUEUE_NAME, PLAN_ANALYSIS_QUEUE_NAME, AGENT_TASK_QUEUE_NAME } from "@shipguard/shared";
 import { Queue } from "bullmq";
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { apiOk } from "./common/api-response";
 import { PrismaService } from "./persistence/prisma/prisma.service";
 import { redisOptionsFromUrl } from "./queues/redis-options";
 
 /** 应用启动时间，用于计算 uptime */
 const STARTED_AT = Date.now();
+
+/** 从 package.json 或环境变量读取版本号 */
+const APP_VERSION: string = (() => {
+  // 优先使用环境变量（容器部署时注入）
+  if (process.env.APP_VERSION) return process.env.APP_VERSION;
+  // 回退到读取 package.json（dist/ → api/ → package.json）
+  try {
+    const pkgPath = resolve(__dirname, "../package.json");
+    const pkg = JSON.parse(readFileSync(pkgPath, "utf-8"));
+    return pkg.version ?? "unknown";
+  } catch {
+    return process.env.npm_package_version ?? "unknown";
+  }
+})();
 
 @Controller()
 export class HealthController {
@@ -73,7 +89,7 @@ export class HealthController {
       },
       uptime_seconds: uptimeSeconds,
       node_env: process.env.NODE_ENV ?? "unknown",
-      version: process.env.npm_package_version ?? "unknown",
+      version: APP_VERSION,
       timestamp: new Date().toISOString()
     };
 

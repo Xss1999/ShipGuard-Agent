@@ -4,6 +4,7 @@ import { GITHUB_CHECK_NAME } from "@shipguard/shared";
 import {
   GitHubCheckPublishError,
   mapGithubCheckPublishError,
+  NoopGithubCheckPublisher,
   toCreateCheckRunRequest,
   toUpdateCheckRunRequest
 } from "./github-check-publisher";
@@ -56,6 +57,30 @@ describe("GitHub Check publisher", () => {
     });
   });
 
+  it("preserves neutral conclusion in payloads", () => {
+    const input = {
+      owner: "acme",
+      repo: "billing-service",
+      headSha: "head789",
+      reportId: "report_2",
+      detailsUrl: "https://shipguard.example/reports/report_2",
+      conclusion: "neutral" as const,
+      output: {
+        title: "ShipGuard Analysis",
+        summary: "Needs review",
+        text: "Details"
+      }
+    };
+
+    const createReq = toCreateCheckRunRequest(input);
+    assert.equal(createReq.conclusion, "neutral");
+    assert.equal(createReq.external_id, "report_2");
+
+    const updateReq = toUpdateCheckRunRequest(5678, input);
+    assert.equal(updateReq.check_run_id, 5678);
+    assert.equal(updateReq.conclusion, "neutral");
+  });
+
   it("maps retryable and non-retryable GitHub Check errors", () => {
     const retryable = mapGithubCheckPublishError({
       status: 500,
@@ -71,5 +96,75 @@ describe("GitHub Check publisher", () => {
     });
     assert.equal(forbidden.code, "github_check_forbidden");
     assert.equal(forbidden.retryable, false);
+  });
+
+  it("maps 404 to non-retryable not_found error", () => {
+    const notFound = mapGithubCheckPublishError({
+      status: 404,
+      message: "Repository not found"
+    });
+    assert.equal(notFound.code, "github_check_not_found");
+    assert.equal(notFound.retryable, false);
+  });
+
+  it("maps 429 (rate limit) to retryable error", () => {
+    const rateLimited = mapGithubCheckPublishError({
+      status: 429,
+      message: "API rate limit exceeded"
+    });
+    assert.equal(rateLimited.code, "github_check_retryable_error");
+    assert.equal(rateLimited.retryable, true);
+  });
+
+  it("maps 401 to non-retryable forbidden error", () => {
+    const unauthorized = mapGithubCheckPublishError({
+      status: 401,
+      message: "Bad credentials"
+    });
+    assert.equal(unauthorized.code, "github_check_forbidden");
+    assert.equal(unauthorized.retryable, false);
+  });
+
+  it("maps unknown non-500 status to provider error", () => {
+    const unknown = mapGithubCheckPublishError({
+      status: 422,
+      message: "Validation failed"
+    });
+    assert.equal(unknown.code, "github_check_provider_error");
+    assert.equal(unknown.retryable, false);
+  });
+
+  it("maps network errors (no status) to retryable", () => {
+    const network = mapGithubCheckPublishError(new Error("connect ECONNREFUSED"));
+    assert.equal(network.code, "github_check_network_error");
+    assert.equal(network.retryable, true);
+  });
+
+  it("passes through existing GitHubCheckPublishError unchanged", () => {
+    const existing = new GitHubCheckPublishError("custom_code", "custom message", true);
+    const result = mapGithubCheckPublishError(existing);
+    assert.strictEqual(result, existing);
+    assert.equal(result.code, "custom_code");
+    assert.equal(result.retryable, true);
+  });
+});
+
+describe("NoopGithubCheckPublisher", () => {
+  it("returns a neutral completed check with id 0", async () => {
+    const publisher = new NoopGithubCheckPublisher();
+    const result = await publisher.publish();
+    assert.deepEqual(result, {
+      checkRunId: 0,
+      status: "completed",
+      conclusion: "neutral"
+    });
+  });
+
+  it("always returns checkRunId 0 and neutral conclusion", async () => {
+    const publisher = new NoopGithubCheckPublisher();
+    const result = await publisher.publish();
+    assert.equal(result.conclusion, "neutral");
+    assert.equal(result.checkRunId, 0);
+    assert.equal(result.status, "completed");
   });
 });

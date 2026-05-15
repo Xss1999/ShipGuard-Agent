@@ -1,5 +1,6 @@
 import { AGENT_TASK_QUEUE_NAME, AgentTaskQueuePayload } from "@shipguard/shared";
 import { Worker } from "bullmq";
+import { createServer } from "node:http";
 import { AgentTaskProcessor } from "./agent-task-processor";
 import { AgentRegistry } from "./agent-registry";
 import { DeepSeekApiAdapter } from "./deepseek-adapter";
@@ -8,7 +9,27 @@ import { OpenCodeCliAdapter } from "./opencode-adapter";
 import { PrismaAgentRunnerStore } from "./persistence/prisma-agent-runner-store";
 import { logger } from "./structured-logger";
 
+const STARTED_AT = Date.now();
+
+/** 轻量 HTTP 健康检查服务器 — 供 Docker healthcheck 使用 */
+function startHealthServer(port: number): void {
+  const server = createServer((_req, res) => {
+    const uptimeSeconds = Math.floor((Date.now() - STARTED_AT) / 1000);
+    res.writeHead(200, { "Content-Type": "application/json" });
+    res.end(JSON.stringify({
+      data: { status: "ok", service: "shipguard_agent_runner", uptime_seconds: uptimeSeconds }
+    }));
+  });
+  server.listen(port, () => {
+    logger.info("AgentRunner", `Health check server listening on port ${port}`);
+  });
+}
+
 async function main(): Promise<void> {
+  // 启动健康检查 HTTP 服务器
+  const healthPort = Number(process.env.AGENT_RUNNER_HEALTH_PORT ?? "3011");
+  startHealthServer(healthPort);
+
   if (process.env.OPENCODE_ENABLED !== "true") {
     logger.info("AgentRunner", "Disabled: OPENCODE_ENABLED is not true");
     setInterval(() => undefined, 60_000);

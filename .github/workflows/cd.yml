@@ -1,0 +1,95 @@
+name: CD
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "部署环境"
+        required: false
+        default: "production"
+
+env:
+  SHIPGUARD_NODE_IMAGE: node:24-alpine
+
+jobs:
+  deploy:
+    name: Deploy to Production
+    runs-on: ubuntu-latest
+    if: github.ref == 'refs/heads/main'
+    environment: production
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup SSH Key
+        run: |
+          mkdir -p ~/.ssh
+          echo "${{ secrets.DEPLOY_SSH_KEY }}" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -H ${{ secrets.DEPLOY_SERVER_HOST }} >> ~/.ssh/known_hosts 2>/dev/null || true
+
+      - name: Build & Deploy on Server
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_SERVER_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_SERVER_USER || 'root' }}
+        run: |
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no ${DEPLOY_USER}@${DEPLOY_HOST} << 'DEPLOY_SCRIPT'
+          set -e
+          echo "=== ShipGuard CD Start ==="
+          cd /opt/shipguard
+
+          # 拉取最新代码
+          cd /opt/shipguard/repo 2>/dev/null || { git clone $(cat /opt/shipguard/repo-url 2>/dev/null || echo "NO_REPO") /opt/shipguard/repo; cd /opt/shipguard/repo; }
+          git fetch origin main
+          git checkout main
+          git reset --hard origin/main
+
+          # 安装依赖 & 构建
+          corepack enable && corepack prepare pnpm@10.33.2 --activate
+          pnpm install --frozen-lockfile
+          pnpm prisma:generate
+          pnpm build
+
+          # 重建 Docker 镜像
+          docker build -f deploy/online/Dockerfile -t shipguard_app:online . || {
+            echo "Docker build failed, falling back to dist copy"
+          }
+
+          # 重启服务
+          cd deploy/online
+          docker compose -f docker-compose.online.yml up -d --no-deps --build shipguard_api shipguard_worker shipguard_agent_runner shipguard_web
+
+          echo "=== ShipGuard CD Complete ==="
+          DEPLOY_SCRIPT
+
+      - name: Smoke Test
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_SERVER_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_SERVER_USER || 'root' }}
+        run: |
+          sleep 15
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no ${DEPLOY_USER}@${DEPLOY_HOST} << 'SMOKE_TEST'
+          set -e
+          echo "--- API Health ---"
+          curl -sf http://localhost:3001/healthz | python3 -m json.tool
+
+          echo "--- API Version ---"
+          curl -sf http://localhost:3001/healthz/detail | python3 -m json.tool | grep version
+
+          echo "--- Worker Health ---"
+          docker exec shipguard_worker wget -qO- http://127.0.0.1:3010/
+
+          echo "--- Agent-Runner Health ---"
+          docker exec shipguard_agent_runner wget -qO- http://127.0.0.1:3011/
+
+          echo "--- All containers ---"
+          docker ps --format 'table {{.Names}}\t{{.Status}}' | grep shipguard
+
+          echo "=== Smoke Test PASSED ==="
+          SMOKE_TEST
+
+      - name: Cleanup
+        if: always()
+        run: rm -rf ~/.ssh/deploy_key

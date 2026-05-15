@@ -2,34 +2,98 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
   pull_request:
-    branches: [main]
+    branches: [main, dev]
 
 env:
   DATABASE_URL: postgresql://dummy:dummy@localhost:5432/dummy
 
 jobs:
-  ci:
+  lint:
+    name: Lint
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-
       - uses: actions/setup-node@v4
         with:
           node-version: 24
           corepack: true
-
       - run: corepack enable && corepack prepare pnpm@10.33.2 --activate
-
+      - uses: actions/cache@v4
+        with:
+          path: |
+            .pnpm-store
+            node_modules
+            */node_modules
+          key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: pnpm-${{ runner.os }}-
       - run: pnpm install --frozen-lockfile
-
-      - run: pnpm prisma:generate
-
-      - run: pnpm typecheck
-
       - run: pnpm lint
 
+  typecheck:
+    name: TypeCheck
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          corepack: true
+      - run: corepack enable && corepack prepare pnpm@10.33.2 --activate
+      - uses: actions/cache@v4
+        with:
+          path: |
+            .pnpm-store
+            node_modules
+            */node_modules
+          key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: pnpm-${{ runner.os }}-
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm prisma:generate
+      - run: pnpm typecheck
+
+  test:
+    name: Test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          corepack: true
+      - run: corepack enable && corepack prepare pnpm@10.33.2 --activate
+      - uses: actions/cache@v4
+        with:
+          path: |
+            .pnpm-store
+            node_modules
+            */node_modules
+          key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: pnpm-${{ runner.os }}-
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm prisma:generate
       - run: pnpm test
 
+  build:
+    name: Build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          corepack: true
+      - run: corepack enable && corepack prepare pnpm@10.33.2 --activate
+      - uses: actions/cache@v4
+        with:
+          path: |
+            .pnpm-store
+            node_modules
+            */node_modules
+            apps/web/.next/cache
+          key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: pnpm-${{ runner.os }}-
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm prisma:generate
       - run: pnpm build

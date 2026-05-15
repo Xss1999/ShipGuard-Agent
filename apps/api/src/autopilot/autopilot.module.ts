@@ -7,12 +7,13 @@
 // ============================================================================
 
 import { Module } from "@nestjs/common";
+import { PolicyEngineModule } from "../policy-engine/policy-engine.module";
+import { DeliveryWorkflowModule } from "../delivery-workflow/delivery-workflow.module";
 import { AutoProgressionEngine } from "./auto-progression-engine";
 import { AutopilotController } from "./autopilot.controller";
 import { EnvironmentManager } from "./environment-manager";
 import { PromotionEngine } from "./promotion-engine";
 import { PromotionApiController } from "./promotion-api.controller";
-import { NotificationService } from "../notifications/notification.service";
 // F31: 自动回滚
 import { AnomalyDetector } from "./anomaly-detector";
 import { RollbackController } from "./rollback-controller";
@@ -23,6 +24,7 @@ import { StrategyOptimizer } from "./strategy-optimizer";
 import { AnalyticsApiController } from "./analytics-api.controller";
 
 @Module({
+  imports: [PolicyEngineModule, DeliveryWorkflowModule],
   controllers: [
     AutopilotController,
     PromotionApiController,
@@ -40,7 +42,6 @@ import { AnalyticsApiController } from "./analytics-api.controller";
     // F32: Multi-Environment Promotion
     EnvironmentManager,
     PromotionEngine,
-    NotificationService,
     // F33: 交付策略学习与优化
     DeliveryAnalytics,
     StrategyOptimizer,

@@ -1,0 +1,13 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+
+scrape_configs:
+  - job_name: 'shipguard_api'
+    metrics_path: '/metrics'
+    static_configs:
+      - targets: ['shipguard_api:3001']
+    dns_sd_configs:
+      - names: ['shipguard_api']
+        type: 'A'
+        port: 3001
