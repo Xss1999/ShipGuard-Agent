@@ -841,3 +841,218 @@ dd {
   }
 }
 
+/* ===== Auto Merge (自动合入) ===== */
+
+.am-configForm {
+  display: grid;
+  gap: 12px;
+}
+
+.am-configForm label {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 13px;
+}
+
+.am-configForm label strong {
+  color: var(--ink);
+  font-size: 13px;
+}
+
+.am-configForm input[type="text"],
+.am-configForm input[type="number"] {
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: #ffffff;
+  color: var(--ink);
+  font: inherit;
+  padding: 8px 10px;
+  font-size: 13px;
+}
+
+.am-configGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(200px, 1fr));
+  gap: 16px;
+}
+
+/* ===== Delivery Workflows (交付工作流) ===== */
+
+.dw-stepItem {
+  border-left: 3px solid var(--accent);
+  display: grid;
+  gap: 4px;
+  padding-left: 12px;
+  margin-bottom: 12px;
+}
+
+.dw-stepHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.dw-stepMeta {
+  display: flex;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+/* ===== Tech Debt (技术债务) ===== */
+
+.td-gaugeWrap {
+  display: flex;
+  align-items: center;
+  gap: 32px;
+  padding: 16px 0 8px;
+}
+
+.td-gaugeCircle {
+  width: 120px;
+  height: 120px;
+  border-radius: 50%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.td-gaugeNumber {
+  font-size: 36px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.td-gaugeLabel {
+  font-size: 12px;
+  color: var(--muted);
+  margin-top: 4px;
+  font-weight: 700;
+}
+
+/* ===== Dependencies (依赖扫描) ===== */
+
+.dep-riskTrendUp {
+  color: var(--danger);
+  font-weight: 700;
+}
+
+.dep-riskTrendDown {
+  color: var(--accent);
+  font-weight: 700;
+}
+
+.dep-riskTrendStable {
+  color: var(--muted);
+  font-weight: 700;
+}
+
+/* ===== Bug To Fix (Bug修复) ===== */
+
+.btf-instructionsPreview {
+  max-width: 300px;
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.btf-taskList {
+  display: grid;
+  gap: 8px;
+}
+
+/* ---- Delivery Graph Dashboard ---- */
+
+/* 节点详情网格 */
+.dg-detail-grid {
+  margin-top: 12px;
+}
+
+.dg-detail-grid dl {
+  display: grid;
+  grid-template-columns: 100px 1fr;
+  gap: 8px 16px;
+}
+
+.dg-detail-grid dt {
+  margin: 0;
+  font-size: 13px;
+}
+
+.dg-detail-grid dd {
+  margin: 0;
+}
+
+/* 表单网格 */
+.dg-form-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.dg-form-grid.dg-form-2col {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+/* 指标卡片网格（爆炸半径 / 重建结果） */
+.dg-metric-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 12px;
+  margin-top: 12px;
+}
+
+.dg-metric-grid article {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--panel);
+  display: grid;
+  gap: 8px;
+  padding: 16px;
+}
+
+.dg-metric-grid span {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.dg-metric-grid strong {
+  font-size: 26px;
+}
+
+.dg-metric-grid code {
+  font-size: 14px;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+/* 路径流程图 */
+.dg-path-flow {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px;
+  line-height: 2;
+}
+
+@media (max-width: 760px) {
+  .dg-form-grid,
+  .dg-form-grid.dg-form-2col {
+    grid-template-columns: 1fr;
+  }
+
+  .dg-detail-grid dl {
+    grid-template-columns: 1fr;
+    gap: 4px;
+  }
+
+  .dg-metric-grid {
+    grid-template-columns: 1fr;
+  }
+}
+

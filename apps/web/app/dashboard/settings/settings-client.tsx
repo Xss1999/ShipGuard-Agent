@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from "react";
 import Link from "next/link";
-import type { OrgDto, RepoDto, MemberDto, RepositorySettingsDto, RiskPathDto } from "../dashboard-api";
+import type { OrgDto, RepoDto, MemberDto, RepositorySettingsDto, RiskPathDto, AutoMergeConfigDto } from "../dashboard-api";
 import { fetchRepoSettings, updateRepoSettings } from "../dashboard-api";
 
 const QUICK_LINKS = [
@@ -128,6 +128,76 @@ export function SettingsClient({
     paths[index] = { ...paths[index], [field]: value };
     setSettings({ ...settings, risk_paths: paths });
   };
+
+  // ===== Auto-Merge 配置 =====
+  const [autoMergeRepoId, setAutoMergeRepoId] = useState<string | null>(null);
+  const [autoMergeConfig, setAutoMergeConfig] = useState<AutoMergeConfigDto | null>(null);
+  const [autoMergeLoading, setAutoMergeLoading] = useState(false);
+  const [autoMergeSaving, setAutoMergeSaving] = useState(false);
+  const [autoMergeSaveMessage, setAutoMergeSaveMessage] = useState<string | null>(null);
+
+  // 加载 Auto-Merge 配置
+  useEffect(() => {
+    if (!autoMergeRepoId) {
+      setAutoMergeConfig(null);
+      return;
+    }
+    setAutoMergeLoading(true);
+    setAutoMergeSaveMessage(null);
+    const params = new URLSearchParams();
+    params.set("action", "fetchConfig");
+    params.set("orgId", org.id);
+    params.set("repoId", autoMergeRepoId);
+    fetch(`/dashboard/auto-merge/api?${params.toString()}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+    })
+      .then(async (res) => {
+        if (!res.ok) throw new Error(`API ${res.status}`);
+        const data = await res.json();
+        return data.data ?? data;
+      })
+      .then((config: AutoMergeConfigDto) => setAutoMergeConfig(config))
+      .catch((err) => {
+        console.error("Failed to load auto-merge config:", err);
+        setAutoMergeConfig(null);
+      })
+      .finally(() => setAutoMergeLoading(false));
+  }, [autoMergeRepoId, org.id]);
+
+  // 保存 Auto-Merge 配置
+  const handleAutoMergeSave = useCallback(async () => {
+    if (!autoMergeRepoId || !autoMergeConfig) return;
+    setAutoMergeSaving(true);
+    setAutoMergeSaveMessage(null);
+    try {
+      const params = new URLSearchParams();
+      params.set("action", "saveConfig");
+      params.set("orgId", org.id);
+      params.set("repoId", autoMergeRepoId);
+      const res = await fetch(`/dashboard/auto-merge/api?${params.toString()}`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          enabled: autoMergeConfig.enabled,
+          min_risk_level: autoMergeConfig.min_risk_level,
+          wait_hours: autoMergeConfig.wait_hours,
+          require_tests: autoMergeConfig.require_tests,
+        }),
+      });
+      if (!res.ok) throw new Error(`API ${res.status}`);
+      const data = await res.json();
+      const updated = data.data ?? data;
+      setAutoMergeConfig(updated);
+      setAutoMergeSaveMessage("已保存");
+      setTimeout(() => setAutoMergeSaveMessage(null), 3000);
+    } catch (err: any) {
+      setAutoMergeSaveMessage(`保存失败: ${err.message ?? "Unknown error"}`);
+    } finally {
+      setAutoMergeSaving(false);
+    }
+  }, [autoMergeRepoId, autoMergeConfig, org.id]);
 
   return (
     <div style={{ marginTop: 24 }}>
@@ -400,6 +470,151 @@ export function SettingsClient({
             </article>
           ))}
         </div>
+      </div>
+
+      {/* ===== Auto-Merge 配置 ===== */}
+      <div className="opsPanel">
+        <div className="opsPanelHeader">
+          <h3>Auto-Merge 配置</h3>
+        </div>
+
+        {repos.length === 0 ? (
+          <p className="muted" style={{ padding: 16 }}>
+            没有可用的仓库。请先安装 GitHub App。
+          </p>
+        ) : (
+          <div style={{ padding: 16 }}>
+            {/* 仓库选择器 */}
+            <div style={{ marginBottom: 20 }}>
+              <label style={{ display: "block", fontSize: 14, fontWeight: 600, marginBottom: 6 }}>
+                选择仓库
+              </label>
+              <select
+                value={autoMergeRepoId ?? ""}
+                onChange={(e) => setAutoMergeRepoId(e.target.value || null)}
+                style={{
+                  fontSize: 14,
+                  padding: "8px 12px",
+                  borderRadius: 8,
+                  border: "1px solid var(--border)",
+                  width: "100%",
+                  maxWidth: 400
+                }}
+              >
+                <option value="">— 选择仓库 —</option>
+                {repos.map((repo) => (
+                  <option key={repo.id} value={repo.id}>
+                    {repo.full_name}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            {/* 加载状态 */}
+            {autoMergeLoading && (
+              <p className="muted" style={{ fontSize: 14 }}>加载 Auto-Merge 配置中...</p>
+            )}
+
+            {/* 配置表单 */}
+            {autoMergeConfig && !autoMergeLoading && (
+              <div style={{ display: "flex", flexDirection: "column", gap: 20 }}>
+                <div style={{ background: "var(--card)", borderRadius: 12, padding: 16, border: "1px solid var(--border)" }}>
+                  <h4 style={{ fontSize: 15, fontWeight: 600, marginBottom: 12 }}>自动合入设置</h4>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 10 }}>
+                    <ToggleRow
+                      label="启用自动合入"
+                      description="开启后符合条件的 PR 将自动合并"
+                      checked={autoMergeConfig.enabled}
+                      onChange={(v) => setAutoMergeConfig({ ...autoMergeConfig, enabled: v })}
+                    />
+
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                      <div>
+                        <span style={{ fontSize: 14, fontWeight: 500 }}>最低风险等级</span>
+                        <small className="muted" style={{ display: "block", fontSize: 12 }}>
+                          低于此等级的 PR 将被自动合入
+                        </small>
+                      </div>
+                      <select
+                        value={autoMergeConfig.min_risk_level}
+                        onChange={(e) => setAutoMergeConfig({ ...autoMergeConfig, min_risk_level: e.target.value })}
+                        style={{
+                          fontSize: 13,
+                          padding: "4px 8px",
+                          borderRadius: 6,
+                          border: "1px solid var(--border)",
+                          width: 140
+                        }}
+                      >
+                        <option value="low">Low</option>
+                        <option value="medium">Medium</option>
+                        <option value="high">High</option>
+                        <option value="critical">Critical</option>
+                      </select>
+                    </div>
+
+                    <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+                      <div>
+                        <span style={{ fontSize: 14, fontWeight: 500 }}>等待时间（小时）</span>
+                        <small className="muted" style={{ display: "block", fontSize: 12 }}>
+                          PR 创建后等待多久再自动合入
+                        </small>
+                      </div>
+                      <input
+                        type="number"
+                        min={0}
+                        max={168}
+                        value={autoMergeConfig.wait_hours}
+                        onChange={(e) =>
+                          setAutoMergeConfig({ ...autoMergeConfig, wait_hours: parseInt(e.target.value) || 0 })
+                        }
+                        style={{
+                          width: 80,
+                          fontSize: 13,
+                          padding: "4px 8px",
+                          borderRadius: 6,
+                          border: "1px solid var(--border)",
+                          textAlign: "center"
+                        }}
+                      />
+                    </div>
+
+                    <ToggleRow
+                      label="要求测试通过"
+                      description="仅允许包含测试变更的 PR 自动合入"
+                      checked={autoMergeConfig.require_tests}
+                      onChange={(v) => setAutoMergeConfig({ ...autoMergeConfig, require_tests: v })}
+                    />
+                  </div>
+                </div>
+
+                {/* 保存按钮 */}
+                <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+                  <button
+                    className="primaryAction"
+                    onClick={handleAutoMergeSave}
+                    disabled={autoMergeSaving}
+                    style={{ fontSize: 14, padding: "8px 24px" }}
+                  >
+                    {autoMergeSaving ? "保存中..." : "保存 Auto-Merge 配置"}
+                  </button>
+                  {autoMergeSaveMessage && (
+                    <span style={{ fontSize: 13, color: autoMergeSaveMessage.startsWith("保存失败") ? "#dc2626" : "#16a34a" }}>
+                      {autoMergeSaveMessage}
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* 未选择仓库或未配置 */}
+            {autoMergeRepoId && !autoMergeConfig && !autoMergeLoading && (
+              <p className="muted" style={{ fontSize: 13 }}>
+                该仓库尚未配置 Auto-Merge。
+              </p>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

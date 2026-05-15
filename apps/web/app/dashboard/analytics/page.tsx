@@ -8,6 +8,7 @@ import {
   type FindingBreakdownDto,
   type ValueReportDto
 } from "../dashboard-api";
+import { AnalyticsClient } from "./analytics-client";
 
 export default async function AnalyticsPage() {
   const session = await currentSession();
@@ -43,15 +44,7 @@ export default async function AnalyticsPage() {
           </p>
         </div>
         <div style={{ display: "flex", gap: 12, flexWrap: "wrap" }}>
-          <Link href="/dashboard" className="secondaryAction smallAction">Dashboard</Link>
-          <Link href="/dashboard/rules" className="secondaryAction smallAction">Rules</Link>
-          <Link href="/dashboard/memories" className="secondaryAction smallAction">Memory</Link>
-          <Link href="/dashboard/analytics" className="secondaryAction smallAction">Analytics</Link>
-          <Link href="/dashboard/reports" className="secondaryAction smallAction">Reports</Link>
-          <Link href="/dashboard/members" className="secondaryAction smallAction">Members</Link>
-          <Link href="/dashboard/settings" className="secondaryAction smallAction">Settings</Link>
-          <Link href="/dashboard/audit-logs" className="secondaryAction smallAction">Audit Log</Link>
-          <Link href="/dashboard/agent-tasks" className="secondaryAction smallAction">Agent Tasks</Link><Link href="/dashboard/releases" className="secondaryAction smallAction">Releases</Link>
+          <Link href="/dashboard" className="secondaryAction smallAction">Dashboard</Link><Link href="/dashboard/rules" className="secondaryAction smallAction">Rules</Link><Link href="/dashboard/memories" className="secondaryAction smallAction">Memory</Link><Link href="/dashboard/analytics" className="secondaryAction smallAction">Analytics</Link><Link href="/dashboard/reports" className="secondaryAction smallAction">Reports</Link><Link href="/dashboard/members" className="secondaryAction smallAction">Members</Link><Link href="/dashboard/settings" className="secondaryAction smallAction">Settings</Link><Link href="/dashboard/audit-logs" className="secondaryAction smallAction">Audit Log</Link><Link href="/dashboard/agent-tasks" className="secondaryAction smallAction">Agent Tasks</Link><Link href="/dashboard/releases" className="secondaryAction smallAction">Releases</Link><Link href="/dashboard/intelligence" className="secondaryAction smallAction">Intelligence</Link><Link href="/dashboard/policies" className="secondaryAction smallAction">Policies</Link><Link href="/dashboard/enterprise" className="secondaryAction smallAction">Enterprise</Link><Link href="/dashboard/delivery-graph" className="secondaryAction smallAction">Delivery Graph</Link><Link href="/dashboard/auto-merge" className="secondaryAction smallAction">Auto Merge</Link><Link href="/dashboard/delivery-workflows" className="secondaryAction smallAction">Workflows</Link>
           <form action="/auth/logout" method="post">
             <button className="secondaryAction smallAction" type="submit">Sign out</button>
           </form>
@@ -60,13 +53,18 @@ export default async function AnalyticsPage() {
 
       {!org ? (
         <p className="muted" style={{ marginTop: 24 }}>No organization found.</p>
-      ) : !riskSummary ? (
-        <p className="muted" style={{ marginTop: 24 }}>No analytics data available yet. Reports will appear after PRs are analyzed.</p>
       ) : (
         <>
-          <RiskSection summary={riskSummary} />
-          <FindingSection breakdown={findingBreakdown} />
-          <ValueSection report={valueReport} />
+          {!riskSummary ? (
+            <p className="muted" style={{ marginTop: 24 }}>No analytics data available yet. Reports will appear after PRs are analyzed.</p>
+          ) : (
+            <>
+              <RiskSection summary={riskSummary} />
+              <FindingSection breakdown={findingBreakdown} />
+              <ValueSection report={valueReport} />
+            </>
+          )}
+          <AnalyticsClient orgId={org.id} login={session.login} />
         </>
       )}
     </main>
