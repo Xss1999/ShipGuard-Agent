@@ -15,6 +15,7 @@
 
 - [项目概览](#项目概览)
 - [架构总览](#架构总览)
+- [核心数据流](#核心数据流)
 - [技术栈](#技术栈)
 - [项目结构](#项目结构)
 - [核心功能](#核心功能)
@@ -45,6 +46,8 @@ ShipGuard-Agent 是一个基于 GitHub App 的 **PR 智能审查平台**，提�
 ---
 
 ## 架构总览
+
+![ShipGuard-Agent 架构总览](./docs/assets/shipguard-architecture.png)
 
 ```
                          ┌─────────────────────────────────────────┐
@@ -77,6 +80,12 @@ ShipGuard-Agent 是一个基于 GitHub App 的 **PR 智能审查平台**，提�
               │ (共享存储) │
               └─────────┘
 ```
+
+---
+
+## 核心数据流
+
+![ShipGuard-Agent 核心数据流](./docs/assets/shipguard-core-data-flow.png)
 
 ---
 

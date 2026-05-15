@@ -15,6 +15,7 @@
 
 - [Overview](#overview)
 - [Architecture](#architecture)
+- [Core Data Flow](#core-data-flow)
 - [Tech Stack](#tech-stack)
 - [Project Structure](#project-structure)
 - [Core Features](#core-features)
@@ -47,6 +48,8 @@ ShipGuard-Agent is a **GitHub App-based PR intelligent review platform** that pr
 
 ## Architecture
 
+![ShipGuard-Agent Architecture](./docs/assets/shipguard-architecture.png)
+
 ```
                          ┌─────────────────────────────────────────┐
                          │            GitHub Platform              │
@@ -78,6 +81,12 @@ ShipGuard-Agent is a **GitHub App-based PR intelligent review platform** that pr
               │ (Shared) │
               └─────────┘
 ```
+
+---
+
+## Core Data Flow
+
+![ShipGuard-Agent Core Data Flow](./docs/assets/shipguard-core-data-flow.png)
 
 ---
 
