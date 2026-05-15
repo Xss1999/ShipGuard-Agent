@@ -9,6 +9,7 @@ import {
   LLMProviderInfo,
   LLM_PROVIDERS
 } from "./enterprise-models";
+import { encryptValue, decryptValue } from "./encryption.util";
 
 // ============================================================
 // LLM 配置服务 — BYO 模型管理
@@ -282,25 +283,18 @@ export class LlmConfigService {
     // 验证 URL 格式
     try {
       new URL(config.baseUrl);
-    } catch {
-      throw new Error(`无效的 API Base URL: ${config.baseUrl}`);
+    } catch (err) {
+      throw new Error(`无效的 API Base URL: ${config.baseUrl}`, { cause: err });
     }
   }
 
-  /** API Key 加密（占位实现，生产环境需使用强加密） */
+  /** API Key 加密 — 使用 AES-256-GCM，未设置密钥时退回 base64 */
   private encryptApiKey(apiKey: string): string {
-    // TODO: 生产环境使用 AES-256-GCM 或 KMS 加密
-    // 此处做简单混淆，仅用于占位
-    return Buffer.from(apiKey).toString("base64");
+    return encryptValue(apiKey);
   }
 
-  /** API Key 解密（占位实现） */
+  /** API Key 解密 — 兼容旧版 base64 和新版 AES-256-GCM 格式 */
   private decryptApiKeyInternal(encryptedKey: string): string {
-    // TODO: 生产环境使用对应解密逻辑
-    try {
-      return Buffer.from(encryptedKey, "base64").toString("utf-8");
-    } catch {
-      return encryptedKey;
-    }
+    return decryptValue(encryptedKey);
   }
 }

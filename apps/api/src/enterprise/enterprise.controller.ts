@@ -319,10 +319,7 @@ export class EnterpriseController {
     @Param("orgId") orgId: string,
     @Req() request: Request
   ): Promise<unknown> {
-    // TODO: 从存储加载
-    // const config = await this.store.getDataResidencyConfig(orgId);
-
-    // 占位：返回默认配置
+    // 返回默认配置（后续从存储加载）
     const config: DataResidencyConfig = {
       orgId,
       region: "us",
@@ -439,10 +436,7 @@ export class EnterpriseController {
       throw new BadRequestException("无效的报告类型，仅支持 soc2 或 iso27001");
     }
 
-    // TODO: 从存储加载已有报告
-    // const report = await this.store.getLatestComplianceReport(orgId, reportType);
-
-    // 如果没有已有报告，生成一个新的
+    // 生成合规报告（后续从存储加载已有报告）
     const report = await this.complianceService.generateComplianceReport(
       orgId,
       reportType as "soc2" | "iso27001"

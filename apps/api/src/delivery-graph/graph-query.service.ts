@@ -470,9 +470,9 @@ export class GraphQueryService {
         try {
           const neighborNode = await this.getNodeOrThrow(neighborId);
           result.push({ edge, neighborNode });
-        } catch {
+        } catch (err) {
           // 邻居节点不存在（脏数据），跳过
-          this.logger.warn(`邻居节点 ${neighborId} 不存在，跳过`);
+          this.logger.warn(`邻居节点 ${neighborId} 不存在，跳过`, err);
         }
       }
     }

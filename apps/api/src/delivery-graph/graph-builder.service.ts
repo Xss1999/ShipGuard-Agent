@@ -583,8 +583,8 @@ export class GraphBuilderService {
             format: this.inferDepFormat(basename),
             content,
           });
-        } catch {
-          // 读取失败则跳过
+        } catch (err) {
+          this.logger.warn(`读取依赖清单失败: ${relativePath}`, err);
         }
         return;
       }
@@ -642,7 +642,8 @@ export class GraphBuilderService {
     let entries: Array<{ name: string; isDirectory(): boolean; isFile(): boolean }>;
     try {
       entries = await fs.readdir(currentDir, { withFileTypes: true });
-    } catch {
+    } catch (err) {
+      this.logger.warn(`目录遍历失败: ${currentDir}`, err);
       return;
     }
 
@@ -775,7 +776,8 @@ export class GraphBuilderService {
         default:
           return [];
       }
-    } catch {
+    } catch (err) {
+      this.logger.warn("依赖解析失败", err);
       return [];
     }
   }

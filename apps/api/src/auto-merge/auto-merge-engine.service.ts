@@ -299,9 +299,6 @@ export class AutoMergeEngineService {
       }
     }
 
-    // TODO: 接入 GitHub PR Files API 获取完整文件列表
-    // const changedFiles = await this.githubApi.listPrFiles(pr.providerPrId);
-
     // 检查是否有文件路径与排除路径匹配
     const violatedPaths: string[] = [];
     for (const file of affectedFiles) {

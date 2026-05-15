@@ -160,7 +160,7 @@ async function copyLocalRepository(source: string, cwd: string): Promise<void> {
       !/(^|[\\/])(\.git|node_modules|dist|\.next|\.test-dist)([\\/]|$)/.test(path)
   });
   await execFileAsync("git", ["init"], { cwd });
-  await execFileAsync("git", ["config", "user.email", "shipguard@example.com"], {
+  await execFileAsync("git", ["config", "user.email", process.env.SHIPGUARD_GIT_USER_EMAIL || "shipguard@shipguard.dev"], {
     cwd
   });
   await execFileAsync("git", ["config", "user.name", "ShipGuard"], { cwd });

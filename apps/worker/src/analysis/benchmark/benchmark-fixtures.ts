@@ -214,7 +214,7 @@ export const BENCHMARK_CASES: BenchmarkCase[] = [
     changedFiles: [
       { path: ".env.example", status: "modified" }
     ],
-    diffText: "PAYMENT_GATEWAY_KEY=your_key_here\nPAYMENT_GATEWAY_ENDPOINT=https://api.payments.example.com",
+    diffText: "PAYMENT_GATEWAY_KEY=__REPLACE_WITH_REAL_KEY__\nPAYMENT_GATEWAY_ENDPOINT=https://api.payments.example.com",
     hasHighRiskPath: false,
     hasTestChanges: false,
     hasCISuccess: true,

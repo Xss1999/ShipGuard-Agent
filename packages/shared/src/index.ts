@@ -2,6 +2,12 @@ export * from "./schemas/evidence-pack.schema";
 export { ShipguardYamlSchema, mergeYamlWithSettings } from "./config/shipguard-config-schema";
 export type { ShipguardYamlConfig } from "./config/shipguard-config-schema";
 
+// 迁移自 API 模块的类型定义
+export * from "./delivery-workflow-types";
+export * from "./delivery-graph-types";
+export * from "./enterprise-types";
+export * from "./auto-merge-types";
+
 export const ANALYSIS_JOB_STATUSES = [
   "queued",
   "running",

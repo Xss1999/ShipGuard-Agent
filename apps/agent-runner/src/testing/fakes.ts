@@ -19,7 +19,7 @@ export class FakeGitHubWorkspaceClient implements GitHubWorkspaceClient {
     const cwd = join(this.root, input.agentTaskId);
     await mkdir(cwd, { recursive: true });
     await execFileAsync("git", ["init"], { cwd });
-    await execFileAsync("git", ["config", "user.email", "shipguard@example.com"], {
+    await execFileAsync("git", ["config", "user.email", process.env.SHIPGUARD_GIT_USER_EMAIL || "shipguard@shipguard.dev"], {
       cwd
     });
     await execFileAsync("git", ["config", "user.name", "ShipGuard"], { cwd });

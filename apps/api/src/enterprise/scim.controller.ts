@@ -218,8 +218,8 @@ export class ScimController {
         userId: user.id,
         role: "member"
       });
-    } catch {
-      this.logger.warn(`[SCIM] 用户 ${user.id} 可能已是组织成员，跳过 addOrganizationMember`);
+    } catch (err) {
+      this.logger.warn(`[SCIM] 用户 ${user.id} 可能已是组织成员，跳过 addOrganizationMember`, err);
     }
 
     const scimUser: SCIMUser = {
@@ -291,8 +291,8 @@ export class ScimController {
     if (body.active === false) {
       try {
         await this.store.removeOrganizationMember(member.id);
-      } catch {
-        this.logger.warn(`[SCIM] 移除组织成员失败: memberId=${member.id}`);
+      } catch (err) {
+        this.logger.warn(`[SCIM] 移除组织成员失败: memberId=${member.id}`, err);
       }
     }
 

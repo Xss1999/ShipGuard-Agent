@@ -8,6 +8,7 @@ import {
   Body,
   NotFoundException,
   BadRequestException,
+  Logger,
 } from "@nestjs/common";
 import { Request } from "express";
 import { apiOk } from "../common/api-response";
@@ -34,6 +35,8 @@ const MAX_PAGE_SIZE = 100;
  */
 @Controller()
 export class DeliveryGraphController {
+  private readonly logger = new Logger(DeliveryGraphController.name);
+
   constructor(
     private readonly graphBuilder: GraphBuilderService,
     private readonly graphQuery: GraphQueryService
@@ -255,7 +258,8 @@ export class DeliveryGraphController {
     // 校验起始节点是否存在
     try {
       await this.graphQuery.getNodeDependencies(fromNodeId, "downstream");
-    } catch {
+    } catch (err) {
+      this.logger.warn(`起始节点 ${fromNodeId} 不存在`, err);
       throw new NotFoundException(`起始节点 ${fromNodeId} 不存在`);
     }
 

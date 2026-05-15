@@ -16,6 +16,9 @@ import type {
 } from "./workflow-models";
 import type { NotificationPayload } from "@shipguard/shared";
 
+// 模块级 logger，供工具函数使用
+const moduleLogger = new Logger("WorkflowStepHandlers");
+
 // ============================================================================
 // StepHandlerServices — 由 WorkflowEngineService 注入的服务集合
 // ============================================================================
@@ -131,7 +134,8 @@ async function getLLMConfig(
       apiKey,
       modelName: enabled.modelName,
     };
-  } catch {
+  } catch (err) {
+    moduleLogger.warn(`LLM 配置解密失败`, err);
     return null;
   }
 }
@@ -245,8 +249,8 @@ Output format:
             audit
           );
         }
-      } catch {
-        logger.warn("LLM 返回结果解析失败，回退到 metadata 提取");
+      } catch (err) {
+        logger.warn("LLM 返回结果解析失败，回退到 metadata 提取", err);
       }
     }
   }
@@ -336,8 +340,8 @@ Output format:
             audit
           );
         }
-      } catch {
-        logger.warn("LLM 计划生成结果解析失败，回退到 mock");
+      } catch (err) {
+        logger.warn("LLM 计划生成结果解析失败，回退到 mock", err);
       }
     }
   }

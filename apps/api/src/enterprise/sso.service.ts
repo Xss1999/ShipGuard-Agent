@@ -10,6 +10,7 @@ import {
   ConfigureSSORequest,
   SSOLoginResponse
 } from "./enterprise-models";
+import { decryptValue } from "./encryption.util";
 
 // ============================================================
 // SSO 服务 — SAML 2.0 + OIDC 单点登录
@@ -157,7 +158,7 @@ export class SsoService {
 
     // 1. 通过授权码交换 token
     const tokenEndpoint = ssoConfig.entryPoint.replace("/authorize", "/token");
-    const clientSecret = this.decryptValue(ssoConfig.cert);
+    const clientSecret = this.decryptStoredValue(ssoConfig.cert);
 
     const tokenBody = new URLSearchParams({
       grant_type: "authorization_code",
@@ -439,8 +440,8 @@ export class SsoService {
     let decoded: string;
     try {
       decoded = Buffer.from(samlResponse, "base64").toString("utf-8");
-    } catch {
-      throw new Error("SAML 响应 Base64 解码失败");
+    } catch (err) {
+      throw new Error("SAML 响应 Base64 解码失败", { cause: err });
     }
 
     this.logger.debug(`[extractUserFromSAMLAssertion] 解码后的 SAML 断言长度: ${decoded.length}`);
@@ -511,17 +512,13 @@ export class SsoService {
 
     try {
       return JSON.parse(decoded);
-    } catch {
-      throw new Error("JWT payload 解析失败");
+    } catch (err) {
+      throw new Error("JWT payload 解析失败", { cause: err });
     }
   }
 
-  /** 解密存储的敏感值（Base64 解码） */
-  private decryptValue(encrypted: string): string {
-    try {
-      return Buffer.from(encrypted, "base64").toString("utf-8");
-    } catch {
-      return encrypted;
-    }
+  /** 解密存储的敏感值 — 使用 AES-256-GCM，兼容旧版 base64 */
+  private decryptStoredValue(encrypted: string): string {
+    return decryptValue(encrypted);
   }
 }
