@@ -26,7 +26,9 @@ export type Permission =
   | "rbac:manage"
   | "rbac:read"
   | "sso:manage"
-  | "sso:read";
+  | "sso:read"
+  | "autopilot:read"
+  | "autopilot:manage";
 
 const ALL_PERMISSIONS: Permission[] = [
   "org:manage",
@@ -54,7 +56,9 @@ const ALL_PERMISSIONS: Permission[] = [
   "rbac:manage",
   "rbac:read",
   "sso:manage",
-  "sso:read"
+  "sso:read",
+  "autopilot:read",
+  "autopilot:manage"
 ];
 
 const ROLE_PERMISSIONS: Record<OrgRole, Permission[]> = {
@@ -75,7 +79,9 @@ const ROLE_PERMISSIONS: Record<OrgRole, Permission[]> = {
     "ops:read",
     "member:invite",
     "member:remove",
-    "member:role"
+    "member:role",
+    "autopilot:read",
+    "autopilot:manage"
   ],
   maintainer: [
     "repo:rules",
@@ -87,7 +93,9 @@ const ROLE_PERMISSIONS: Record<OrgRole, Permission[]> = {
     "agent:read",
     "agent:create",
     "agent:approve",
-    "agent:reject"
+    "agent:reject",
+    "autopilot:read",
+    "autopilot:manage"
   ],
   reviewer: [
     "repo:read",

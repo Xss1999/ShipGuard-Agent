@@ -48,6 +48,8 @@ import { LlmConfigService } from "./enterprise/llm-config.service";
 // T29: Organization-wide Engineering Intelligence
 import { IntelligenceController } from "./intelligence/intelligence.controller";
 import { IntelligenceService } from "./intelligence/intelligence.service";
+// F32: Multi-Environment Promotion Engine
+import { AutopilotModule } from "./autopilot/autopilot.module";
 import {
   GITHUB_REPO_PERMISSION_CHECKER,
   GitHubAppRepoPermissionChecker
@@ -122,7 +124,7 @@ import { PolicyEngineService } from "./policy-engine/policy-engine.service";
 import { PolicyEvaluatorService } from "./policy-engine/policy-evaluator.service";
 
 @Module({
-  imports: [ScheduleModule.forRoot()],
+  imports: [ScheduleModule.forRoot(), AutopilotModule],
   controllers: [
     GitHubWebhookController,
     JiraWebhookController,
