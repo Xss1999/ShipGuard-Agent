@@ -49,7 +49,7 @@ export class RbacGuard implements CanActivate {
       throw new ForbiddenException("User identity required");
     }
 
-    const orgId = this.resolveOrgId(request);
+    const orgId = await this.resolveOrgId(request);
     if (!orgId) {
       throw new ForbiddenException("Organization context required");
     }
@@ -74,12 +74,72 @@ export class RbacGuard implements CanActivate {
     return true;
   }
 
-  private resolveOrgId(request: Request): string | null {
+  /**
+   * 从路由参数或资源 ID 解析 organizationId。
+   * 优先使用已缓存的 orgId 或路由中的 :orgId 参数，
+   * 否则通过查询 store 从资源记录中提取 organizationId。
+   */
+  private async resolveOrgId(request: Request): Promise<string | null> {
     const existing = getResolvedOrgId(request);
     if (existing) return existing;
 
     const params = (request as any).params ?? {};
     if (params.orgId) return params.orgId;
+
+    // 按参数名逐一尝试从 store 解析 organizationId
+    // repoId → RepositoryRecord.organizationId
+    if (params.repoId) {
+      const repo = await this.store.getRepository(params.repoId);
+      if (repo) return repo.organizationId;
+    }
+
+    // prId → PullRequestRecord.organizationId
+    if (params.prId) {
+      const pr = await this.store.getPullRequest(params.prId);
+      if (pr) return pr.organizationId;
+    }
+
+    // reportId → AnalysisReportRecord.organizationId
+    if (params.reportId) {
+      const report = await this.store.getAnalysisReport(params.reportId);
+      if (report) return report.organizationId;
+    }
+
+    // releaseId → ReleaseRecord.organizationId
+    if (params.releaseId) {
+      const release = await this.store.getRelease(params.releaseId);
+      if (release) return release.organizationId;
+    }
+
+    // jobId → AnalysisJobRecord.organizationId
+    if (params.jobId) {
+      const job = await this.store.getAnalysisJob(params.jobId);
+      if (job) return job.organizationId;
+    }
+
+    // ruleId → RuleRecord.organizationId
+    if (params.ruleId) {
+      const rule = await this.store.getRule(params.ruleId);
+      if (rule) return rule.organizationId;
+    }
+
+    // memoryId → TeamMemoryRecord.organizationId
+    if (params.memoryId) {
+      const memory = await this.store.getTeamMemory(params.memoryId);
+      if (memory) return memory.organizationId;
+    }
+
+    // planId → EngineeringPlanRecord.organizationId
+    if (params.planId) {
+      const plan = await this.store.getEngineeringPlan(params.planId);
+      if (plan) return plan.organizationId;
+    }
+
+    // taskId → AgentTaskRecord.organizationId
+    if (params.taskId) {
+      const task = await this.store.getAgentTask(params.taskId);
+      if (task) return task.organizationId;
+    }
 
     return null;
   }

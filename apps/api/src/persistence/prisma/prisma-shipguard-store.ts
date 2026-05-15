@@ -2267,8 +2267,52 @@ export class PrismaShipGuardStore implements ShipGuardStore {
     return null;
   }
 
-  async saveFeatureFlagConfig(_config: Omit<import("../shipguard-store.port").FeatureFlagConfigRecord, "createdAt" | "updatedAt">): Promise<import("../shipguard-store.port").FeatureFlagConfigRecord> {
-    throw new Error("saveFeatureFlagConfig not implemented");
+  async saveFeatureFlagConfig(config: Omit<import("../shipguard-store.port").FeatureFlagConfigRecord, "createdAt" | "updatedAt">): Promise<import("../shipguard-store.port").FeatureFlagConfigRecord> {
+    // 按 organizationId 查找已有记录，有则更新，无则创建
+    const existing = await (this.prisma as any).featureFlagConfig.findFirst({
+      where: { organizationId: config.organizationId }
+    });
+
+    const now = new Date();
+    let row: any;
+    if (existing) {
+      row = await (this.prisma as any).featureFlagConfig.update({
+        where: { id: existing.id },
+        data: {
+          provider: config.provider,
+          sdkKey: config.sdkKey,
+          projectKey: config.projectKey ?? null,
+          environment: config.environment,
+          enabled: config.enabled,
+          updatedAt: now,
+        }
+      });
+    } else {
+      row = await (this.prisma as any).featureFlagConfig.create({
+        data: {
+          id: config.id,
+          organizationId: config.organizationId,
+          provider: config.provider,
+          sdkKey: config.sdkKey,
+          projectKey: config.projectKey ?? null,
+          environment: config.environment,
+          enabled: config.enabled,
+          createdAt: now,
+          updatedAt: now,
+        }
+      });
+    }
+    return {
+      id: row.id,
+      organizationId: row.organizationId,
+      provider: row.provider,
+      sdkKey: row.sdkKey,
+      projectKey: row.projectKey ?? null,
+      environment: row.environment,
+      enabled: row.enabled,
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
+    };
   }
 
   // Arbitration
@@ -2393,8 +2437,35 @@ export class PrismaShipGuardStore implements ShipGuardStore {
   }
 
   // Auto Fix (P5-1)
-  async createAutoFixRun(_input: Omit<import("../shipguard-store.port").AutoFixRunRecord, "createdAt" | "updatedAt">): Promise<import("../shipguard-store.port").AutoFixRunRecord> {
-    throw new Error("createAutoFixRun not implemented");
+  async createAutoFixRun(input: Omit<import("../shipguard-store.port").AutoFixRunRecord, "createdAt" | "updatedAt">): Promise<import("../shipguard-store.port").AutoFixRunRecord> {
+    const row = await (this.prisma as any).autoFixRun.create({
+      data: {
+        id: input.id,
+        organizationId: input.organizationId,
+        findingId: input.findingId,
+        analysisReportId: input.analysisReportId,
+        agentTaskId: input.agentTaskId ?? null,
+        fixCategory: input.fixCategory,
+        status: input.status,
+        patchRef: input.patchRef ?? null,
+        verificationResult: input.verificationResult ?? null,
+        draftPrUrl: input.draftPrUrl ?? null,
+      }
+    });
+    return {
+      id: row.id,
+      organizationId: row.organizationId,
+      findingId: row.findingId,
+      analysisReportId: row.analysisReportId,
+      agentTaskId: row.agentTaskId ?? null,
+      fixCategory: row.fixCategory,
+      status: row.status,
+      patchRef: row.patchRef ?? null,
+      verificationResult: row.verificationResult,
+      draftPrUrl: row.draftPrUrl ?? null,
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
+    };
   }
 
   async getAutoFixRun(_id: string): Promise<import("../shipguard-store.port").AutoFixRunRecord | null> {
@@ -2410,8 +2481,23 @@ export class PrismaShipGuardStore implements ShipGuardStore {
   }
 
   // Refactor Planner (P5-5)
-  async createRefactorPlan(_input: Omit<RefactorPlanRecord, "createdAt" | "updatedAt">): Promise<RefactorPlanRecord> {
-    throw new Error("createRefactorPlan not implemented");
+  async createRefactorPlan(input: Omit<RefactorPlanRecord, "createdAt" | "updatedAt">): Promise<RefactorPlanRecord> {
+    const row = await (this.prisma as any).refactorPlan.create({
+      data: {
+        id: input.id,
+        organizationId: input.organizationId,
+        repositoryId: input.repositoryId,
+        goal: input.goal,
+        targetModules: input.targetModules ?? [],
+        phases: input.phases ?? [],
+        compatibilityBoundaries: input.compatibilityBoundaries ?? [],
+        riskPaths: input.riskPaths ?? [],
+        ownerSuggestions: input.ownerSuggestions ?? [],
+        status: input.status,
+        createdBy: input.createdBy ?? null,
+      }
+    });
+    return toRefactorPlanRecord(row);
   }
 
   async getRefactorPlan(_id: string): Promise<RefactorPlanRecord | null> {
@@ -2427,8 +2513,31 @@ export class PrismaShipGuardStore implements ShipGuardStore {
   }
 
   // Dependency Maintenance (P5-4)
-  async createDependencyScanRun(_input: Omit<DependencyScanRunRecord, "createdAt" | "updatedAt">): Promise<DependencyScanRunRecord> {
-    throw new Error("createDependencyScanRun not implemented");
+  async createDependencyScanRun(input: Omit<DependencyScanRunRecord, "createdAt" | "updatedAt">): Promise<DependencyScanRunRecord> {
+    const row = await (this.prisma as any).dependencyScanRun.create({
+      data: {
+        id: input.id,
+        organizationId: input.organizationId,
+        repositoryId: input.repositoryId,
+        scanType: input.scanType,
+        status: input.status,
+        dependencies: input.dependencies ?? [],
+        securityAlerts: input.securityAlerts ?? [],
+        riskReport: input.riskReport ?? null,
+      }
+    });
+    return {
+      id: row.id,
+      organizationId: row.organizationId,
+      repositoryId: row.repositoryId,
+      scanType: row.scanType,
+      status: row.status,
+      dependencies: row.dependencies ?? [],
+      securityAlerts: row.securityAlerts ?? [],
+      riskReport: row.riskReport,
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
+    };
   }
 
   async getDependencyScanRun(_id: string): Promise<DependencyScanRunRecord | null> {
@@ -2440,8 +2549,37 @@ export class PrismaShipGuardStore implements ShipGuardStore {
   }
 
   // Test Generation (P5-2)
-  async createTestGenerationRun(_input: Omit<TestGenerationRunRecord, "createdAt" | "updatedAt">): Promise<TestGenerationRunRecord> {
-    throw new Error("createTestGenerationRun not implemented");
+  async createTestGenerationRun(input: Omit<TestGenerationRunRecord, "createdAt" | "updatedAt">): Promise<TestGenerationRunRecord> {
+    const row = await (this.prisma as any).testGenerationRun.create({
+      data: {
+        id: input.id,
+        organizationId: input.organizationId,
+        findingId: input.findingId,
+        analysisReportId: input.analysisReportId,
+        agentTaskId: input.agentTaskId ?? null,
+        testTypes: input.testTypes ?? [],
+        framework: input.framework,
+        status: input.status,
+        testCode: input.testCode ?? null,
+        testResult: input.testResult ?? null,
+        coverageReport: input.coverageReport ?? null,
+      }
+    });
+    return {
+      id: row.id,
+      organizationId: row.organizationId,
+      findingId: row.findingId,
+      analysisReportId: row.analysisReportId,
+      agentTaskId: row.agentTaskId ?? null,
+      testTypes: row.testTypes ?? [],
+      framework: row.framework,
+      status: row.status,
+      testCode: row.testCode ?? null,
+      testResult: row.testResult,
+      coverageReport: row.coverageReport,
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
+    };
   }
 
   async getTestGenerationRun(_id: string): Promise<TestGenerationRunRecord | null> {
@@ -2627,8 +2765,33 @@ export class PrismaShipGuardStore implements ShipGuardStore {
   }
 
   // T26: Policy Engine
-  async createPolicy(_input: Omit<import("../shipguard-store.port").PolicyRecord, "createdAt" | "updatedAt">): Promise<import("../shipguard-store.port").PolicyRecord> {
-    throw new Error("createPolicy not implemented");
+  async createPolicy(input: Omit<import("../shipguard-store.port").PolicyRecord, "createdAt" | "updatedAt">): Promise<import("../shipguard-store.port").PolicyRecord> {
+    const row = await (this.prisma as any).policy.create({
+      data: {
+        id: input.id,
+        organizationId: input.organizationId,
+        name: input.name,
+        description: input.description,
+        condition: input.condition,
+        action: input.action,
+        severity: input.severity,
+        enabled: input.enabled,
+        version: input.version,
+      }
+    });
+    return {
+      id: row.id,
+      organizationId: row.organizationId,
+      name: row.name,
+      description: row.description,
+      condition: row.condition,
+      action: row.action,
+      severity: row.severity,
+      enabled: row.enabled,
+      version: row.version,
+      createdAt: row.createdAt,
+      updatedAt: row.updatedAt,
+    };
   }
 
   async getPolicy(_id: string): Promise<import("../shipguard-store.port").PolicyRecord | null> {
