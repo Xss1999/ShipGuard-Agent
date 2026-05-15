@@ -1497,3 +1497,329 @@ export function buildExportUrl(path: string, format: "json" | "csv"): string {
   const sep = path.includes("?") ? "&" : "?";
   return `${base}${path}${sep}format=${format}`;
 }
+
+// =============================================================================
+// Autopilot 自动驾驶 (P7)
+// =============================================================================
+
+/** Gate 审批 DTO */
+export interface AutopilotGateDto {
+  gate_type: string;
+  workflow_id: string;
+  step_name: string;
+  status: string;
+  requested_at: string;
+  responded_at: string | null;
+  responded_by: string | null;
+  reason: string | null;
+}
+
+/** Gate 列表响应 */
+export interface AutopilotGatesResponse {
+  items: AutopilotGateDto[];
+  total: number;
+}
+
+/** Autopilot 配置 DTO */
+export interface AutopilotConfigDto {
+  org_id: string;
+  gate_strategy: {
+    release_gate_enabled: boolean;
+    release_gate_steps: string[];
+    high_risk_gate_enabled: boolean;
+    high_risk_keywords: string[];
+    gate_timeout_hours: number;
+    gate_expiry_hours: number;
+  };
+  version: number;
+  created_at: string;
+  updated_at: string;
+}
+
+/** 回滚事件 DTO */
+export interface RollbackEventDto {
+  id: string;
+  workflow_id: string;
+  pr_id: string;
+  reason: string;
+  severity: string;
+  result: string;
+  created_at: string;
+}
+
+/** 异常项 DTO */
+export interface AnomalyDto {
+  type: string;
+  current_value: number;
+  baseline_value: number;
+  threshold: number;
+  message: string;
+}
+
+/** 回滚结果 DTO */
+export interface RollbackResultDto {
+  success: boolean;
+  revert_pr_url: string | null;
+  revert_commit_sha: string | null;
+  incident_report_id: string;
+  rolled_back_at: string;
+}
+
+/** 事件时间线项 */
+export interface TimelineItemDto {
+  timestamp: string;
+  event: string;
+  details: string;
+}
+
+/** 回滚详情 DTO（含事件报告） */
+export interface RollbackDetailDto extends RollbackEventDto {
+  incident_report?: {
+    id: string;
+    workflow_id: string;
+    pr_id: string;
+    org_id: string;
+    anomalies: AnomalyDto[];
+    rollback_result: RollbackResultDto;
+    timeline: TimelineItemDto[];
+    generated_at: string;
+  };
+}
+
+/** 环境测试结果 DTO */
+export interface EnvTestResultDto {
+  passed: boolean;
+  total_tests: number;
+  passed_tests: number;
+  failed_tests: number;
+  duration: number;
+  output: string;
+  completed_at: string;
+}
+
+/** 环境配置 DTO */
+export interface EnvConfigDto {
+  auto_promote: boolean;
+  smoke_test_command: string | null;
+  integration_test_command: string | null;
+  require_manual_approval: boolean;
+}
+
+/** 环境 DTO */
+export interface EnvironmentDto {
+  id: string;
+  org_id: string;
+  type: string;
+  name: string;
+  current_version: string | null;
+  current_workflow_id: string | null;
+  status: string;
+  last_deployed_at: string | null;
+  last_test_result: EnvTestResultDto | null;
+  config: EnvConfigDto;
+}
+
+/** 推进记录 DTO */
+export interface PromotionDto {
+  id: string;
+  workflow_id: string;
+  org_id: string;
+  from_environment: string;
+  to_environment: string;
+  status: string;
+  version: string;
+  started_at: string;
+  completed_at: string | null;
+  test_result: EnvTestResultDto | null;
+  error: string | null;
+}
+
+/** 推进历史响应 */
+export interface PromotionHistoryDto {
+  items: PromotionDto[];
+  total: number;
+}
+
+/** 交付指标 DTO */
+export interface DeliveryMetricsDto {
+  metrics: Record<string, unknown>;
+  org_id: string;
+  time_range: { from: string; to: string };
+  generated_at: string;
+}
+
+/** 瓶颈分析 DTO */
+export interface BottleneckAnalysisDto {
+  bottlenecks: Array<{ step_name: string; avg_duration_hours: number; frequency: number; recommendation: string }>;
+  step_durations: Array<{ step_name: string; avg_hours: number; p50_hours: number; p95_hours: number; count: number }>;
+  org_id: string;
+  generated_at: string;
+}
+
+/** 优化建议 DTO */
+export interface RecommendationDto {
+  type: string;
+  priority: string;
+  title: string;
+  description: string;
+  current_value: string;
+  suggested_value: string;
+  impact: string;
+}
+
+/** 优化建议响应 */
+export interface RecommendationsResponseDto {
+  recommendations: RecommendationDto[];
+  org_id: string;
+  generated_at: string;
+}
+
+/** 周报 DTO */
+export interface WeeklyReportDto {
+  summary: Record<string, unknown>;
+  metrics: Record<string, unknown>;
+  recommendations: RecommendationDto[];
+  org_id: string;
+  generated_at: string;
+}
+
+/** 趋势 DTO */
+export interface TrendsDto {
+  rollback_trend: Array<{ date: string; count: number }>;
+  step_durations: Array<{ step_name: string; avg_hours: number; p50_hours: number; p95_hours: number; count: number }>;
+  org_id: string;
+  days: number;
+  generated_at: string;
+}
+
+/** 获取待审批 Gate 列表 */
+export async function fetchAutopilotGates(orgId: string): Promise<AutopilotGatesResponse> {
+  return apiGet<AutopilotGatesResponse>(`/api/v1/orgs/${orgId}/autopilot/gates`);
+}
+
+/** 批准 Gate */
+export async function approveAutopilotGate(
+  orgId: string,
+  body: { workflow_id: string; step_name: string; reason?: string }
+): Promise<{ approved: boolean; workflow_id: string; step_name: string }> {
+  return apiPost(`/api/v1/orgs/${orgId}/autopilot/gates/approve`, body);
+}
+
+/** 拒绝 Gate */
+export async function rejectAutopilotGate(
+  orgId: string,
+  body: { workflow_id: string; step_name: string; reason: string }
+): Promise<{ rejected: boolean; workflow_id: string; step_name: string }> {
+  return apiPost(`/api/v1/orgs/${orgId}/autopilot/gates/reject`, body);
+}
+
+/** 获取 Autopilot 配置 */
+export async function fetchAutopilotConfig(orgId: string): Promise<AutopilotConfigDto> {
+  return apiGet<AutopilotConfigDto>(`/api/v1/orgs/${orgId}/autopilot/config`);
+}
+
+/** 更新 Autopilot 配置 */
+export async function updateAutopilotConfig(
+  orgId: string,
+  body: {
+    gate_strategy: {
+      release_gate_enabled?: boolean;
+      release_gate_steps?: string[];
+      high_risk_gate_enabled?: boolean;
+      high_risk_keywords?: string[];
+      gate_timeout_hours?: number;
+      gate_expiry_hours?: number;
+    };
+  }
+): Promise<AutopilotConfigDto> {
+  return apiPut<AutopilotConfigDto>(`/api/v1/orgs/${orgId}/autopilot/config`, body);
+}
+
+/** 获取回滚事件列表 */
+export async function fetchRollbacks(
+  orgId: string,
+  limit?: number
+): Promise<{ items: RollbackEventDto[] }> {
+  const qs = limit ? `?limit=${limit}` : "";
+  return apiGet(`/api/v1/orgs/${orgId}/autopilot/rollbacks${qs}`);
+}
+
+/** 获取回滚详情 */
+export async function fetchRollbackDetail(
+  orgId: string,
+  rollbackId: string
+): Promise<RollbackDetailDto> {
+  return apiGet<RollbackDetailDto>(`/api/v1/orgs/${orgId}/autopilot/rollbacks/${rollbackId}`);
+}
+
+/** 手动触发回滚 */
+export async function triggerManualRollback(
+  orgId: string,
+  body: { workflowId: string; reason?: string }
+): Promise<{ workflow_id: string; org_id: string; success: boolean; incident_report_id: string; rolled_back_at: string }> {
+  return apiPost(`/api/v1/orgs/${orgId}/autopilot/rollbacks`, body);
+}
+
+/** 获取环境列表 */
+export async function fetchEnvironments(orgId: string): Promise<EnvironmentDto[]> {
+  return apiGet<EnvironmentDto[]>(`/api/v1/orgs/${orgId}/autopilot/environments`);
+}
+
+/** 获取环境详情 */
+export async function fetchEnvironment(orgId: string, type: string): Promise<EnvironmentDto> {
+  return apiGet<EnvironmentDto>(`/api/v1/orgs/${orgId}/autopilot/environments/${type}`);
+}
+
+/** 触发推进 */
+export async function triggerPromotion(
+  orgId: string,
+  body: { from: string; to?: string; workflow_id?: string }
+): Promise<PromotionDto> {
+  return apiPost<PromotionDto>(`/api/v1/orgs/${orgId}/autopilot/promotions`, body);
+}
+
+/** 获取推进历史 */
+export async function fetchPromotionHistory(
+  orgId: string,
+  limit?: number
+): Promise<PromotionHistoryDto> {
+  const qs = limit ? `?limit=${limit}` : "";
+  return apiGet<PromotionHistoryDto>(`/api/v1/orgs/${orgId}/autopilot/promotions${qs}`);
+}
+
+/** 获取交付指标 */
+export async function fetchDeliveryMetrics(
+  orgId: string,
+  from?: string,
+  to?: string
+): Promise<DeliveryMetricsDto> {
+  const params = new URLSearchParams();
+  if (from) params.set("from", from);
+  if (to) params.set("to", to);
+  const qs = params.toString();
+  return apiGet<DeliveryMetricsDto>(`/api/v1/orgs/${orgId}/autopilot/analytics/metrics${qs ? `?${qs}` : ""}`);
+}
+
+/** 获取瓶颈分析 */
+export async function fetchBottlenecks(orgId: string): Promise<BottleneckAnalysisDto> {
+  return apiGet<BottleneckAnalysisDto>(`/api/v1/orgs/${orgId}/autopilot/analytics/bottlenecks`);
+}
+
+/** 获取优化建议 */
+export async function fetchRecommendations(orgId: string): Promise<RecommendationsResponseDto> {
+  return apiGet<RecommendationsResponseDto>(`/api/v1/orgs/${orgId}/autopilot/analytics/recommendations`);
+}
+
+/** 获取周报数据 */
+export async function fetchWeeklyReport(orgId: string): Promise<WeeklyReportDto> {
+  return apiGet<WeeklyReportDto>(`/api/v1/orgs/${orgId}/autopilot/analytics/weekly-report`);
+}
+
+/** 获取趋势数据 */
+export async function fetchTrends(
+  orgId: string,
+  days?: number
+): Promise<TrendsDto> {
+  const qs = days ? `?days=${days}` : "";
+  return apiGet<TrendsDto>(`/api/v1/orgs/${orgId}/autopilot/analytics/trends${qs}`);
+}
