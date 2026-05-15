@@ -1896,7 +1896,9 @@ export class PrismaShipGuardStore implements ShipGuardStore {
     });
     const reportIds = reports.map((r: any) => r.id);
 
-    const [reportFeedbacks, findingFeedbacks, ruleCount, memoryCount, sessions] = await Promise.all([
+    // 注意: Prisma schema 中没有 reportSession 模型，
+    // open_rate / avg_session_duration_seconds / total_sessions 使用默认值 0
+    const [reportFeedbacks, findingFeedbacks, ruleCount, memoryCount] = await Promise.all([
       reportIds.length > 0
         ? (this.prisma as any).reportFeedback.findMany({
             take: 200,
@@ -1912,12 +1914,7 @@ export class PrismaShipGuardStore implements ShipGuardStore {
           })
         : [],
       (this.prisma as any).rule.count({ where: { organizationId, enabled: true } }),
-      (this.prisma as any).teamMemory.count({ where: { organizationId, status: "active" } }),
-      (this.prisma as any).reportSession.findMany({
-        take: 200,
-        where: { organizationId, createdAt: { gte: since } },
-        select: { analysisReportId: true, durationSeconds: true }
-      })
+      (this.prisma as any).teamMemory.count({ where: { organizationId, status: "active" } })
     ]);
 
     const reportFeedbackRate = reportIds.length > 0
@@ -1943,11 +1940,6 @@ export class PrismaShipGuardStore implements ShipGuardStore {
       .sort(([a], [b]) => a.localeCompare(b))
       .map(([date, count]) => ({ date, count }));
 
-    const openedReportIds = new Set(sessions.map((s: any) => s.analysisReportId));
-    const avgDuration = sessions.length > 0
-      ? Math.round(sessions.reduce((sum: number, s: any) => sum + (s.durationSeconds ?? 0), 0) / sessions.length)
-      : 0;
-
     return {
       window_hours: windowHoursSince(since),
       total_reports: reportIds.length,
@@ -1960,9 +1952,9 @@ export class PrismaShipGuardStore implements ShipGuardStore {
       high_risk_pr_trend: highRiskTrend,
       rules_configured: ruleCount,
       memories_active: memoryCount,
-      open_rate: reportIds.length > 0 ? openedReportIds.size / reportIds.length : 0,
-      avg_session_duration_seconds: avgDuration,
-      total_sessions: sessions.length
+      open_rate: 0,
+      avg_session_duration_seconds: 0,
+      total_sessions: 0
     };
   }
 
