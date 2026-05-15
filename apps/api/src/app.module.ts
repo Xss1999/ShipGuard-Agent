@@ -76,7 +76,8 @@ import { BullMqPlanAnalysisQueue } from "./queues/bullmq-plan-analysis-queue";
 import { GitHubWebhookController } from "./webhooks/github-webhook.controller";
 import {
   APP_FILTER,
-  APP_GUARD
+  APP_GUARD,
+  APP_INTERCEPTOR
 } from "@nestjs/core";
 import { RbacGuard } from "./authz/rbac.guard";
 import { MembersController } from "./members.controller";
@@ -110,6 +111,8 @@ import { ExportController } from "./export.controller";
 import { PrometheusClient } from "./observability/prometheus-client";
 import { SentryClient } from "./observability/sentry-client";
 import { ObservabilityService } from "./observability/observability.service";
+import { MetricsStore } from "./observability/metrics-store";
+import { HttpMetricsInterceptor } from "./common/http-metrics.interceptor";
 import { JiraWebhookController } from "./webhooks/jira-webhook.controller";
 import { JiraWebhookService } from "./webhooks/jira-webhook.service";
 import { StaleJobSweeper } from "./scheduler/stale-job-sweeper";
@@ -189,6 +192,8 @@ import { PolicyEvaluatorService } from "./policy-engine/policy-evaluator.service
     SlackNotificationService,
     NotificationService,
     ObservabilityService,
+    MetricsStore,
+    HttpMetricsInterceptor,
     // Phase A: Feature Flag (T13)
     FeatureFlagService,
     {
@@ -339,6 +344,10 @@ import { PolicyEvaluatorService } from "./policy-engine/policy-evaluator.service
     {
       provide: APP_FILTER,
       useClass: ApiExceptionFilter
+    },
+    {
+      provide: APP_INTERCEPTOR,
+      useClass: HttpMetricsInterceptor
     }
   ]
 })

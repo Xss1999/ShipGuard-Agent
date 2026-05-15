@@ -5,6 +5,7 @@ import { Queue } from "bullmq";
 import { PrismaService } from "./persistence/prisma/prisma.service";
 import { redisOptionsFromUrl } from "./queues/redis-options";
 import { ObservabilityService } from "./observability/observability.service";
+import { MetricsStore } from "./observability/metrics-store";
 
 /** 应用启动时间 */
 const STARTED_AT = Date.now();
@@ -21,7 +22,8 @@ const HR_START = process.hrtime.bigint();
 export class MetricsController {
   constructor(
     @Inject(PrismaService) private readonly prisma: PrismaService,
-    @Inject(ObservabilityService) private readonly observability: ObservabilityService
+    @Inject(ObservabilityService) private readonly observability: ObservabilityService,
+    @Inject(MetricsStore) private readonly metricsStore: MetricsStore
   ) {}
 
   @Get("/metrics")
@@ -103,6 +105,35 @@ export class MetricsController {
     lines.push(`shipguard_queue_depth{queue="plan_analysis"} ${planQueueDepth}`);
     lines.push(`shipguard_queue_depth{queue="agent_task"} ${agentQueueDepth}`);
 
+    // --- 业务指标 ---
+
+    // shipguard_up — 服务运行状态
+    lines.push(`# HELP shipguard_up ShipGuard API service is running (1=up)`);
+    lines.push(`# TYPE shipguard_up gauge`);
+    lines.push(`shipguard_up 1`);
+
+    // shipguard_http_requests_total — 自进程启动以来的 HTTP 请求总数
+    lines.push(`# HELP shipguard_http_requests_total Total number of HTTP requests since process start`);
+    lines.push(`# TYPE shipguard_http_requests_total counter`);
+    lines.push(`shipguard_http_requests_total ${this.metricsStore.httpRequestsTotal}`);
+
+    // shipguard_analysis_jobs_total + 耗时直方图
+    const analysisStats = await this.getAnalysisJobStats();
+    lines.push(`# HELP shipguard_analysis_jobs_total Total number of analysis jobs by status`);
+    lines.push(`# TYPE shipguard_analysis_jobs_total gauge`);
+    for (const [status, count] of Object.entries(analysisStats.byStatus)) {
+      lines.push(`shipguard_analysis_jobs_total{status="${status}"} ${count}`);
+    }
+
+    lines.push(`# HELP shipguard_analysis_jobs_duration_seconds Analysis job duration in seconds`);
+    lines.push(`# TYPE shipguard_analysis_jobs_duration_seconds histogram`);
+    const hist = this.metricsStore.getAnalysisJobHistogram();
+    lines.push(`shipguard_analysis_jobs_duration_seconds_count ${hist.count}`);
+    lines.push(`shipguard_analysis_jobs_duration_seconds_sum ${hist.sum.toFixed(4)}`);
+    for (const [bound, count] of Object.entries(hist.buckets)) {
+      lines.push(`shipguard_analysis_jobs_duration_seconds_bucket{le="${bound}"} ${count}`);
+    }
+
     // --- 统计指标（从 DB 查询） ---
     try {
       const stats = await this.getDbStats();
@@ -168,5 +199,25 @@ export class MetricsController {
       totalRepos: (repos as any)[0]?.count ?? 0,
       totalOrgs: (orgs as any)[0]?.count ?? 0
     };
+  }
+
+  /** 获取分析任务统计（按状态分组） */
+  private async getAnalysisJobStats(): Promise<{
+    byStatus: Record<string, number>;
+  }> {
+    try {
+      const rows = await this.prisma.$queryRaw`
+        SELECT status, COUNT(*)::int as count
+        FROM analysis_jobs
+        GROUP BY status
+      ` as Array<{ status: string; count: number }>;
+      const byStatus: Record<string, number> = {};
+      for (const row of rows) {
+        byStatus[row.status] = row.count;
+      }
+      return { byStatus };
+    } catch {
+      return { byStatus: {} };
+    }
   }
 }

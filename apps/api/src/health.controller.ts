@@ -57,11 +57,20 @@ export class HealthController {
 
     const uptimeSeconds = Math.floor((Date.now() - STARTED_AT) / 1000);
 
+    // 内存使用情况
+    const memUsage = process.memoryUsage();
+
     const result = {
       api: "ok" as const,
       db: dbStatus,
       redis: redisStatus,
       queues,
+      memory: {
+        rss_bytes: memUsage.rss,
+        heap_used_bytes: memUsage.heapUsed,
+        heap_total_bytes: memUsage.heapTotal,
+        external_bytes: memUsage.external
+      },
       uptime_seconds: uptimeSeconds,
       node_env: process.env.NODE_ENV ?? "unknown",
       version: process.env.npm_package_version ?? "unknown",
