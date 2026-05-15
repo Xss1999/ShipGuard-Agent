@@ -20,7 +20,7 @@ function apiBaseUrl(): string {
 function internalToken(): string {
   const token = process.env.SHIPGUARD_INTERNAL_API_TOKEN;
   if (token?.trim()) return token;
-  return process.env.NODE_ENV === "production" ? "" : "test_internal_token";
+  return "";
 }
 
 async function proxyRequest(request: NextRequest): Promise<NextResponse> {

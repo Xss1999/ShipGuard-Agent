@@ -21,7 +21,7 @@ function apiBaseUrl(): string {
 
 function internalHeaders(): Record<string, string> {
   const token = process.env.SHIPGUARD_INTERNAL_API_TOKEN;
-  const value = token?.trim() ? token : process.env.NODE_ENV === "production" ? "" : "test_internal_token";
+  const value = token?.trim() ? token : "";
   return { "X-ShipGuard-Internal-Token": value };
 }
 

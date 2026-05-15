@@ -3,7 +3,7 @@ FROM ${SHIPGUARD_NODE_IMAGE}
 
 WORKDIR /app
 
-ENV DATABASE_URL=postgresql://shipguard_app:CHANGE_ME_DB_PASSWORD@shipguard_postgres:5432/shipguard_agent?schema=public
+# DATABASE_URL must be provided via environment variable or docker-compose env_file
 ENV NEXT_TELEMETRY_DISABLED=1
 
 RUN if command -v apk >/dev/null 2>&1; then \

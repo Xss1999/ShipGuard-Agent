@@ -107,9 +107,9 @@ describe("GitHubWebhookService", () => {
         installation: { id: 129304242 },
         repository: {
           id: 823,
-          full_name: "Xss1999/ShipGuard-Agent",
+          full_name: "test-user/ShipGuard-Agent",
           name: "ShipGuard-Agent",
-          owner: { login: "Xss1999", type: "User" },
+          owner: { login: "test-user", type: "User" },
           default_branch: "dev",
           language: "TypeScript"
         },
@@ -118,7 +118,7 @@ describe("GitHubWebhookService", () => {
           number: 1,
           title: "ShipGuard Sprint 2.5 E2E PR trigger",
           body: "",
-          user: { login: "Xss1999" },
+          user: { login: "test-user" },
           state: "open",
           base: { ref: "dev", sha: "base123" },
           head: {
@@ -136,7 +136,7 @@ describe("GitHubWebhookService", () => {
 
     assert.equal(store.installations.length, 1);
     assert.equal(store.installations[0]?.providerInstallationId, 129304242);
-    assert.equal(store.installations[0]?.accountLogin, "Xss1999");
+    assert.equal(store.installations[0]?.accountLogin, "test-user");
     assert.equal(store.installations[0]?.accountType, "User");
     assert.equal(
       store.repositories[0]?.githubInstallationId,

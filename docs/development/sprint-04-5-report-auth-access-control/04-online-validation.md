@@ -104,7 +104,7 @@ Validated on 2026-05-04 after GitHub OAuth values were provided.
   - result: `307` redirect to
     `/auth/github/start?return_to=%2Freports%2Freport_e51da3ba4267f9f76f40287a`
 - Report access allowed:
-  - login: `Xss1999`
+  - login: `your-username`
   - permission: `admin`
   - result: `201`, `allowed: true`
 - Report access denied simulation:
@@ -170,12 +170,12 @@ The previous OAuth configuration blocker is resolved.
 Full browser validation was completed with a real GitHub login session.
 
 1. Opened `/reports/report_e51da3ba4267f9f76f40287a`.
-2. Completed GitHub OAuth as `Xss1999`.
-3. Confirmed the report renders for `Xss1999/ShipGuard-Agent`.
+2. Completed GitHub OAuth as `your-username`.
+3. Confirmed the report renders for `your-username/ShipGuard-Agent`.
 4. Triggered `Rerun analysis`.
 5. Confirmed manual rerun result:
    - job id:
-     `job_pr_repo_1227855897_1_0b7c0b675a6e1267bc8d1787d68aa59eca78c9e0_manual_9ca636e8_3fd5_4628_85f5_b55866f5e0f5`
+     `job_pr_test-repo_1_0b7c0b675a6e1267bc8d1787d68aa59eca78c9e0_manual_9ca636e8_3fd5_4628_85f5_b55866f5e0f5`
    - status: `succeeded`
    - retry count: `0`
    - new report id: `report_3de5296da543bede9a546b41`

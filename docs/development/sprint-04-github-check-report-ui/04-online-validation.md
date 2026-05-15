@@ -88,9 +88,9 @@ In progress on 2026-05-04.
 
 ## Manual Rerun Validation
 
-- Pull request: `pr_repo_1227855897_1` (`#1`).
+- Pull request: `pr_test-repo_1` (`#1`).
 - Manual rerun job:
-  `job_pr_repo_1227855897_1_0b7c0b675a6e1267bc8d1787d68aa59eca78c9e0_manual_fadad237_a1f3_433f_93e4_e04d63fa2f33`.
+  `job_pr_test-repo_1_0b7c0b675a6e1267bc8d1787d68aa59eca78c9e0_manual_fadad237_a1f3_433f_93e4_e04d63fa2f33`.
 - Generated report:
   `report_47e3e78ae553f2eff348838a`.
 - Report page:
@@ -120,13 +120,13 @@ was executed again.
 Successful rerun:
 
 - Manual rerun job:
-  `job_pr_repo_1227855897_1_0b7c0b675a6e1267bc8d1787d68aa59eca78c9e0_manual_4260db46_67a8_44bb_b78a_4a35d50e9816`.
+  `job_pr_test-repo_1_0b7c0b675a6e1267bc8d1787d68aa59eca78c9e0_manual_4260db46_67a8_44bb_b78a_4a35d50e9816`.
 - Job status: `succeeded`.
 - Context version: `pr_context_v1`.
 - Generated report:
   `report_e51da3ba4267f9f76f40287a`.
 - PR latest report:
-  `pr_repo_1227855897_1 -> report_e51da3ba4267f9f76f40287a`.
+  `pr_test-repo_1 -> report_e51da3ba4267f9f76f40287a`.
 - GitHub Check:
   - status: `completed`
   - conclusion: `success`

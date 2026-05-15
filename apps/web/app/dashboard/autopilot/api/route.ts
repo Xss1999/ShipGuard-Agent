@@ -13,7 +13,7 @@ function stableUserId(provider: string, providerUserId: string | number): string
 
 /* 内部 API 认证头 */
 function internalHeaders(): Record<string, string> {
-  const token = process.env.SHIPGUARD_INTERNAL_API_TOKEN ?? "test_internal_token";
+  const token = process.env.SHIPGUARD_INTERNAL_API_TOKEN ?? "";
   return { "X-ShipGuard-Internal-Token": token };
 }
 

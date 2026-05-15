@@ -49,19 +49,19 @@
 | `shipguard_web` health | `healthy` | local health probe passed after redeploy |
 | `shipguard_worker` | running | running after redeploy |
 | report URL unauthenticated | redirect to OAuth | browser OAuth flow uses GitHub callback URL on the current Web tunnel |
-| report URL after OAuth | report content | rendered as `Xss1999`, including Template Rules and ChangeGraph sections |
+| report URL after OAuth | report content | rendered as `your-username`, including Template Rules and ChangeGraph sections |
 
 ## High-Risk PR Validation
 
 | Field | Value |
 |---|---|
 | PR number | `#2` |
-| PR URL | `https://github.com/Xss1999/ShipGuard-Agent/pull/2` |
+| PR URL | `https://github.com/your-username/ShipGuard-Agent/pull/2` |
 | Branch | `shipguard-alpha-migration-no-rollback-20260506 -> dev` |
 | Head SHA | `f86fcd7f64c539ffbf88e7a4a250b2bc8fb26879` |
 | Delivery id | `sprint8-validation-pr2-20260506204515` |
 | Initial webhook note | signed synthetic webhook, because the real GitHub webhook did not arrive on the current API tunnel |
-| Job id | `job_pr_repo_1227855897_2_f86fcd7f64c539ffbf88e7a4a250b2bc8fb26879_manual_35f5c563_c00f_46d5_bd5b_eefef26387d0` |
+| Job id | `job_pr_test-repo_2_f86fcd7f64c539ffbf88e7a4a250b2bc8fb26879_manual_35f5c563_c00f_46d5_bd5b_eefef26387d0` |
 | Report id | `report_973553c314ff1000d503a861` |
 | Rule matched | `migration_rollback_required`, match count `1` |
 | Recommendation | `needs_fix` |
@@ -80,7 +80,7 @@ that word and manual rerun produced the valid report above.
 | Step | Expected | Actual |
 |---|---|---|
 | Disable migration rule | settings show disabled | `migration_rollback_required=false` |
-| Rerun same PR | no migration rule match | job `job_pr_repo_1227855897_2_f86fcd7f64c539ffbf88e7a4a250b2bc8fb26879_manual_6af7ff23_1b9c_44b2_a31a_e8e904407636`, report `report_715f2a3f906413e778e402fe`, match count `0` |
+| Rerun same PR | no migration rule match | job `job_pr_test-repo_2_f86fcd7f64c539ffbf88e7a4a250b2bc8fb26879_manual_6af7ff23_1b9c_44b2_a31a_e8e904407636`, report `report_715f2a3f906413e778e402fe`, match count `0` |
 | Re-enable migration rule | all rules enabled | restored `migration_rollback_required=true` and default template rules enabled |
 
 ## Notes

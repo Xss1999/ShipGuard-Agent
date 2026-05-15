@@ -9,7 +9,7 @@ import { createCipheriv, createDecipheriv, randomBytes, scryptSync } from "crypt
 const ALGORITHM = "aes-256-gcm";
 const IV_LENGTH = 12; // 96 bits
 const KEY_LENGTH = 32; // 256 bits
-const SALT = process.env.SHIPGUARD_ENCRYPTION_SALT ?? "shipguard-salt-fallback-dev-only";
+const SALT = process.env.SHIPGUARD_ENCRYPTION_SALT ?? "";
 
 if (!process.env.SHIPGUARD_ENCRYPTION_SALT) {
   console.warn("[ShipGuard] WARNING: SHIPGUARD_ENCRYPTION_SALT not set. Using fallback salt. Set this in production!");

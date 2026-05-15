@@ -1,5 +1,5 @@
 param(
-  [string]$HostAddress = "YOUR_SERVER_IP"
+  [string]$HostAddress = "localhost"
 )
 
 $ports = @(22, 5432, 55432, 6379, 56379)

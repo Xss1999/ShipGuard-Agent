@@ -19,7 +19,7 @@
 | 2026-05-07 | Recreated `shipguard_api`, `shipguard_worker`, `shipguard_web` | Health checks passed |
 | 2026-05-07 | Updated GitHub App webhook config through `/app/hook/config` | `200`; URL changed from old API tunnel to current API tunnel |
 | 2026-05-07 | Checked Report OAuth start | GitHub returned `Invalid Redirect URI`; callback URL still needs GitHub App UI update |
-| 2026-05-07 | Rechecked Report Detail after callback URL update | Passed; report rendered on current Web tunnel as `Signed in as Xss1999` |
+| 2026-05-07 | Rechecked Report Detail after callback URL update | Passed; report rendered on current Web tunnel as `Signed in as your-username` |
 
 ## Real Delivery Records
 

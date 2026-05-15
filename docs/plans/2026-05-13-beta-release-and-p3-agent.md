@@ -4,7 +4,7 @@
 
 **Goal:** 完成 Beta 发布验证，修复遗留问题，推进 P3 Agent 编排功能。
 
-**Server:** YOUR_SERVER_IP (CentOS 7, root/<redacted>)
+**Server:** YOUR_SERVER_IP (CentOS 7)
 **Current Commit:** `679b5f6`
 **Completion Status:** P0-P2 ~100%, P3 (Agent Runner 基础) ~30%, P4-P7 Beta 加固 ~100%
 
@@ -285,7 +285,7 @@ Phase 10 (UX):       Task 23-24    — 依赖 Phase 7 验证通过
 
 ## 关键约束（不变）
 
-- **Server:** YOUR_SERVER_IP (CentOS 7, root/<redacted>)
+- **Server:** YOUR_SERVER_IP (CentOS 7)
 - **不要删除或修改服务器上的其他服务数据**
 - **不要启用 PR 评论写入**
 - **Agent 不得写入真实仓库、推送分支或创建 draft PRs**

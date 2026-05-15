@@ -18,3 +18,14 @@ coverage/
 *.tsbuildinfo
 *.private-key.pem
 sprint16-deploy.zip
+
+# 临时文件和构建产物
+tmp_*/
+*.tar
+*.zip
+.opencode/
+
+# 密钥和证书
+*.pem
+*.key
+*.cert

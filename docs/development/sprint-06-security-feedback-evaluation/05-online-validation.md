@@ -59,9 +59,9 @@ API smoke:
 Manual rerun:
 
 - PR: `#1`
-- Pull request id: `pr_repo_1227855897_1`
+- Pull request id: `pr_test-repo_1`
 - Head SHA: `0b7c0b675a6e1267bc8d1787d68aa59eca78c9e0`
-- Job id: `job_pr_repo_1227855897_1_0b7c0b675a6e1267bc8d1787d68aa59eca78c9e0_manual_d0e178d5_81eb_4722_9d92_1fb7b00df680`
+- Job id: `job_pr_test-repo_1_0b7c0b675a6e1267bc8d1787d68aa59eca78c9e0_manual_d0e178d5_81eb_4722_9d92_1fb7b00df680`
 - Final job status: `succeeded`
 - Retry count: `0`
 

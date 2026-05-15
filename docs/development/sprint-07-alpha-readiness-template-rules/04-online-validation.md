@@ -110,11 +110,11 @@ Current quick tunnel URLs from ShipGuard cloudflared logs:
   - Success rate: `0.75`
   - GitHub Check publish failures: `0`
   - Feedback total: `2`
-- `GET /api/v1/repositories/repo_1227855897/settings` without internal token:
+- `GET /api/v1/repositories/test-repo/settings` without internal token:
   `401`
 - Same settings endpoint with internal token: `200`, ruleset
   `template_rules_v1`
-- `GET /api/v1/repositories/repo_1227855897/rules`: `200`, all four built-in
+- `GET /api/v1/repositories/test-repo/rules`: `200`, all four built-in
   rules enabled
 - `shipguard_api` health: `healthy`
 - `shipguard_web` health: `healthy`
@@ -125,9 +125,9 @@ Current quick tunnel URLs from ShipGuard cloudflared logs:
 ## Manual Rerun Validation
 
 - PR: `#1`
-- Pull request id: `pr_repo_1227855897_1`
+- Pull request id: `pr_test-repo_1`
 - Job id:
-  `job_pr_repo_1227855897_1_0b7c0b675a6e1267bc8d1787d68aa59eca78c9e0_manual_0a00eb02_f1e0_499c_a5df_cd94625b4b14`
+  `job_pr_test-repo_1_0b7c0b675a6e1267bc8d1787d68aa59eca78c9e0_manual_0a00eb02_f1e0_499c_a5df_cd94625b4b14`
 - Final status: `succeeded`
 - Retry count: `0`
 - Report id: `report_6891c836ddac2af6f67d27cc`

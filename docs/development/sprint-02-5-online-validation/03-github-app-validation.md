@@ -19,9 +19,9 @@
 - GitHub App auth probe succeeded:
   - App slug: `shipguard-agent`
   - App name: `ShipGuard-Agent`
-  - Installation account: `Xss1999`
+  - Installation account: `your-username`
   - Installation repository selection: `selected`
-  - Installed repository: `Xss1999/ShipGuard-Agent`
+  - Installed repository: `your-username/ShipGuard-Agent`
 
 ## GitHub App Permission Gap
 
@@ -59,7 +59,7 @@ PR webhook can arrive:
   - Pull request
 
 After permission/event changes, GitHub may require reinstalling or approving the
-updated installation for `Xss1999/ShipGuard-Agent`.
+updated installation for `your-username/ShipGuard-Agent`.
 
 ## Permission Update Preflight
 
@@ -76,14 +76,14 @@ App subscribed events now include:
 pull_request
 ```
 
-The existing installation for `Xss1999` still reports the old granted
+The existing installation for `your-username` still reports the old granted
 permissions:
 
 ```json
 {"contents":"write","metadata":"read"}
 ```
 
-Calling `GET /repos/Xss1999/ShipGuard-Agent/pulls` with the installation token
+Calling `GET /repos/your-username/ShipGuard-Agent/pulls` with the installation token
 returned `403 Resource not accessible by integration` and GitHub's accepted
 permissions header indicated `pull_requests=read` is required. This means the
 App registration has been updated, but the installation still needs to approve
@@ -101,13 +101,13 @@ Installation events:
 pull_request
 ```
 
-`GET /repos/Xss1999/ShipGuard-Agent/pulls` with the installation token returned
+`GET /repos/your-username/ShipGuard-Agent/pulls` with the installation token returned
 successfully.
 
 ## PR E2E Result
 
 - Test PR: `#1`
-- Repository: `Xss1999/ShipGuard-Agent`
+- Repository: `your-username/ShipGuard-Agent`
 - Branch: `shipguard-e2e-pr-opened-20260504`
 - `pull_request.opened` delivery:
   - Delivery ID: `1a746390-477f-11f1-838b-1389fe728e96`
@@ -119,7 +119,7 @@ successfully.
   - Head SHA: `826694bd947401b92b9e939c94f0cebf3387d4d1`
   - Result: processed successfully.
   - Analysis job:
-    `job_pr_repo_1227855897_1_826694bd947401b92b9e939c94f0cebf3387d4d1`
+    `job_pr_test-repo_1_826694bd947401b92b9e939c94f0cebf3387d4d1`
   - Job status: `succeeded`
   - Context version: `pr_context_v1`
   - Context complete: `true`
@@ -132,7 +132,7 @@ successfully.
 
 ## Test Repository
 
-- Repository: `Xss1999/ShipGuard-Agent`
+- Repository: `your-username/ShipGuard-Agent`
 - Pull request for `opened`: `#1`
 - Pull request update for `synchronize`: `#1`
 

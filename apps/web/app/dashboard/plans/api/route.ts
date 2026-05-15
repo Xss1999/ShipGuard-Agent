@@ -30,7 +30,7 @@ export async function GET(request: NextRequest) {
     process.env.NEXT_PUBLIC_API_BASE_URL ??
     "http://localhost:3001";
 
-  const token = process.env.SHIPGUARD_INTERNAL_API_TOKEN ?? "test_internal_token";
+  const token = process.env.SHIPGUARD_INTERNAL_API_TOKEN ?? "";
   const headers: Record<string, string> = {
     "X-ShipGuard-Internal-Token": token,
     "x-shipguard-user-id": stableUserId("github", session.githubId),

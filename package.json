@@ -2,6 +2,20 @@
   "name": "shipguard-agent",
   "version": "0.1.0",
   "private": true,
+  "license": "MIT",
+  "description": "AI-Powered GitHub PR Trust Review System — automated security analysis, DeepSeek-backed code review, and GitHub Checks integration",
+  "keywords": ["github", "pr-review", "code-review", "security", "deepseek", "ai", "automated-review", "shipguard"],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Xss1999/ShipGuard-Agent.git"
+  },
+  "homepage": "https://github.com/Xss1999/ShipGuard-Agent#readme",
+  "bugs": {
+    "url": "https://github.com/Xss1999/ShipGuard-Agent/issues"
+  },
+  "engines": {
+    "node": ">=24"
+  },
   "packageManager": "pnpm@10.33.2",
   "scripts": {
     "build": "tsc -p packages/shared/tsconfig.json && tsc -p apps/api/tsconfig.build.json && tsc -p apps/worker/tsconfig.build.json && tsc -p apps/agent-runner/tsconfig.build.json && pnpm --filter @shipguard/web build",

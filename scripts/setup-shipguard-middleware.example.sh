@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Run on YOUR_SERVER_IP only after confirming it will not conflict with other projects.
+# Run on your server only after confirming it will not conflict with other projects.
 # This script creates only shipguard_* resources.
 
 docker network create shipguard_net 2>/dev/null || true

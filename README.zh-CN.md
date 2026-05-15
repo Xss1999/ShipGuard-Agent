@@ -409,4 +409,4 @@ pnpm typecheck     # 类型检查
 
 ## 许可证
 
-Private — All rights reserved.
+本项目基于 [MIT 协议](./LICENSE) 开源。

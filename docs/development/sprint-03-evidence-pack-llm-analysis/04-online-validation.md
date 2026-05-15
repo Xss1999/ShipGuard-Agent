@@ -93,7 +93,7 @@ Completed on 2026-05-04.
 Database result:
 
 - Analysis job:
-  `job_pr_repo_1227855897_1_0b7c0b675a6e1267bc8d1787d68aa59eca78c9e0`.
+  `job_pr_test-repo_1_0b7c0b675a6e1267bc8d1787d68aa59eca78c9e0`.
 - Job status: `succeeded`.
 - Context version: `pr_context_v1`.
 - Report:
@@ -101,12 +101,12 @@ Database result:
 - Report risk level: `low`.
 - Report recommendation: `safe_to_merge`.
 - PR latest report:
-  `pr_repo_1227855897_1 -> report_1cce66e2760f2573596b3ab8`.
+  `pr_test-repo_1 -> report_1cce66e2760f2573596b3ab8`.
 
 API result:
 
 - `GET /api/v1/analysis-jobs/{job_id}/report`: `200 OK`.
-- `GET /api/v1/pull-requests/pr_repo_1227855897_1/latest-report`: `200 OK`.
+- `GET /api/v1/pull-requests/pr_test-repo_1/latest-report`: `200 OK`.
 - API response model info:
   - provider: `deepseek`
   - interface: `openai_compatible`

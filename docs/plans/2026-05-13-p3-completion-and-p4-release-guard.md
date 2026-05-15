@@ -8,7 +8,7 @@
 
 **Tech Stack:** TypeScript, NestJS, Next.js 14, Prisma 7.8, PostgreSQL, BullMQ, Octokit, DeepSeek LLM
 
-**Server:** YOUR_SERVER_IP (CentOS 7, root/<redacted>)
+**Server:** YOUR_SERVER_IP (CentOS 7)
 **Current Commit:** 待定 (Task 20-24 已部署)
 
 ---

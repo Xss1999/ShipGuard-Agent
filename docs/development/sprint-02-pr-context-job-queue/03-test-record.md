@@ -3,7 +3,7 @@
 ## Local Commands
 
 ```powershell
-$env:DATABASE_URL='postgresql://shipguard_app:CHANGE_ME_DB_PASSWORD@YOUR_SERVER_IP:5432/shipguard_agent?schema=public'
+$env:DATABASE_URL='postgresql://shipguard_app:YOUR_DB_PASSWORD@localhost:5432/shipguard_agent?schema=public'
 npx pnpm@10.33.2 prisma:generate
 npx pnpm@10.33.2 test
 npx pnpm@10.33.2 typecheck

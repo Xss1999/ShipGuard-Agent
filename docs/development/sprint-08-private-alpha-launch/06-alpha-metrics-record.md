@@ -4,7 +4,7 @@
 
 - Week: 2026-05-06
 - Pilot owner: internal validation
-- Repositories: `Xss1999/ShipGuard-Agent`
+- Repositories: `your-username/ShipGuard-Agent`
 
 ## Aggregate Metrics
 

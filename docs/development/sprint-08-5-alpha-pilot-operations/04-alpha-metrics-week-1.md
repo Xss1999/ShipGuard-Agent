@@ -3,7 +3,7 @@
 ## Window
 
 - Date: 2026-05-07
-- Repositories: `Xss1999/ShipGuard-Agent`
+- Repositories: `your-username/ShipGuard-Agent`
 - Pilot contacts: internal validation; external pilot reviewers pending
 
 ## Metrics

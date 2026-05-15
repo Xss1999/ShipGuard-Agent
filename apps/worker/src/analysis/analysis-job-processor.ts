@@ -614,6 +614,6 @@ function checkRecordId(reportId: string): string {
 
 function reportDetailsUrl(reportId: string): string {
   const baseUrl =
-    process.env.SHIPGUARD_PUBLIC_WEB_BASE_URL ?? "https://shipguard.local";
+    process.env.SHIPGUARD_PUBLIC_WEB_BASE_URL ?? "http://localhost:3002";
   return `${baseUrl.replace(/\/+$/, "")}/reports/${reportId}`;
 }

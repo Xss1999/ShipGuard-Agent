@@ -74,5 +74,5 @@ function internalApiToken(): string {
   if (configured && configured.trim() !== "") {
     return configured;
   }
-  return process.env.NODE_ENV === "production" ? "" : "test_internal_token";
+  return "";
 }

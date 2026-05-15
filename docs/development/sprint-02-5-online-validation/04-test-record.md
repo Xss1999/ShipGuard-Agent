@@ -93,9 +93,9 @@ smoke-signed-20260504-0454|ping||2026-05-04 04:55:54.464+00
   - `app_slug=shipguard-agent`
   - `app_name=ShipGuard-Agent`
 - `GET /app/installations` returned one installation:
-  - Installation account: `Xss1999`
+  - Installation account: `your-username`
   - Installation id: recorded in server output but not needed for docs.
-  - Installed repository: `Xss1999/ShipGuard-Agent`
+  - Installed repository: `your-username/ShipGuard-Agent`
 - Current permissions returned by GitHub:
 
 ```json
@@ -116,7 +116,7 @@ smoke-signed-20260504-0454|ping||2026-05-04 04:55:54.464+00
   - App events: `pull_request`
   - Installation permissions:
     `{"contents":"write","metadata":"read"}`
-  - `GET /repos/Xss1999/ShipGuard-Agent/pulls` with the installation token
+  - `GET /repos/your-username/ShipGuard-Agent/pulls` with the installation token
     returned `403 Resource not accessible by integration`; accepted permissions
     header: `pull_requests=read`.
 - After approving the updated installation permissions, the installation token
@@ -124,7 +124,7 @@ smoke-signed-20260504-0454|ping||2026-05-04 04:55:54.464+00
   - Installation permissions:
     `{"checks":"read","contents":"write","metadata":"read","statuses":"read","pull_requests":"read"}`
   - Installation events: `pull_request`
-  - `GET /repos/Xss1999/ShipGuard-Agent/pulls`: succeeded.
+  - `GET /repos/your-username/ShipGuard-Agent/pulls`: succeeded.
 
 ## PR E2E
 
@@ -152,9 +152,9 @@ smoke-signed-20260504-0454|ping||2026-05-04 04:55:54.464+00
   - Head SHA: `826694bd947401b92b9e939c94f0cebf3387d4d1`
   - Processed at: `2026-05-04 06:16:54.002+00`
   - PR row:
-    `pr_repo_1227855897_1|1|826694bd947401b92b9e939c94f0cebf3387d4d1|open`
+    `pr_test-repo_1|1|826694bd947401b92b9e939c94f0cebf3387d4d1|open`
   - Analysis job:
-    `job_pr_repo_1227855897_1_826694bd947401b92b9e939c94f0cebf3387d4d1`
+    `job_pr_test-repo_1_826694bd947401b92b9e939c94f0cebf3387d4d1`
   - Job status: `succeeded`
   - Context row:
     `ctx_30129b5cad2b387ec92be88a`
@@ -168,13 +168,13 @@ smoke-signed-20260504-0454|ping||2026-05-04 04:55:54.464+00
     - unverified areas: `0`
     - fetch errors: `0`
 - API checks:
-  - `GET /api/v1/organizations`: returned `org_xss1999`.
-  - `GET /api/v1/orgs/org_xss1999/repositories`: returned
-    `repo_1227855897`.
-  - `GET /api/v1/repositories/repo_1227855897/pull-requests`: returned PR `#1`.
-  - `GET /api/v1/pull-requests/pr_repo_1227855897_1`: returned PR detail with
+  - `GET /api/v1/organizations`: returned `test-org`.
+  - `GET /api/v1/orgs/test-org/repositories`: returned
+    `test-repo`.
+  - `GET /api/v1/repositories/test-repo/pull-requests`: returned PR `#1`.
+  - `GET /api/v1/pull-requests/pr_test-repo_1`: returned PR detail with
     head SHA `826694bd947401b92b9e939c94f0cebf3387d4d1`.
-  - `GET /api/v1/analysis-jobs/job_pr_repo_1227855897_1_826694bd947401b92b9e939c94f0cebf3387d4d1`:
+  - `GET /api/v1/analysis-jobs/job_pr_test-repo_1_826694bd947401b92b9e939c94f0cebf3387d4d1`:
     returned `status=succeeded`, `context_version=pr_context_v1`, and no error.
 - Redelivery:
   - GitHub redelivery API for the successful `synchronize` delivery returned
@@ -182,8 +182,8 @@ smoke-signed-20260504-0454|ping||2026-05-04 04:55:54.464+00
   - Counts after redelivery:
     - delivery events for
       `d74fc030-4780-11f1-8177-f75020ea4bce`: `1`
-    - analysis jobs for PR `pr_repo_1227855897_1`: `1`
-    - PR contexts for PR `pr_repo_1227855897_1`: `1`
+    - analysis jobs for PR `pr_test-repo_1`: `1`
+    - PR contexts for PR `pr_test-repo_1`: `1`
 
 ## Blockers
 

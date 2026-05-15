@@ -20,7 +20,7 @@ function apiBaseUrl(): string {
 }
 
 function internalToken(): string {
-  return process.env.SHIPGUARD_INTERNAL_API_TOKEN ?? "test_internal_token";
+  return process.env.SHIPGUARD_INTERNAL_API_TOKEN ?? "";
 }
 
 export async function GET(request: NextRequest) {

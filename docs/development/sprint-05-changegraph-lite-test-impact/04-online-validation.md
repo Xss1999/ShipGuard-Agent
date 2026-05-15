@@ -45,13 +45,13 @@ Migration result:
 
 Target PR:
 
-- Repository: `Xss1999/ShipGuard-Agent`
+- Repository: `your-username/ShipGuard-Agent`
 - PR: `#1`
-- PR id: `pr_repo_1227855897_1`
+- PR id: `pr_test-repo_1`
 
 Final manual rerun:
 
-- Job id: `job_pr_repo_1227855897_1_0b7c0b675a6e1267bc8d1787d68aa59eca78c9e0_manual_17667634_3f95_404d_93de_74ecaee0172c`
+- Job id: `job_pr_test-repo_1_0b7c0b675a6e1267bc8d1787d68aa59eca78c9e0_manual_17667634_3f95_404d_93de_74ecaee0172c`
 - Final status: `succeeded`
 - `context_version`: `pr_context_v1`
 - `error_code`: empty

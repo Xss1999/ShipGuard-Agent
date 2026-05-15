@@ -89,7 +89,7 @@ Real values must be stored outside Git:
   Redis, cloudflared, or non-ShipGuard services.
 - Signed webhook smoke now succeeds through the public tunnel.
 - GitHub App credentials are valid and can list the installed repository
-  `Xss1999/ShipGuard-Agent`.
+  `your-username/ShipGuard-Agent`.
 - GitHub sent a real `ping` delivery after the webhook URL and secret were
   updated in GitHub settings; ShipGuard verified and stored it.
 - GitHub App registration now reports `pull_request` subscription and PR-related
