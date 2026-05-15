@@ -141,6 +141,14 @@ export class RbacGuard implements CanActivate {
       if (task) return task.organizationId;
     }
 
+    // 当路由参数中无法解析时，尝试从请求体中提取 report_id
+    // 适用于 POST /api/v1/agent-tasks 等无 :orgId 参数的端点
+    const body = (request as any).body ?? {};
+    if (typeof body.report_id === "string" && body.report_id.length > 0) {
+      const report = await this.store.getAnalysisReport(body.report_id);
+      if (report) return report.organizationId;
+    }
+
     return null;
   }
 }
