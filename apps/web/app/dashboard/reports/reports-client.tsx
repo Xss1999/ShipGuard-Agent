@@ -55,39 +55,22 @@ export function ReportsClient({
     return () => document.removeEventListener("mousedown", handleClick);
   }, [exportOpen]);
 
-  const buildUrl = useCallback(
-    (cursor?: string) => {
-      const params = new URLSearchParams();
-      params.set("limit", "20");
-      if (riskLevel) params.set("risk_level", riskLevel);
-      if (repoId) params.set("repository_id", repoId);
-      if (recommendation) params.set("recommendation", recommendation);
-      if (findingSeverity) params.set("finding_severity", findingSeverity);
-      if (sort !== "newest") params.set("sort", sort);
-      if (cursor) params.set("cursor", cursor);
-      return `/api/v1/orgs/${orgId}/reports?${params.toString()}`;
-    },
-    [orgId, riskLevel, repoId, recommendation, findingSeverity, sort]
-  );
-
   const doFetch = useCallback(
     async (cursor?: string, append?: boolean) => {
       setLoading(true);
       setError("");
       try {
-        const baseUrl = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:3001";
-        const internalUrl =
-          process.env.SHIPGUARD_API_INTERNAL_URL ?? process.env.SHIPGUARD_API_BASE_URL ?? baseUrl;
-        const token = process.env.NEXT_PUBLIC_SHIPGUARD_INTERNAL_API_TOKEN;
+        const params = new URLSearchParams();
+        params.set("orgId", orgId);
+        params.set("limit", "20");
+        if (riskLevel) params.set("risk_level", riskLevel);
+        if (repoId) params.set("repository_id", repoId);
+        if (recommendation) params.set("recommendation", recommendation);
+        if (findingSeverity) params.set("finding_severity", findingSeverity);
+        if (sort !== "newest") params.set("sort", sort);
+        if (cursor) params.set("cursor", cursor);
 
-        const url = `${internalUrl.replace(/\/+$/, "")}${buildUrl(cursor)}`;
-        const userId = gid != null ? stableUserId("github", gid) : login;
-
-        const res = await fetch(url, {
-          headers: {
-            "X-ShipGuard-Internal-Token": token ?? "",
-            "x-shipguard-user-id": userId
-          },
+        const res = await fetch(`/dashboard/reports/api?${params.toString()}`, {
           cache: "no-store"
         });
         if (!res.ok) {
@@ -109,7 +92,7 @@ export function ReportsClient({
         setLoading(false);
       }
     },
-    [buildUrl, gid, login]
+    [orgId, riskLevel, repoId, recommendation, findingSeverity, sort]
   );
 
   function applyFilters() {
@@ -393,11 +376,4 @@ function formatRec(rec: string): string {
     .join(" ");
 }
 
-function stableUserId(provider: string, providerUserId: string | number): string {
-  const normalized = String(providerUserId)
-    .trim()
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "_")
-    .replace(/^_+|_+$/g, "");
-  return `user_${provider}_${normalized || "unknown"}`;
-}
+

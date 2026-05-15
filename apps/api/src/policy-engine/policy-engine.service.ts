@@ -3,7 +3,7 @@
 // 负责策略的 CRUD、从模板创建、DSL 校验等
 // ============================================================================
 
-import { Injectable, Logger } from "@nestjs/common";
+import { Injectable, Inject, Logger } from "@nestjs/common";
 import { randomUUID } from "node:crypto";
 import { stableId } from "../ids";
 import { PolicyEvaluatorService } from "./policy-evaluator.service";
@@ -23,6 +23,11 @@ import {
   isValidCondition,
 } from "./policy-models";
 import type { PolicyOperator } from "./policy-models";
+import {
+  SHIPGUARD_STORE,
+  type ShipGuardStore,
+  type PolicyRecord as PortPolicyRecord,
+} from "../persistence/shipguard-store.port";
 
 /** 所有合法的操作符 */
 const VALID_OPERATORS: PolicyOperator[] = [
@@ -37,22 +42,50 @@ function isValidOperator(op: unknown): op is PolicyOperator {
 }
 
 // ============================================================================
-// TODO: 后续接入 SHIPGUARD_STORE 持久化
-// 当前使用内存 Map 存储，完整实现需：
-//   1. 在 shipguard-store.port.ts 添加 PolicyStore 接口方法
-//   2. 在 prisma-shipguard-store.ts 实现 Prisma 持久化
-//   3. 在 prisma/schema.prisma 添加 Policy 模型
+// 持久化存储 —— 通过 SHIPGUARD_STORE 接入 Prisma
 // ============================================================================
 
-/** 内存策略存储（临时方案） */
-const policyStore = new Map<string, PolicyRecord>();
+// ---- 端口 ↔ 本地类型转换 ----
+
+/** 将本地 PolicyRecord 转为端口层 PolicyRecord（持久化格式） */
+function toPortPolicy(record: PolicyRecord): Omit<PortPolicyRecord, "createdAt" | "updatedAt"> {
+  return {
+    id: record.id,
+    organizationId: record.organizationId,
+    name: record.name,
+    description: record.description,
+    condition: record.condition as unknown,
+    action: record.action,
+    severity: record.severity,
+    enabled: record.enabled,
+    version: record.version,
+  };
+}
+
+/** 将端口层 PolicyRecord 转为本地 PolicyRecord（带类型收窄） */
+function fromPortPolicy(port: PortPolicyRecord): PolicyRecord {
+  return {
+    id: port.id,
+    organizationId: port.organizationId,
+    name: port.name,
+    description: port.description,
+    condition: (port.condition as PolicyCondition[]) ?? [],
+    action: port.action as PolicyRecord["action"],
+    severity: port.severity as PolicyRecord["severity"],
+    enabled: port.enabled,
+    version: port.version,
+    createdAt: port.createdAt,
+    updatedAt: port.updatedAt,
+  };
+}
 
 @Injectable()
 export class PolicyEngineService {
   private readonly logger = new Logger(PolicyEngineService.name);
 
   constructor(
-    private readonly evaluator: PolicyEvaluatorService
+    private readonly evaluator: PolicyEvaluatorService,
+    @Inject(SHIPGUARD_STORE) private readonly store: ShipGuardStore,
   ) {}
 
   // ---- 策略 CRUD ----
@@ -86,14 +119,14 @@ export class PolicyEngineService {
       updatedAt: now,
     };
 
-    // TODO: 替换为 this.store.createPolicy(record)
-    policyStore.set(policyId, record);
+    const persisted = await this.store.createPolicy(toPortPolicy(record));
+    const result = fromPortPolicy(persisted);
 
     this.logger.log(
       `创建策略 ${policyId}: "${record.name}" (action=${record.action}, severity=${record.severity}, conditions=${record.condition.length})`
     );
 
-    return record;
+    return result;
   }
 
   /**
@@ -128,14 +161,26 @@ export class PolicyEngineService {
       updatedAt: now,
     };
 
-    // TODO: 替换为 this.store.updatePolicy(policyId, updated)
-    policyStore.set(policyId, updated);
+    const persisted = await this.store.updatePolicy(policyId, {
+      name: updated.name,
+      description: updated.description,
+      condition: updated.condition as unknown,
+      action: updated.action,
+      severity: updated.severity,
+      enabled: updated.enabled,
+      version: updated.version,
+      updatedAt: now,
+    });
+
+    if (!persisted) {
+      throw new Error(`策略不存在: ${policyId}`);
+    }
 
     this.logger.log(
       `更新策略 ${policyId}: 版本 ${updated.version}`
     );
 
-    return updated;
+    return fromPortPolicy(persisted);
   }
 
   /**
@@ -147,14 +192,12 @@ export class PolicyEngineService {
       throw new Error(`策略不存在: ${policyId}`);
     }
 
-    // TODO: 替换为 this.store.softDeletePolicy(policyId)
-    const disabled: PolicyRecord = {
-      ...existing,
+    // 软删除：通过 updatePolicy 设置 enabled = false
+    await this.store.updatePolicy(policyId, {
       enabled: false,
       version: existing.version + 1,
       updatedAt: new Date(),
-    };
-    policyStore.set(policyId, disabled);
+    });
 
     this.logger.log(`软删除策略 ${policyId}`);
   }
@@ -163,8 +206,9 @@ export class PolicyEngineService {
    * 获取单条策略
    */
   async getPolicy(policyId: string): Promise<PolicyRecord | null> {
-    // TODO: 替换为 this.store.getPolicy(policyId)
-    return policyStore.get(policyId) ?? null;
+    const persisted = await this.store.getPolicy(policyId);
+    if (!persisted) return null;
+    return fromPortPolicy(persisted);
   }
 
   /**
@@ -177,16 +221,14 @@ export class PolicyEngineService {
   ): Promise<PolicyListResult> {
     const limit = Math.min(Math.max(pagination?.limit ?? 20, 1), 100);
 
-    // TODO: 替换为 this.store.listPolicies(orgId, filters, pagination)
-    // 当前内存实现
-    let allPolicies = Array.from(policyStore.values()).filter(
-      (p) => p.organizationId === orgId
-    );
+    // 从持久化存储获取
+    const portPolicies = await this.store.listPolicies(orgId, {
+      enabled: filters?.enabled,
+    });
 
-    // 应用过滤器
-    if (filters?.enabled !== undefined) {
-      allPolicies = allPolicies.filter((p) => p.enabled === filters.enabled);
-    }
+    let allPolicies = portPolicies.map(fromPortPolicy);
+
+    // 应用本地过滤器（store 不支持的过滤维度）
     if (filters?.action) {
       allPolicies = allPolicies.filter((p) => p.action === filters.action);
     }
@@ -276,10 +318,11 @@ export class PolicyEngineService {
     orgId: string,
     context: PolicyEvaluationContext
   ): Promise<PolicyEvaluationSummary> {
-    // TODO: 替换为 this.store.listPolicies(orgId, { enabled: true })
-    const policies = Array.from(policyStore.values()).filter(
-      (p) => p.organizationId === orgId && p.enabled
-    );
+    // 从持久化存储获取启用策略
+    const portPolicies = await this.store.listPolicies(orgId, {
+      enabled: true,
+    });
+    const policies = portPolicies.map(fromPortPolicy);
 
     return this.evaluator.evaluatePolicies(orgId, policies, context);
   }
@@ -288,10 +331,10 @@ export class PolicyEngineService {
    * 获取组织的所有启用策略（供外部模块调用评估）
    */
   async getEnabledPolicies(orgId: string): Promise<PolicyRecord[]> {
-    // TODO: 替换为 this.store.listPolicies(orgId, { enabled: true })
-    return Array.from(policyStore.values()).filter(
-      (p) => p.organizationId === orgId && p.enabled
-    );
+    const portPolicies = await this.store.listPolicies(orgId, {
+      enabled: true,
+    });
+    return portPolicies.map(fromPortPolicy);
   }
 
   // ---- 校验逻辑 ----

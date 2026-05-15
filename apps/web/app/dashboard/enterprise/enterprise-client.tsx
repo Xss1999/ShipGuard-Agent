@@ -187,6 +187,8 @@ function SsoTab({ orgId }: { orgId: string }) {
               value={form.entry_point}
               onChange={(v) => setForm({ ...form, entry_point: v })}
               placeholder="https://idp.example.com/sso"
+              type="url"
+              required
             />
 
             <FormField
@@ -209,6 +211,8 @@ function SsoTab({ orgId }: { orgId: string }) {
               value={form.callback_url}
               onChange={(v) => setForm({ ...form, callback_url: v })}
               placeholder="https://your-app.com/auth/sso/callback"
+              type="url"
+              required
             />
 
             <div style={{ display: "flex", alignItems: "center", gap: 12, marginTop: 16 }}>
@@ -606,8 +610,9 @@ function LlmTab({ orgId }: { orgId: string }) {
               label="API Key"
               value={form.api_key}
               onChange={(v) => setForm({ ...form, api_key: v })}
-              placeholder="sk-••••••••"
-              type="password"
+              placeholder="sk-..."
+              minLength={8}
+              required
             />
 
             <FormField
@@ -900,7 +905,10 @@ function FormField({
   onChange,
   placeholder,
   type = "text",
-  textarea = false
+  textarea = false,
+  required: isRequired = false,
+  minLength: minLen,
+  maxLength: maxLen
 }: {
   label: string;
   value: string;
@@ -908,16 +916,22 @@ function FormField({
   placeholder?: string;
   type?: string;
   textarea?: boolean;
+  required?: boolean;
+  minLength?: number;
+  maxLength?: number;
 }) {
   return (
     <div style={{ marginBottom: 12 }}>
-      <label style={labelStyle}>{label}</label>
+      <label style={labelStyle}>{label}{isRequired ? <span style={{ color: "var(--danger)" }}> *</span> : null}</label>
       {textarea ? (
         <textarea
           value={value}
           onChange={(e) => onChange(e.target.value)}
           placeholder={placeholder}
           rows={4}
+          required={isRequired}
+          minLength={minLen}
+          maxLength={maxLen}
           style={{
             ...inputStyle,
             resize: "vertical",
@@ -932,6 +946,9 @@ function FormField({
           value={value}
           onChange={(e) => onChange(e.target.value)}
           placeholder={placeholder}
+          required={isRequired}
+          minLength={minLen}
+          maxLength={maxLen}
           style={inputStyle}
         />
       )}

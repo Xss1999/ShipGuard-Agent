@@ -7,6 +7,7 @@ import {
   SummaryOutput
 } from "./evidence-pack";
 import { CostTracker } from "./cost-tracker";
+import { logger } from "../structured-logger";
 import {
   AnalysisJobExecutionBundle,
   AnalysisReportRecord,
@@ -514,9 +515,7 @@ function validateLlmOutput(
     const details = (summaryResult.error.issues as Array<{ message: string; path: (string | number)[] }>)
       .map((i) => `${i.path.join(".")}: ${i.message}`)
       .join("; ");
-    console.error(
-      `[LlmAnalysisEngine] Summary schema validation failure: ${details}`
-    );
+    logger.error("LlmAnalysisEngine", "Summary schema validation failure", { details });
     // 不抛异常 — 让 composeAnalysisReport 的 require* 函数抛出更具体的错误
   }
 
@@ -525,9 +524,7 @@ function validateLlmOutput(
     const details = (riskResult.error.issues as Array<{ message: string; path: (string | number)[] }>)
       .map((i) => `${i.path.join(".")}: ${i.message}`)
       .join("; ");
-    console.error(
-      `[LlmAnalysisEngine] Risk findings schema validation failure: ${details}`
-    );
+    logger.error("LlmAnalysisEngine", "Risk findings schema validation failure", { details });
     // 不抛异常 — 让 composeAnalysisReport 中的 normalizeFindings 抛出更具体的错误
   }
 }

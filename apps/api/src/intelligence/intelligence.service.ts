@@ -11,7 +11,12 @@ import {
 } from "../persistence/shipguard-store.port";
 import type { ShipGuardStore } from "../persistence/shipguard-store.port";
 import type {
+  AnalysisFindingDto,
+} from "@shipguard/shared";
+import type {
   AnalysisReportRecord,
+  OrganizationMemberRecord,
+  PullRequestRecord,
   RepositoryRecord,
 } from "../persistence/shipguard-store.port";
 import {
@@ -163,8 +168,6 @@ export class IntelligenceService {
     }
 
     // 按 AI/Human 分类
-    // TODO: 在 AnalysisReportRecord 中添加 isAIGenerated 字段
-    // 当前通过 evidencePack 中的 ai_assist_level 标识 AI 参与程度
     const aiReports = allReports.filter((r) => this.isAIAssisted(r));
     const humanReports = allReports.filter((r) => !this.isAIAssisted(r));
 
@@ -180,13 +183,13 @@ export class IntelligenceService {
       ? humanReports.reduce((sum, r) => sum + (r.findings?.length ?? 0), 0) / humanReports.length
       : 0;
 
-    // TODO: 从 PR 记录中获取实际合并时间和审核轮次
-    // 当前使用近似计算：AI 估计值 6h / 人工 12h
-    // TODO: 接入 PR 时间线事件计算准确的 merge_time 和 review_cycles
-    const aiAvgMergeTimeHours = aiReports.length > 0 ? 6.0 : 0;
-    const humanAvgMergeTimeHours = humanReports.length > 0 ? 12.0 : 0;
-    const aiAvgReviewCycles = aiReports.length > 0 ? 1.5 : 0;
-    const humanAvgReviewCycles = humanReports.length > 0 ? 2.5 : 0;
+    // 从 PR 记录中获取实际合并时间
+    const { aiAvgMergeTimeHours, humanAvgMergeTimeHours } =
+      await this.calculateMergeTimeHours(allReports, aiReports, humanReports);
+
+    // review_cycles 数据当前不可用（AnalysisFindingDto 不含 review 轮次信息）
+    const aiAvgReviewCycles = 0;
+    const humanAvgReviewCycles = 0;
 
     return {
       totalPRs,
@@ -219,13 +222,12 @@ export class IntelligenceService {
 
     const reports = await this.fetchOrgAnalysisReports(orgId, timeRange);
 
+    // 批量获取组织成员，构建 reviewer 名称映射
+    const memberNameMap = await this.buildMemberNameMap(orgId);
+
     // 按 reviewer 聚合
-    // TODO: 在 AnalysisReportRecord 中添加 reviewer_id 和 review_completed_at 字段
-    // 当前使用报告关联的 PR 信息作为近似
     const reviewerMap = new Map<string, ReviewerLoad>();
 
-    // 占位：基于报告中检测到的 reviewer 信息构建负荷数据
-    // TODO: 接入 PR review 事件计算准确 load_score
     for (const report of reports) {
       const reviewerId = this.extractReviewerId(report);
       if (!reviewerId) continue;
@@ -234,7 +236,7 @@ export class IntelligenceService {
       if (!load) {
         load = {
           reviewerId,
-          reviewerName: reviewerId, // TODO: 从用户表获取真实名称
+          reviewerName: this.resolveReviewerName(reviewerId, memberNameMap),
           activeReviews: 0,
           completedReviews7d: 0,
           avgResponseHours: 0,
@@ -319,8 +321,7 @@ export class IntelligenceService {
       if (!report.findings || report.findings.length === 0) continue;
 
       for (const finding of report.findings) {
-        // TODO: finding 对象的 filePath 字段确认
-        const filePath = (finding as any).filePath as string | undefined;
+        const filePath = finding.file_path;
         if (!filePath) continue;
 
         // 提取路径前缀（取前两级目录作为 zone）
@@ -338,16 +339,13 @@ export class IntelligenceService {
         }
 
         // 按严重度加权计分
-        const severityScore = this.severityWeight(
-          (finding as any).severity ?? "low"
-        );
+        const severityScore = this.severityWeight(finding.severity);
         zone.riskScore += severityScore;
         zone.findingCount++;
         zone.affectedRepos.add(report.repositoryId);
 
-        // TODO: 从 finding 或 report 中判断是否为安全事故
-        // 如果有 incident 标记，增加 incidentCount
-        if ((finding as any).isIncident) {
+        // 通过 finding 的 category + severity 判断是否为安全事故
+        if (this.isSecurityIncident(finding)) {
           zone.incidentCount++;
         }
       }
@@ -409,12 +407,12 @@ export class IntelligenceService {
     try {
       const riskSummary = await this.store.getRiskSummary(orgId, since);
       // 根据风险分布计算风险健康分
-      const dist = (riskSummary as any).risk_distribution ?? {};
+      const dist = riskSummary.risk_distribution;
       const highCount = (dist.high ?? 0) + (dist.critical ?? 0);
       const totalCount = Object.values(dist).reduce(
-        (sum: number, v: unknown) => sum + (v as number),
+        (sum: number, v: number) => sum + v,
         0
-      ) as number;
+      );
 
       if (totalCount > 0) {
         riskScore = Math.max(0, 100 - (highCount / totalCount) * MAX_HEALTH_SCORE);
@@ -645,7 +643,7 @@ export class IntelligenceService {
 
       // 按路径前缀聚合每个 finding
       for (const finding of findings) {
-        const filePath = (finding as any).filePath as string | undefined;
+        const filePath = finding.file_path;
         const pathPrefix = this.extractPathPrefix(filePath ?? "未知路径");
 
         let module = moduleMap.get(pathPrefix);
@@ -661,18 +659,13 @@ export class IntelligenceService {
         }
 
         // 加权计分
-        const severityScore = this.severityWeight(
-          (finding as any).severity ?? "low"
-        );
+        const severityScore = this.severityWeight(finding.severity);
         module.riskScore += severityScore;
         module.findingsCount++;
 
         // 更新最新事故时间
-        if ((finding as any).isIncident) {
-          const reportTime =
-            (report as any).generatedAt?.toISOString?.() ??
-            report.generatedAt?.toString?.() ??
-            null;
+        if (this.isSecurityIncident(finding)) {
+          const reportTime = report.generatedAt.toISOString();
           if (
             reportTime &&
             (!module.lastIncidentAt || reportTime > module.lastIncidentAt)
@@ -721,12 +714,11 @@ export class IntelligenceService {
   /**
    * 判断分析报告是否为 AI 辅助生成
    *
-   * TODO: 在 AnalysisReportRecord 中添加 isAIGenerated 字段
-   * 目前通过 model_info 中的 provider/prompt 信息近似判断
+   * 通过 report.modelInfo 和 report.promptVersions 判断 AI 参与程度。
    */
   private isAIAssisted(report: AnalysisReportRecord): boolean {
-    const modelInfo = (report as any).modelInfo ?? (report as any).model_info ?? {};
-    const promptVersions = (report as any).promptVersions ?? (report as any).prompt_versions ?? {};
+    const modelInfo = report.modelInfo ?? {};
+    const promptVersions = report.promptVersions ?? {};
 
     // 如果有 AI 模型信息，判定为 AI 辅助
     const hasModel = !!(
@@ -748,20 +740,131 @@ export class IntelligenceService {
   /**
    * 从报告中提取 reviewer ID
    *
-   * TODO: 在 AnalysisReportRecord 中添加 reviewer_id 字段
+   * 通过 evidencePack 中的 reviewer_github_login 字段提取。
    */
   private extractReviewerId(report: AnalysisReportRecord): string | null {
-    // 尝试从报告关联信息中提取
-    const meta = (report as any).metadata ?? {};
-    if (meta.reviewerId) return meta.reviewerId as string;
-
-    // 回退：通过 evidencePack 中 reviewer 信息提取
-    const evidencePack = report.evidencePack as Record<string, unknown> | undefined;
-    if (evidencePack?.reviewer_github_login) {
-      return evidencePack.reviewer_github_login as string;
+    // 从 evidencePack 中提取 reviewer 的 GitHub login
+    const evidencePack = report.evidencePack;
+    if (evidencePack && typeof evidencePack === "object" && "reviewer_github_login" in evidencePack) {
+      return String((evidencePack as Record<string, unknown>).reviewer_github_login);
     }
 
     return null;
+  }
+
+  /**
+   * 批量获取组织成员，构建 reviewer 名称映射
+   *
+   * 键为 userId 和 userName (小写)，用于 GitHub login 查询。
+   */
+  private async buildMemberNameMap(
+    orgId: string
+  ): Promise<Map<string, string>> {
+    const nameMap = new Map<string, string>();
+    try {
+      const members = await this.store.listOrganizationMembers(orgId);
+      for (const m of members) {
+        const displayName = m.userName ?? m.userEmail ?? m.userId;
+        nameMap.set(m.userId, displayName);
+        if (m.userName) {
+          nameMap.set(m.userName.toLowerCase(), displayName);
+        }
+      }
+    } catch {
+      // 成员查询失败时回退到空映射，调用方将使用 ID 作为名称
+    }
+    return nameMap;
+  }
+
+  /**
+   * 从成员映射表中解析 reviewer 显示名称
+   */
+  private resolveReviewerName(
+    reviewerId: string,
+    memberNameMap: Map<string, string>
+  ): string {
+    // 优先精确匹配 userId
+    const byId = memberNameMap.get(reviewerId);
+    if (byId) return byId;
+    // 回退：大小写不敏感的 userName 匹配
+    const byLogin = memberNameMap.get(reviewerId.toLowerCase());
+    if (byLogin) return byLogin;
+    // 数据不可用时回退到 ID
+    return reviewerId;
+  }
+
+  /**
+   * 判断 finding 是否属于安全事故
+   *
+   * 基于 AnalysisFindingDto 的 category 和 severity 字段进行判断：
+   * security 类别且严重度 >= high 视为安全事故。
+   */
+  private isSecurityIncident(finding: AnalysisFindingDto): boolean {
+    return (
+      finding.category === "security" &&
+      (finding.severity === "high" || finding.severity === "critical")
+    );
+  }
+
+  /**
+   * 从 PR 记录中计算 AI / 人工两组的平均合并时间（小时）
+   *
+   * 去重 pullRequestId 后并行获取 PR 记录，
+   * 使用 mergedAt - openedAt 计算合并耗时。
+   */
+  private async calculateMergeTimeHours(
+    allReports: AnalysisReportRecord[],
+    aiReports: AnalysisReportRecord[],
+    humanReports: AnalysisReportRecord[]
+  ): Promise<{
+    aiAvgMergeTimeHours: number;
+    humanAvgMergeTimeHours: number;
+  }> {
+    // 收集唯一的 PR ID
+    const aiPrIds = new Set(aiReports.map((r) => r.pullRequestId));
+    const humanPrIds = new Set(humanReports.map((r) => r.pullRequestId));
+
+    // 并行获取所有相关 PR
+    const allPrIds = new Set([...aiPrIds, ...humanPrIds]);
+    const prMap = new Map<string, PullRequestRecord | null>();
+    const prResults = await Promise.all(
+      [...allPrIds].map((id) => this.store.getPullRequest(id))
+    );
+    [...allPrIds].forEach((id, i) => prMap.set(id, prResults[i]));
+
+    // 计算 AI 组平均合并时间
+    const aiMergeHours = this.computeGroupMergeHours(aiPrIds, prMap);
+    const humanMergeHours = this.computeGroupMergeHours(humanPrIds, prMap);
+
+    return {
+      aiAvgMergeTimeHours: aiMergeHours,
+      humanAvgMergeTimeHours: humanMergeHours,
+    };
+  }
+
+  /**
+   * 计算一组 PR 的平均合并时间（小时）
+   */
+  private computeGroupMergeHours(
+    prIds: Set<string>,
+    prMap: Map<string, PullRequestRecord | null>
+  ): number {
+    let totalHours = 0;
+    let count = 0;
+
+    for (const id of prIds) {
+      const pr = prMap.get(id);
+      if (pr?.mergedAt && pr.openedAt) {
+        const mergedMs = new Date(pr.mergedAt).getTime();
+        const openedMs = new Date(pr.openedAt).getTime();
+        if (mergedMs > openedMs) {
+          totalHours += (mergedMs - openedMs) / (1000 * 60 * 60);
+          count++;
+        }
+      }
+    }
+
+    return count > 0 ? Math.round((totalHours / count) * 100) / 100 : 0;
   }
 
   /**

@@ -383,6 +383,9 @@ export function SettingsClient({
                               placeholder="路径名称"
                               value={rp.name}
                               onChange={(e) => updateRiskPath(idx, "name", e.target.value)}
+                              required
+                              minLength={1}
+                              maxLength={128}
                               style={{ flex: 1, fontSize: 13, padding: "4px 8px", borderRadius: 6, border: "1px solid var(--border)" }}
                             />
                             <select
@@ -417,6 +420,7 @@ export function SettingsClient({
                               updateRiskPath(idx, "patterns", e.target.value.split("\n").filter((p) => p.trim()))
                             }
                             rows={2}
+                            maxLength={2048}
                             style={{
                               width: "100%",
                               fontSize: 12,
@@ -641,7 +645,10 @@ function ToggleRow({
         )}
       </div>
       <button
+        role="switch"
+        aria-checked={checked}
         onClick={() => onChange(!checked)}
+        onKeyDown={(e) => { if (e.key === " " || e.key === "Enter") { e.preventDefault(); onChange(!checked); } }}
         style={{
           width: 44,
           height: 24,

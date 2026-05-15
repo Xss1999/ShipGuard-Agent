@@ -27,6 +27,8 @@ export type AutoMergeStatus =
 export interface AutoMergeConfigRecord {
   /** 配置唯一标识 */
   id: string;
+  /** 所属组织 ID */
+  orgId: string;
   /** 所属仓库 ID */
   repoId: string;
   /** 是否启用自动合入（默认关闭） */
@@ -117,6 +119,7 @@ export interface AutoMergeEvaluation {
 export function getDefaultAutoMergeConfig(repoId: string): AutoMergeConfigRecord {
   return {
     id: "", // 由配置服务分配
+    orgId: "", // 由配置服务填充
     repoId,
     enabled: false,                        // 默认关闭
     minRiskLevel: "low",                   // 默认仅允许低风险

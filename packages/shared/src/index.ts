@@ -20,8 +20,13 @@ export const ANALYSIS_JOB_STATUSES = [
 export type AnalysisJobStatus = (typeof ANALYSIS_JOB_STATUSES)[number];
 
 export const GITHUB_PROVIDER = "github" as const;
+export const JIRA_PROVIDER = "jira" as const;
+export const LINEAR_PROVIDER = "linear" as const;
 
-export type ScmProvider = typeof GITHUB_PROVIDER;
+export type ScmProvider =
+  | typeof GITHUB_PROVIDER
+  | typeof JIRA_PROVIDER
+  | typeof LINEAR_PROVIDER;
 
 export const GITHUB_CHECK_NAME = "ShipGuard Review" as const;
 

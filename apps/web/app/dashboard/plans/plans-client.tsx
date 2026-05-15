@@ -67,27 +67,16 @@ export function PlansClient({
     async (cursor?: string) => {
       setLoading(true);
       try {
-        const baseUrl = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:3001";
-        const internalUrl = process.env.SHIPGUARD_API_INTERNAL_URL ?? baseUrl;
-        const token = process.env.NEXT_PUBLIC_SHIPGUARD_INTERNAL_API_TOKEN;
-        const userId = gid != null ? stableUserId("github", gid) : login;
-
         const params = new URLSearchParams();
+        params.set("orgId", orgId);
         params.set("limit", "20");
         if (statusFilter) params.set("status", statusFilter);
         if (sourceFilter) params.set("source_type", sourceFilter);
         if (cursor) params.set("cursor", cursor);
 
-        const res = await fetch(
-          `${internalUrl.replace(/\/+$/, "")}/api/v1/orgs/${orgId}/plans?${params}`,
-          {
-            headers: {
-              "X-ShipGuard-Internal-Token": token ?? "",
-              "x-shipguard-user-id": userId
-            },
-            cache: "no-store"
-          }
-        );
+        const res = await fetch(`/dashboard/plans/api?${params.toString()}`, {
+          cache: "no-store"
+        });
         if (!res.ok) throw new Error("Failed to fetch plans");
         const data = await res.json();
         if (cursor) {
@@ -102,7 +91,7 @@ export function PlansClient({
         setLoading(false);
       }
     },
-    [orgId, statusFilter, sourceFilter, login, gid]
+    [orgId, statusFilter, sourceFilter]
   );
 
   return (
@@ -198,7 +187,3 @@ export function PlansClient({
   );
 }
 
-function stableUserId(prefix: string, value: string | number): string {
-  const normalized = String(value).trim().toLowerCase().replace(/[^a-z0-9]+/g, "_");
-  return `${prefix}_${normalized}`;
-}

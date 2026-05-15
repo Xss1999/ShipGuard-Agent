@@ -8,12 +8,59 @@ import { GitHubAppWorkspaceClient } from "./github-workspace-client";
 import { OpenCodeCliAdapter } from "./opencode-adapter";
 import { PrismaAgentRunnerStore } from "./persistence/prisma-agent-runner-store";
 import { logger } from "./structured-logger";
+import { validateAgentRunnerEnvironment } from "./env-validation";
 
 const STARTED_AT = Date.now();
+const CPU_START = process.cpuUsage();
+const HR_START = process.hrtime.bigint();
 
-/** 轻量 HTTP 健康检查服务器 — 供 Docker healthcheck 使用 */
+/** 构建 Prometheus text format 指标 */
+function buildMetrics(): string {
+  const lines: string[] = [];
+
+  // 进程启动时间（秒）
+  const uptimeSeconds = (Date.now() - STARTED_AT) / 1000;
+  lines.push(`# HELP process_uptime_seconds Process uptime in seconds`);
+  lines.push(`# TYPE process_uptime_seconds gauge`);
+  lines.push(`process_uptime_seconds ${uptimeSeconds.toFixed(2)}`);
+
+  // 内存使用
+  const mem = process.memoryUsage();
+  lines.push(`# HELP process_memory_bytes Process memory usage in bytes`);
+  lines.push(`# TYPE process_memory_bytes gauge`);
+  lines.push(`process_memory_bytes{type="rss"} ${mem.rss}`);
+  lines.push(`process_memory_bytes{type="heap_used"} ${mem.heapUsed}`);
+  lines.push(`process_memory_bytes{type="heap_total"} ${mem.heapTotal}`);
+  lines.push(`process_memory_bytes{type="external"} ${mem.external}`);
+
+  // CPU 使用率
+  const cpu = process.cpuUsage(CPU_START);
+  const elapsedNs = Number(process.hrtime.bigint() - HR_START);
+  const cpuUser = (cpu.user / 1000) / (elapsedNs / 1e6) * 100;
+  const cpuSystem = (cpu.system / 1000) / (elapsedNs / 1e6) * 100;
+  lines.push(`# HELP process_cpu_percent CPU usage percentage since startup`);
+  lines.push(`# TYPE process_cpu_percent gauge`);
+  lines.push(`process_cpu_percent{mode="user"} ${cpuUser.toFixed(2)}`);
+  lines.push(`process_cpu_percent{mode="system"} ${cpuSystem.toFixed(2)}`);
+
+  // 服务运行状态
+  lines.push(`# HELP shipguard_up ShipGuard service is running (1=up)`);
+  lines.push(`# TYPE shipguard_up gauge`);
+  lines.push(`shipguard_up{service="shipguard_agent_runner"} 1`);
+
+  return lines.join("\n") + "\n";
+}
+
+/** 轻量 HTTP 健康检查 + Prometheus 指标服务器 */
 function startHealthServer(port: number): void {
-  const server = createServer((_req, res) => {
+  const server = createServer((req, res) => {
+    if (req.url === "/metrics") {
+      res.writeHead(200, { "Content-Type": "text/plain; version=0.0.4; charset=utf-8" });
+      res.end(buildMetrics());
+      return;
+    }
+
+    // 默认 healthz
     const uptimeSeconds = Math.floor((Date.now() - STARTED_AT) / 1000);
     res.writeHead(200, { "Content-Type": "application/json" });
     res.end(JSON.stringify({
@@ -26,6 +73,8 @@ function startHealthServer(port: number): void {
 }
 
 async function main(): Promise<void> {
+  validateAgentRunnerEnvironment();
+
   // 启动健康检查 HTTP 服务器
   const healthPort = Number(process.env.AGENT_RUNNER_HEALTH_PORT ?? "3011");
   startHealthServer(healthPort);

@@ -1,5 +1,6 @@
 import { Inject, Injectable, Optional } from "@nestjs/common";
 import { GITHUB_PROVIDER, PlanSource } from "@shipguard/shared";
+import { logger } from "../common/structured-logger";
 import { stableId } from "../ids";
 import { ANALYSIS_QUEUE, AnalysisQueue } from "../queues/analysis-queue.port";
 import { PLAN_ANALYSIS_QUEUE, PlanAnalysisQueue } from "../queues/plan-analysis-queue.port";
@@ -174,7 +175,7 @@ export class GitHubWebhookService {
       try {
         await this.commandHandler?.handle(envelope.payload as any);
       } catch (err) {
-        console.error(`[issue_comment] Command handler error:`, err);
+        logger.error("GitHubWebhookService", "Command handler error", { error: String(err) });
       }
     }
 

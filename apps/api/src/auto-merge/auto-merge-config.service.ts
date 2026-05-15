@@ -66,11 +66,14 @@ export class AutoMergeConfigService {
     updates: AutoMergeConfigUpdate
   ): Promise<AutoMergeConfigRecord> {
     const current = await this.getConfig(repoId);
-    const now = new Date();
+
+    // 从仓库记录获取 orgId（修复：之前硬编码为空字符串）
+    const repo = await this.store.getRepository(repoId);
+    const orgId = repo?.organizationId ?? current.orgId;
 
     const updated: Omit<import("../persistence/shipguard-store.port").AutoMergeConfigRecord, "createdAt" | "updatedAt"> = {
       id: current.id || stableId("amcfg", randomUUID()),
-      orgId: "", // 需要从 repo 获取 orgId，TODO: 后续改进
+      orgId,
       repoId,
       enabled: updates.enabled ?? current.enabled,
       minRiskLevel: updates.minRiskLevel ?? current.minRiskLevel,
@@ -95,21 +98,47 @@ export class AutoMergeConfigService {
   /**
    * 列出组织下所有仓库的自动合入配置
    *
-   * TODO: 需从 store 获取仓库列表并按 orgId 过滤
+   * 遍历组织下所有仓库，获取每个仓库的自动合入配置（排除默认配置）。
    */
-  listConfigsByOrg(orgId: string): AutoMergeConfigRecord[] {
-    // TODO: 替换为 this.store.listAutoMergeConfigsByOrg(orgId)
-    return [];
+  async listConfigsByOrg(orgId: string): Promise<AutoMergeConfigRecord[]> {
+    const configs: AutoMergeConfigRecord[] = [];
+    let cursor: string | undefined;
+
+    // 分页遍历组织下的所有仓库
+    do {
+      const { items, next_cursor } = await this.store.listRepositoriesByOrganization(
+        orgId,
+        { cursor, limit: 100 }
+      );
+      cursor = next_cursor ?? undefined;
+
+      for (const repo of items) {
+        const config = await this.store.getAutoMergeConfig(repo.id);
+        if (config) {
+          configs.push(config as unknown as AutoMergeConfigRecord);
+        }
+      }
+    } while (cursor);
+
+    return configs;
   }
 
   /**
-   * 删除仓库的自动合入配置（恢复默认）
-   *
-   * TODO: 需要 store 支持 deleteAutoMergeConfig 方法
+   * 删除仓库的自动合入配置（设为 disabled 即恢复默认行为）
    */
   async deleteConfig(repoId: string): Promise<void> {
-    // 配置不支持删除（由 store 管理），通过 updateConfig 禁用即可
-    this.logger.warn(`deleteConfig 暂未实现，请通过 updateConfig 设置 enabled=false: repoId=${repoId}`);
+    const existing = await this.store.getAutoMergeConfig(repoId);
+    if (!existing) {
+      return; // 无已存储配置，无需操作
+    }
+
+    // 设为 disabled 相当于删除（恢复默认配置行为）
+    await this.store.saveAutoMergeConfig({
+      ...existing,
+      enabled: false,
+    } as unknown as Omit<import("../persistence/shipguard-store.port").AutoMergeConfigRecord, "createdAt" | "updatedAt">);
+
+    this.logger.log(`禁用自动合入配置: repoId=${repoId}`);
   }
 
   // ---- 校验逻辑 ----

@@ -8,7 +8,8 @@ import {
   UnauthorizedException
 } from "@nestjs/common";
 import { Request } from "express";
-import { GITHUB_PROVIDER } from "@shipguard/shared";
+import { timingSafeEqual } from "node:crypto";
+import { JIRA_PROVIDER } from "@shipguard/shared";
 import { apiOk } from "../common/api-response";
 import {
   SHIPGUARD_STORE,
@@ -40,6 +41,18 @@ interface JiraWebhookPayload {
   };
 }
 
+/** 常量时间字符串比较，防止时序侧信道攻击 */
+function timingSafeCompare(a: string, b: string): boolean {
+  const bufA = Buffer.from(a);
+  const bufB = Buffer.from(b);
+  if (bufA.length !== bufB.length) {
+    // 长度不一致时比较自身，避免长度泄露
+    timingSafeEqual(bufA, bufA);
+    return false;
+  }
+  return timingSafeEqual(bufA, bufB);
+}
+
 /** 需要触发分析的事件类型 */
 const ANALYZABLE_EVENTS = new Set([
   "jira:issue_created",
@@ -60,8 +73,11 @@ export class JiraWebhookController {
     @Body() body: JiraWebhookPayload,
     @Headers("x-jira-webhook-secret") secret: string | undefined
   ): Promise<unknown> {
-    // 验证 webhook secret
-    if (this.webhookSecret && secret !== this.webhookSecret) {
+    // 验证 webhook secret — 未配置时拒绝所有请求
+    if (!this.webhookSecret) {
+      throw new UnauthorizedException("Jira webhook secret not configured");
+    }
+    if (typeof secret !== "string" || !timingSafeCompare(this.webhookSecret, secret)) {
       throw new UnauthorizedException("Invalid Jira webhook secret");
     }
 
@@ -73,7 +89,7 @@ export class JiraWebhookController {
     // 存储 webhook 事件（防重）
     const event = await this.store.createWebhookEventIfNew({
       id: stableId("wh", `jira_${deliveryId}`),
-      provider: GITHUB_PROVIDER,
+      provider: JIRA_PROVIDER,
       deliveryId,
       eventType,
       action: eventType,

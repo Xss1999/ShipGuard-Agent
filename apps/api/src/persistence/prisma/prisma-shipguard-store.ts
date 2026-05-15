@@ -205,6 +205,7 @@ export class PrismaShipGuardStore implements ShipGuardStore {
 
   async listOrganizations(): Promise<any[]> {
     return (this.prisma as any).organization.findMany({
+      take: 200,
       where: { deletedAt: null },
       orderBy: { slug: "asc" }
     });
@@ -411,6 +412,7 @@ export class PrismaShipGuardStore implements ShipGuardStore {
     }
     if (filters.search) {
       const prIds = await (this.prisma as any).pullRequest.findMany({
+        take: 200,
         where: { title: { contains: filters.search, mode: "insensitive" } },
         select: { id: true }
       });
@@ -454,6 +456,7 @@ export class PrismaShipGuardStore implements ShipGuardStore {
     const reportIds = sliced.map((r: any) => r.id);
     const feedbackRows = reportIds.length > 0
       ? await (this.prisma as any).reportFeedback.findMany({
+          take: 200,
           where: { analysisReportId: { in: reportIds } },
           select: { analysisReportId: true }
         })
@@ -640,6 +643,7 @@ export class PrismaShipGuardStore implements ShipGuardStore {
 
   async getReportFeedbackSummary(reportId: string): Promise<ReportFeedbackSummaryDto> {
     const feedbacks = await (this.prisma as any).reportFeedback.findMany({
+      take: 200,
       where: { analysisReportId: reportId }
     });
 
@@ -659,6 +663,7 @@ export class PrismaShipGuardStore implements ShipGuardStore {
   async getAlphaMetrics(since: Date) {
     const [jobs, checkPublishFailures, feedbacks] = await Promise.all([
       (this.prisma as any).analysisJob.findMany({
+        take: 200,
         where: { createdAt: { gte: since } },
         select: { status: true }
       }),
@@ -669,6 +674,7 @@ export class PrismaShipGuardStore implements ShipGuardStore {
         }
       }),
       (this.prisma as any).reportFeedback.findMany({
+        take: 200,
         where: { createdAt: { gte: since } },
         select: { rating: true }
       })
@@ -707,6 +713,7 @@ export class PrismaShipGuardStore implements ShipGuardStore {
 
   async getPilotPullRequests(since: Date): Promise<PilotPrItemDto[]> {
     const pullRequests = await (this.prisma as any).pullRequest.findMany({
+      take: 200,
       where: { updatedAt: { gte: since } },
       orderBy: { updatedAt: "desc" }
     });
@@ -722,13 +729,16 @@ export class PrismaShipGuardStore implements ShipGuardStore {
     ];
     const [repositories, jobs, reports] = await Promise.all([
       (this.prisma as any).repository.findMany({
+        take: 200,
         where: { id: { in: repositoryIds } }
       }),
       (this.prisma as any).analysisJob.findMany({
+        take: 200,
         where: { pullRequestId: { in: pullRequestIds } },
         orderBy: { createdAt: "desc" }
       }),
       (this.prisma as any).analysisReport.findMany({
+        take: 200,
         where: { pullRequestId: { in: pullRequestIds } },
         orderBy: { generatedAt: "desc" }
       })
@@ -743,11 +753,13 @@ export class PrismaShipGuardStore implements ShipGuardStore {
     const [checkRuns, feedbacks] = await Promise.all([
       reportIds.length > 0
         ? (this.prisma as any).githubCheckRun.findMany({
+            take: 200,
             where: { analysisReportId: { in: reportIds } }
           })
         : [],
       reportIds.length > 0
         ? (this.prisma as any).reportFeedback.findMany({
+            take: 200,
             where: { analysisReportId: { in: reportIds } }
           })
         : []
@@ -830,6 +842,7 @@ export class PrismaShipGuardStore implements ShipGuardStore {
     since: Date
   ): Promise<PilotFeedbackSummaryDto> {
     const reports = await (this.prisma as any).analysisReport.findMany({
+      take: 200,
       where: { generatedAt: { gte: since } },
       select: {
         id: true,
@@ -841,6 +854,7 @@ export class PrismaShipGuardStore implements ShipGuardStore {
     const feedbacks =
       reportIds.length > 0
         ? await (this.prisma as any).reportFeedback.findMany({
+            take: 200,
             where: {
               analysisReportId: { in: reportIds },
               createdAt: { gte: since }
@@ -897,6 +911,7 @@ export class PrismaShipGuardStore implements ShipGuardStore {
     }
 
     const candidates = await (this.prisma as any).agentTask.findMany({
+      take: 200,
       where: {
         analysisReportId: input.reportId,
         taskType: input.taskType,
@@ -1077,6 +1092,7 @@ export class PrismaShipGuardStore implements ShipGuardStore {
 
   async listOrganizationMembers(organizationId: string): Promise<OrganizationMemberRecord[]> {
     const members = await (this.prisma as any).organizationMember.findMany({
+      take: 200,
       where: { organizationId },
       include: { user: true },
       orderBy: { createdAt: "asc" }
@@ -1134,6 +1150,7 @@ export class PrismaShipGuardStore implements ShipGuardStore {
 
   async listOrganizationsForUser(userId: string): Promise<(OrganizationRecord & { role: string })[]> {
     const memberships = await (this.prisma as any).organizationMember.findMany({
+      take: 200,
       where: { userId },
       include: { organization: true }
     });
@@ -1191,6 +1208,7 @@ export class PrismaShipGuardStore implements ShipGuardStore {
     const where: Record<string, unknown> = { organizationId };
     if (filters?.source) where.source = filters.source;
     const rules = await (this.prisma as any).rule.findMany({
+      take: 200,
       where,
       include: { versions: { orderBy: { version: "desc" }, take: 1 } },
       orderBy: { createdAt: "desc" }
@@ -1372,6 +1390,7 @@ export class PrismaShipGuardStore implements ShipGuardStore {
     });
 
     const superseded = await (this.prisma as any).analysisJob.findMany({
+      take: 200,
       where: {
         pullRequestId: analysisJob.pullRequestId,
         id: { not: analysisJob.id },
@@ -1480,6 +1499,7 @@ export class PrismaShipGuardStore implements ShipGuardStore {
     const reports =
       latestReportIds.length > 0
         ? await (this.prisma as any).analysisReport.findMany({
+            take: 200,
             where: { id: { in: latestReportIds } }
           })
         : [];
@@ -1648,7 +1668,7 @@ export class PrismaShipGuardStore implements ShipGuardStore {
     const where: any = { organizationId };
     if (filters?.memoryType) where.memoryType = filters.memoryType;
     if (filters?.status) where.status = filters.status;
-    const rows = await (this.prisma as any).teamMemory.findMany({ where, orderBy: { createdAt: "desc" } });
+    const rows = await (this.prisma as any).teamMemory.findMany({ take: 200, where, orderBy: { createdAt: "desc" } });
     return rows.map((row: any) => toTeamMemoryRecord(row, row.content));
   }
 
@@ -1723,6 +1743,7 @@ export class PrismaShipGuardStore implements ShipGuardStore {
 
   async listFindingFeedbackByReport(reportId: string): Promise<FindingFeedbackRecord[]> {
     const rows = await (this.prisma as any).findingFeedback.findMany({
+      take: 200,
       where: { reportId },
       orderBy: { createdAt: "asc" }
     });
@@ -1730,7 +1751,7 @@ export class PrismaShipGuardStore implements ShipGuardStore {
   }
 
   async getFindingFeedbackSummary(reportId: string): Promise<FindingFeedbackSummaryDto> {
-    const feedbacks = await (this.prisma as any).findingFeedback.findMany({ where: { reportId } });
+    const feedbacks = await (this.prisma as any).findingFeedback.findMany({ take: 200, where: { reportId } });
     const byFeedback: Record<string, number> = {};
     for (const fb of feedbacks) {
       byFeedback[fb.feedback] = (byFeedback[fb.feedback] ?? 0) + 1;
@@ -1740,6 +1761,7 @@ export class PrismaShipGuardStore implements ShipGuardStore {
 
   async findAcceptedFindingsByCategory(organizationId: string, category: string, filePathPattern: string): Promise<Array<{ reportId: string; findingIndex: number; findingTitle: string; filePath: string | null; severity: string }>> {
     const positiveFeedbacks = await (this.prisma as any).findingFeedback.findMany({
+      take: 200,
       where: {
         feedback: { in: ["accepted_recommendation", "useful"] },
       },
@@ -1772,6 +1794,7 @@ export class PrismaShipGuardStore implements ShipGuardStore {
 
   async getRiskSummary(organizationId: string, since: Date): Promise<RiskSummaryDto> {
     const reports = await (this.prisma as any).analysisReport.findMany({
+      take: 200,
       where: { organizationId, generatedAt: { gte: since } },
       select: { riskLevel: true, recommendation: true }
     });
@@ -1808,6 +1831,7 @@ export class PrismaShipGuardStore implements ShipGuardStore {
 
   async getFindingBreakdown(organizationId: string, since: Date): Promise<FindingBreakdownDto> {
     const reports = await (this.prisma as any).analysisReport.findMany({
+      take: 200,
       where: { organizationId, generatedAt: { gte: since } },
       select: { id: true, findings: true }
     });
@@ -1837,6 +1861,7 @@ export class PrismaShipGuardStore implements ShipGuardStore {
     const [findingFeedbacks] = await Promise.all([
       reportIds.length > 0
         ? (this.prisma as any).findingFeedback.findMany({
+            take: 200,
             where: { reportId: { in: reportIds }, createdAt: { gte: since } },
             select: { feedback: true }
           })
@@ -1865,6 +1890,7 @@ export class PrismaShipGuardStore implements ShipGuardStore {
 
   async getValueReport(organizationId: string, since: Date): Promise<ValueReportDto> {
     const reports = await (this.prisma as any).analysisReport.findMany({
+      take: 200,
       where: { organizationId, generatedAt: { gte: since } },
       select: { id: true, riskLevel: true, generatedAt: true }
     });
@@ -1873,12 +1899,14 @@ export class PrismaShipGuardStore implements ShipGuardStore {
     const [reportFeedbacks, findingFeedbacks, ruleCount, memoryCount, sessions] = await Promise.all([
       reportIds.length > 0
         ? (this.prisma as any).reportFeedback.findMany({
+            take: 200,
             where: { analysisReportId: { in: reportIds }, createdAt: { gte: since } },
             select: { rating: true }
           })
         : [],
       reportIds.length > 0
         ? (this.prisma as any).findingFeedback.findMany({
+            take: 200,
             where: { reportId: { in: reportIds }, createdAt: { gte: since } },
             select: { feedback: true }
           })
@@ -1886,6 +1914,7 @@ export class PrismaShipGuardStore implements ShipGuardStore {
       (this.prisma as any).rule.count({ where: { organizationId, enabled: true } }),
       (this.prisma as any).teamMemory.count({ where: { organizationId, status: "active" } }),
       (this.prisma as any).reportSession.findMany({
+        take: 200,
         where: { organizationId, createdAt: { gte: since } },
         select: { analysisReportId: true, durationSeconds: true }
       })
@@ -2247,6 +2276,7 @@ export class PrismaShipGuardStore implements ShipGuardStore {
     arbitrationGroupId: string
   ): Promise<import("../shipguard-store.port").AgentTaskRecord[]> {
     const tasks = await (this.prisma as any).agentTask.findMany({
+      take: 200,
       where: { arbitrationGroupId },
       include: { patch: true, sandboxRun: true },
       orderBy: { createdAt: "asc" }
@@ -2555,6 +2585,7 @@ export class PrismaShipGuardStore implements ShipGuardStore {
     if (filters?.type) where.type = filters.type;
     if (filters?.repositoryId) where.repositoryId = filters.repositoryId;
     const rows = await (this.prisma as any).deliveryNode.findMany({
+      take: 200,
       where,
       orderBy: { createdAt: "desc" }
     });
@@ -2584,6 +2615,7 @@ export class PrismaShipGuardStore implements ShipGuardStore {
     const where: any = { organizationId };
     if (filters?.relationType) where.relationType = filters.relationType;
     const rows = await (this.prisma as any).deliveryEdge.findMany({
+      take: 200,
       where,
       orderBy: { createdAt: "desc" }
     });
@@ -2633,7 +2665,7 @@ export class PrismaShipGuardStore implements ShipGuardStore {
   }
 
   async listCustomRoles(orgId: string): Promise<import("../shipguard-store.port").CustomRoleRecord[]> {
-    const rows = await (this.prisma as any).customRole.findMany({ where: { orgId }, orderBy: { createdAt: "desc" } });
+    const rows = await (this.prisma as any).customRole.findMany({ take: 200, where: { orgId }, orderBy: { createdAt: "desc" } });
     return rows.map(toCustomRoleRecord);
   }
 
@@ -2661,7 +2693,7 @@ export class PrismaShipGuardStore implements ShipGuardStore {
   }
 
   async getRoleAssignments(userId: string): Promise<import("../shipguard-store.port").RoleAssignmentRecord[]> {
-    const rows = await (this.prisma as any).roleAssignment.findMany({ where: { userId } });
+    const rows = await (this.prisma as any).roleAssignment.findMany({ take: 200, where: { userId } });
     return rows.map(toRoleAssignmentRecord);
   }
 
@@ -2679,7 +2711,7 @@ export class PrismaShipGuardStore implements ShipGuardStore {
   }
 
   async getLLMProviderConfigs(orgId: string): Promise<import("../shipguard-store.port").LLMProviderConfigRecord[]> {
-    const rows = await (this.prisma as any).lLMProviderConfig.findMany({ where: { orgId } });
+    const rows = await (this.prisma as any).lLMProviderConfig.findMany({ take: 200, where: { orgId } });
     return rows.map(toLLMProviderConfigRecord);
   }
 
@@ -2714,7 +2746,7 @@ export class PrismaShipGuardStore implements ShipGuardStore {
   async getComplianceReports(orgId: string, reportType?: string): Promise<import("../shipguard-store.port").ComplianceReportRecord[]> {
     const where: any = { orgId };
     if (reportType) where.reportType = reportType;
-    const rows = await (this.prisma as any).complianceReport.findMany({ where, orderBy: { generatedAt: "desc" } });
+    const rows = await (this.prisma as any).complianceReport.findMany({ take: 200, where, orderBy: { generatedAt: "desc" } });
     return rows.map(toComplianceReportRecord);
   }
 
@@ -2756,6 +2788,7 @@ export class PrismaShipGuardStore implements ShipGuardStore {
     if (filters?.status) where.status = filters.status;
     if (filters?.definitionId) where.definitionId = filters.definitionId;
     const rows = await (this.prisma as any).deliveryWorkflow.findMany({
+      take: 200,
       where,
       orderBy: { updatedAt: "desc" }
     });
@@ -2802,6 +2835,7 @@ export class PrismaShipGuardStore implements ShipGuardStore {
 
   async getWorkflowStepExecutions(workflowId: string): Promise<WorkflowStepExecutionRecord[]> {
     const rows = await (this.prisma as any).workflowStepExecution.findMany({
+      take: 200,
       where: { workflowId },
       orderBy: { createdAt: "asc" }
     });
@@ -2944,6 +2978,7 @@ export class PrismaShipGuardStore implements ShipGuardStore {
 
   async listAutoMergeLogs(prId: string): Promise<import("../shipguard-store.port").AutoMergeLogRecord[]> {
     const rows = await (this.prisma as any).autoMergeLog.findMany({
+      take: 200,
       where: { prId },
       orderBy: { createdAt: "desc" }
     });

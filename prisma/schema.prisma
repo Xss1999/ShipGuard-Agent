@@ -51,6 +51,7 @@ model Organization {
   deliveryNodes          DeliveryNode[]
   deliveryEdges          DeliveryEdge[]
   policies               Policy[]
+  policyRules            PolicyRule[]
   ssoConfigs             SSOConfig[]
   customRoles            CustomRole[]
   roleAssignments        RoleAssignment[]
@@ -87,8 +88,8 @@ model OrganizationMember {
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  organization Organization @relation(fields: [organizationId], references: [id])
-  user         User         @relation(fields: [userId], references: [id])
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  user         User         @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([organizationId, userId])
   @@index([userId])
@@ -112,7 +113,7 @@ model Rule {
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  organization Organization  @relation(fields: [organizationId], references: [id])
+  organization Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   versions     RuleVersion[]
 
   @@index([organizationId])
@@ -127,7 +128,7 @@ model RuleVersion {
   content   String
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  rule Rule @relation(fields: [ruleId], references: [id])
+  rule Rule @relation(fields: [ruleId], references: [id], onDelete: Cascade)
 
   @@unique([ruleId, version])
   @@index([ruleId])
@@ -146,7 +147,7 @@ model GithubInstallation {
   createdAt              DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt              DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  organization Organization @relation(fields: [organizationId], references: [id])
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   repositories Repository[]
 
   @@map("github_installations")
@@ -169,8 +170,8 @@ model Repository {
   createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt            DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  organization       Organization             @relation(fields: [organizationId], references: [id])
-  githubInstallation GithubInstallation?      @relation(fields: [githubInstallationId], references: [id])
+  organization       Organization             @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  githubInstallation GithubInstallation?      @relation(fields: [githubInstallationId], references: [id], onDelete: SetNull)
   pullRequests       PullRequest[]
   analysisJobs       AnalysisJob[]
   prContexts         PullRequestContext[]
@@ -224,8 +225,8 @@ model PullRequest {
   createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt         DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  organization    Organization             @relation(fields: [organizationId], references: [id])
-  repository      Repository               @relation(fields: [repositoryId], references: [id])
+  organization    Organization             @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  repository      Repository               @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
   analysisJobs    AnalysisJob[]
   contexts        PullRequestContext[]
   reports         AnalysisReport[]
@@ -285,9 +286,9 @@ model AnalysisJob {
   createdAt           DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt           DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  organization Organization            @relation(fields: [organizationId], references: [id])
-  repository   Repository              @relation(fields: [repositoryId], references: [id])
-  pullRequest  PullRequest             @relation(fields: [pullRequestId], references: [id])
+  organization Organization            @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  repository   Repository              @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  pullRequest  PullRequest             @relation(fields: [pullRequestId], references: [id], onDelete: Cascade)
   context      PullRequestContext?
   report       AnalysisReport?
   checkRuns    GithubCheckRun[]
@@ -320,10 +321,10 @@ model PullRequestContext {
   createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  organization Organization @relation(fields: [organizationId], references: [id])
-  repository   Repository   @relation(fields: [repositoryId], references: [id])
-  pullRequest  PullRequest  @relation(fields: [pullRequestId], references: [id])
-  analysisJob  AnalysisJob  @relation(fields: [analysisJobId], references: [id])
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  repository   Repository   @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  pullRequest  PullRequest  @relation(fields: [pullRequestId], references: [id], onDelete: Cascade)
+  analysisJob  AnalysisJob  @relation(fields: [analysisJobId], references: [id], onDelete: Cascade)
 
   @@index([organizationId])
   @@index([repositoryId, headSha])
@@ -354,10 +355,10 @@ model AnalysisReport {
   createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt           DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  organization Organization     @relation(fields: [organizationId], references: [id])
-  repository   Repository       @relation(fields: [repositoryId], references: [id])
-  pullRequest  PullRequest      @relation(fields: [pullRequestId], references: [id])
-  analysisJob  AnalysisJob      @relation(fields: [analysisJobId], references: [id])
+  organization Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  repository   Repository       @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  pullRequest  PullRequest      @relation(fields: [pullRequestId], references: [id], onDelete: Cascade)
+  analysisJob  AnalysisJob      @relation(fields: [analysisJobId], references: [id], onDelete: Cascade)
   checkRun     GithubCheckRun?
   feedback     ReportFeedback[]
   agentTasks   AgentTask[]
@@ -389,11 +390,11 @@ model GithubCheckRun {
   createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  organization   Organization   @relation(fields: [organizationId], references: [id])
-  repository     Repository     @relation(fields: [repositoryId], references: [id])
-  pullRequest    PullRequest    @relation(fields: [pullRequestId], references: [id])
-  analysisJob    AnalysisJob    @relation(fields: [analysisJobId], references: [id])
-  analysisReport AnalysisReport @relation(fields: [analysisReportId], references: [id])
+  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  repository     Repository     @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  pullRequest    PullRequest    @relation(fields: [pullRequestId], references: [id], onDelete: Cascade)
+  analysisJob    AnalysisJob    @relation(fields: [analysisJobId], references: [id], onDelete: Cascade)
+  analysisReport AnalysisReport @relation(fields: [analysisReportId], references: [id], onDelete: Cascade)
 
   @@index([organizationId])
   @@index([repositoryId, headSha])
@@ -423,10 +424,10 @@ model PullRequestChangeGraph {
   createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt           DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  organization Organization @relation(fields: [organizationId], references: [id])
-  repository   Repository   @relation(fields: [repositoryId], references: [id])
-  pullRequest  PullRequest  @relation(fields: [pullRequestId], references: [id])
-  analysisJob  AnalysisJob  @relation(fields: [analysisJobId], references: [id])
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  repository   Repository   @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  pullRequest  PullRequest  @relation(fields: [pullRequestId], references: [id], onDelete: Cascade)
+  analysisJob  AnalysisJob  @relation(fields: [analysisJobId], references: [id], onDelete: Cascade)
 
   @@index([organizationId])
   @@index([repositoryId, headSha])
@@ -446,10 +447,10 @@ model ReportFeedback {
   labels           Json     @default("[]")
   createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  organization Organization   @relation(fields: [organizationId], references: [id])
-  repository   Repository     @relation(fields: [repositoryId], references: [id])
-  pullRequest  PullRequest    @relation(fields: [pullRequestId], references: [id])
-  report       AnalysisReport @relation(fields: [analysisReportId], references: [id])
+  organization Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  repository   Repository     @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  pullRequest  PullRequest    @relation(fields: [pullRequestId], references: [id], onDelete: Cascade)
+  report       AnalysisReport @relation(fields: [analysisReportId], references: [id], onDelete: Cascade)
 
   @@index([organizationId])
   @@index([analysisReportId])
@@ -468,7 +469,7 @@ model ExternalAgent {
   createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  organization Organization @relation(fields: [organizationId], references: [id])
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   tasks        AgentTask[]
 
   @@unique([organizationId, provider])
@@ -499,11 +500,11 @@ model AgentTask {
   createdAt            DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt            DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  organization   Organization     @relation(fields: [organizationId], references: [id])
-  repository     Repository       @relation(fields: [repositoryId], references: [id])
-  pullRequest    PullRequest      @relation(fields: [pullRequestId], references: [id])
-  analysisReport AnalysisReport   @relation(fields: [analysisReportId], references: [id])
-  externalAgent  ExternalAgent?   @relation(fields: [externalAgentId], references: [id])
+  organization   Organization     @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  repository     Repository       @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  pullRequest    PullRequest      @relation(fields: [pullRequestId], references: [id], onDelete: Cascade)
+  analysisReport AnalysisReport   @relation(fields: [analysisReportId], references: [id], onDelete: Cascade)
+  externalAgent  ExternalAgent?   @relation(fields: [externalAgentId], references: [id], onDelete: SetNull)
   patch          AgentPatch?
   actionLogs     AgentActionLog[]
   sandboxRun     SandboxRun?
@@ -531,11 +532,11 @@ model AgentPatch {
   knownLimitations Json     @default("[]") @map("known_limitations")
   createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  organization   Organization   @relation(fields: [organizationId], references: [id])
-  repository     Repository     @relation(fields: [repositoryId], references: [id])
-  pullRequest    PullRequest    @relation(fields: [pullRequestId], references: [id])
-  analysisReport AnalysisReport @relation(fields: [analysisReportId], references: [id])
-  agentTask      AgentTask      @relation(fields: [agentTaskId], references: [id])
+  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  repository     Repository     @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  pullRequest    PullRequest    @relation(fields: [pullRequestId], references: [id], onDelete: Cascade)
+  analysisReport AnalysisReport @relation(fields: [analysisReportId], references: [id], onDelete: Cascade)
+  agentTask      AgentTask      @relation(fields: [agentTaskId], references: [id], onDelete: Cascade)
 
   @@index([organizationId])
   @@index([analysisReportId])
@@ -555,10 +556,10 @@ model AgentActionLog {
   durationMs     Int      @map("duration_ms")
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  organization Organization @relation(fields: [organizationId], references: [id])
-  repository   Repository   @relation(fields: [repositoryId], references: [id])
-  pullRequest  PullRequest  @relation(fields: [pullRequestId], references: [id])
-  agentTask    AgentTask    @relation(fields: [agentTaskId], references: [id])
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  repository   Repository   @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  pullRequest  PullRequest  @relation(fields: [pullRequestId], references: [id], onDelete: Cascade)
+  agentTask    AgentTask    @relation(fields: [agentTaskId], references: [id], onDelete: Cascade)
 
   @@index([organizationId])
   @@index([agentTaskId])
@@ -577,11 +578,11 @@ model SandboxRun {
   verificationSteps Json     @default("[]") @map("verification_steps")
   createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  organization   Organization   @relation(fields: [organizationId], references: [id])
-  repository     Repository     @relation(fields: [repositoryId], references: [id])
-  pullRequest    PullRequest    @relation(fields: [pullRequestId], references: [id])
-  analysisReport AnalysisReport @relation(fields: [analysisReportId], references: [id])
-  agentTask      AgentTask      @relation(fields: [agentTaskId], references: [id])
+  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  repository     Repository     @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  pullRequest    PullRequest    @relation(fields: [pullRequestId], references: [id], onDelete: Cascade)
+  analysisReport AnalysisReport @relation(fields: [analysisReportId], references: [id], onDelete: Cascade)
+  agentTask      AgentTask      @relation(fields: [agentTaskId], references: [id], onDelete: Cascade)
 
   @@index([organizationId])
   @@index([analysisReportId])
@@ -601,7 +602,7 @@ model AuditLog {
   userAgent      String?  @map("user_agent")
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  organization Organization? @relation(fields: [organizationId], references: [id])
+  organization Organization? @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   @@map("audit_logs")
 }
@@ -622,7 +623,7 @@ model TeamMemory {
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  organization Organization       @relation(fields: [organizationId], references: [id])
+  organization Organization       @relation(fields: [organizationId], references: [id], onDelete: Cascade)
   versions     TeamMemoryVersion[]
 
   @@index([organizationId])
@@ -638,7 +639,7 @@ model TeamMemoryVersion {
   content    String
   createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  memory TeamMemory @relation(fields: [memoryId], references: [id])
+  memory TeamMemory @relation(fields: [memoryId], references: [id], onDelete: Cascade)
 
   @@unique([memoryId, version])
   @@index([memoryId])
@@ -656,7 +657,7 @@ model FindingFeedback {
   comment        String?
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  organization Organization @relation(fields: [organizationId], references: [id])
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   @@index([organizationId])
   @@index([reportId])
@@ -676,8 +677,8 @@ model ReportSession {
   closedAt              DateTime? @map("closed_at") @db.Timestamptz(6)
   createdAt             DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  organization Organization   @relation(fields: [organizationId], references: [id])
-  report       AnalysisReport @relation(fields: [analysisReportId], references: [id])
+  organization Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  report       AnalysisReport @relation(fields: [analysisReportId], references: [id], onDelete: Cascade)
 
   @@index([organizationId])
   @@index([analysisReportId])
@@ -709,8 +710,8 @@ model EngineeringPlan {
   createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  organization Organization @relation(fields: [organizationId], references: [id])
-  repository   Repository   @relation(fields: [repositoryId], references: [id])
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  repository   Repository   @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
 
   @@unique([repositoryId, sourceType, sourceId])
   @@index([organizationId])
@@ -737,8 +738,8 @@ model Release {
   createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  organization  Organization    @relation(fields: [organizationId], references: [id])
-  repository    Repository      @relation(fields: [repositoryId], references: [id])
+  organization  Organization    @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  repository    Repository      @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
   releaseReport ReleaseReport?
   rolloutPlan   RolloutPlan?
   rollbackPlan  RollbackPlan?
@@ -766,9 +767,9 @@ model ReleaseReport {
   createdAt                  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt                  DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  organization Organization @relation(fields: [organizationId], references: [id])
-  repository   Repository   @relation(fields: [repositoryId], references: [id])
-  release      Release      @relation(fields: [releaseId], references: [id])
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  repository   Repository   @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  release      Release      @relation(fields: [releaseId], references: [id], onDelete: Cascade)
   monitoringPlan MonitoringPlan?
 
   @@index([organizationId])
@@ -790,9 +791,9 @@ model RolloutPlan {
   createdAt                DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt                DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  organization Organization @relation(fields: [organizationId], references: [id])
-  repository   Repository   @relation(fields: [repositoryId], references: [id])
-  release      Release      @relation(fields: [releaseId], references: [id])
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  repository   Repository   @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
+  release      Release      @relation(fields: [releaseId], references: [id], onDelete: Cascade)
 
   @@index([organizationId])
   @@map("rollout_plans")
@@ -809,7 +810,7 @@ model FeatureFlagConfig {
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  organization Organization @relation(fields: [organizationId], references: [id])
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   @@index([organizationId])
   @@map("feature_flag_configs")
@@ -831,8 +832,8 @@ model RollbackPlan {
   createdAt           DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt           DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  release       Release      @relation(fields: [releaseId], references: [id])
-  organization  Organization @relation(fields: [organizationId], references: [id])
+  release       Release      @relation(fields: [releaseId], references: [id], onDelete: Cascade)
+  organization  Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   @@unique([releaseId])
   @@index([organizationId])
@@ -850,8 +851,8 @@ model MonitoringPlan {
   createdAt       DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt       DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  releaseReport ReleaseReport @relation(fields: [releaseReportId], references: [id])
-  organization  Organization  @relation(fields: [organizationId], references: [id])
+  releaseReport ReleaseReport @relation(fields: [releaseReportId], references: [id], onDelete: Cascade)
+  organization  Organization  @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   @@unique([releaseReportId])
   @@index([organizationId])
@@ -872,7 +873,7 @@ model AutoFixRun {
   createdAt          DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt          DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  organization Organization @relation(fields: [organizationId], references: [id])
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   @@index([organizationId])
   @@index([findingId])
@@ -895,7 +896,7 @@ model TestGenerationRun {
   createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt         DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  organization Organization @relation(fields: [organizationId], references: [id])
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   @@index([organizationId])
   @@index([findingId])
@@ -911,8 +912,8 @@ model DebtRadarSnapshot {
   metrics        Json     @default("{}") @map("metrics")
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  organization Organization @relation(fields: [organizationId], references: [id])
-  repository   Repository   @relation(fields: [repositoryId], references: [id])
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  repository   Repository   @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
 
   @@index([organizationId])
   @@index([repositoryId, snapshotAt])
@@ -931,8 +932,8 @@ model DependencyScanRun {
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  organization Organization @relation(fields: [organizationId], references: [id])
-  repository   Repository   @relation(fields: [repositoryId], references: [id])
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  repository   Repository   @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
 
   @@index([organizationId])
   @@index([repositoryId])
@@ -954,12 +955,32 @@ model RefactorPlan {
   createdAt              DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt              DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  organization Organization @relation(fields: [organizationId], references: [id])
-  repository   Repository   @relation(fields: [repositoryId], references: [id])
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  repository   Repository   @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
 
   @@index([organizationId])
   @@index([repositoryId])
   @@map("refactor_plans")
+}
+
+// Policy Rule (P6-T26)
+model PolicyRule {
+  id             String   @id
+  organizationId String   @map("organization_id")
+  name           String
+  description    String
+  condition      Json     @default("{}")
+  action         String
+  severity       String   @default("medium")
+  enabled        Boolean  @default(true)
+  version        Int      @default(1)
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
+
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId])
+  @@map("policy_rules")
 }
 
 // Bug-to-Fix Agent (P5-3)
@@ -984,8 +1005,8 @@ model BugFixRun {
   createdAt             DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt             DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  organization Organization @relation(fields: [organizationId], references: [id])
-  repository   Repository   @relation(fields: [repositoryId], references: [id])
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  repository   Repository   @relation(fields: [repositoryId], references: [id], onDelete: Cascade)
 
   @@unique([sentryEventId])
   @@index([organizationId])
@@ -1009,8 +1030,8 @@ model DeliveryNode {
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  organization Organization @relation(fields: [organizationId], references: [id])
-  repository   Repository?  @relation(fields: [repositoryId], references: [id])
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  repository   Repository?  @relation(fields: [repositoryId], references: [id], onDelete: SetNull)
   sourceEdges  DeliveryEdge[] @relation("SourceNode")
   targetEdges  DeliveryEdge[] @relation("TargetNode")
 
@@ -1030,9 +1051,9 @@ model DeliveryEdge {
   metadata       Json     @default("{}")
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
 
-  organization Organization @relation(fields: [organizationId], references: [id])
-  sourceNode   DeliveryNode @relation("SourceNode", fields: [sourceNodeId], references: [id])
-  targetNode   DeliveryNode @relation("TargetNode", fields: [targetNodeId], references: [id])
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  sourceNode   DeliveryNode @relation("SourceNode", fields: [sourceNodeId], references: [id], onDelete: Cascade)
+  targetNode   DeliveryNode @relation("TargetNode", fields: [targetNodeId], references: [id], onDelete: Cascade)
 
   @@index([organizationId])
   @@index([sourceNodeId])
@@ -1055,7 +1076,7 @@ model Policy {
   createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  organization Organization @relation(fields: [organizationId], references: [id])
+  organization Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
 
   @@index([organizationId])
   @@index([enabled])
@@ -1075,7 +1096,7 @@ model SSOConfig {
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  organization Organization @relation(fields: [orgId], references: [id])
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
 
   @@unique([orgId])
   @@map("sso_configs")
@@ -1092,7 +1113,7 @@ model CustomRole {
   createdAt   DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt   DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  organization Organization     @relation(fields: [orgId], references: [id])
+  organization Organization     @relation(fields: [orgId], references: [id], onDelete: Cascade)
   assignments  RoleAssignment[]
 
   @@unique([orgId, name])
@@ -1109,8 +1130,8 @@ model RoleAssignment {
   assignedAt  DateTime @default(now()) @map("assigned_at") @db.Timestamptz(6)
   assignedBy  String   @map("assigned_by")
 
-  organization Organization @relation(fields: [orgId], references: [id])
-  role CustomRole @relation(fields: [roleId], references: [id])
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  role CustomRole @relation(fields: [roleId], references: [id], onDelete: Cascade)
 
   @@unique([userId, roleId])
   @@index([orgId])
@@ -1131,7 +1152,7 @@ model LLMProviderConfig {
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  organization Organization @relation(fields: [orgId], references: [id])
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
 
   @@index([orgId])
   @@map("llm_provider_configs")
@@ -1145,7 +1166,7 @@ model DataResidencyConfig {
   createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  organization Organization @relation(fields: [orgId], references: [id])
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
 
   @@map("data_residency_configs")
 }
@@ -1163,7 +1184,7 @@ model ComplianceReport {
   generatedAt  DateTime @default(now()) @map("generated_at") @db.Timestamptz(6)
   validUntil   DateTime @map("valid_until") @db.Timestamptz(6)
 
-  organization Organization @relation(fields: [orgId], references: [id])
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
 
   @@index([orgId])
   @@index([reportType])
@@ -1184,8 +1205,8 @@ model DeliveryWorkflow {
   createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  organization Organization @relation(fields: [orgId], references: [id])
-  repository   Repository?  @relation(fields: [repoId], references: [id])
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  repository   Repository?  @relation(fields: [repoId], references: [id], onDelete: SetNull)
   stepExecutions WorkflowStepExecution[]
 
   @@index([orgId])
@@ -1209,7 +1230,7 @@ model WorkflowStepExecution {
   completedAt DateTime? @map("completed_at") @db.Timestamptz(6)
   error       String?
 
-  workflow DeliveryWorkflow @relation(fields: [workflowId], references: [id])
+  workflow DeliveryWorkflow @relation(fields: [workflowId], references: [id], onDelete: Cascade)
 
   @@index([workflowId])
   @@index([status])
@@ -1231,8 +1252,8 @@ model AutoMergeConfig {
   createdAt        DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt        DateTime @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  organization Organization @relation(fields: [orgId], references: [id])
-  repository   Repository   @relation(fields: [repoId], references: [id])
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  repository   Repository   @relation(fields: [repoId], references: [id], onDelete: Cascade)
 
   @@unique([repoId])
   @@index([orgId])
@@ -1254,8 +1275,8 @@ model AutoMergeLog {
   createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz(6)
 
-  organization Organization @relation(fields: [orgId], references: [id])
-  pullRequest  PullRequest  @relation(fields: [prId], references: [id])
+  organization Organization @relation(fields: [orgId], references: [id], onDelete: Cascade)
+  pullRequest  PullRequest  @relation(fields: [prId], references: [id], onDelete: Cascade)
 
   @@index([orgId])
   @@index([prId])

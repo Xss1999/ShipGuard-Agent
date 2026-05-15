@@ -44,7 +44,11 @@ export function getConfiguredInternalApiToken(
   if (configuredToken && configuredToken.trim() !== "") {
     return configuredToken;
   }
-  return nodeEnv === "production" ? "" : "test_internal_token";
+  if (nodeEnv === "production") {
+    console.warn("[ShipGuard] WARNING: SHIPGUARD_INTERNAL_API_TOKEN not set. All API requests will be rejected.");
+    return "";
+  }
+  return "test_internal_token";
 }
 
 export function isValidInternalApiToken(

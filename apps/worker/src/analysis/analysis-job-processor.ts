@@ -7,6 +7,7 @@ import {
 } from "@shipguard/shared";
 import { DefaultRepoYamlConfigLoader } from "../config/repo-yaml-config-loader";
 import { createHash } from "node:crypto";
+import { logger } from "../structured-logger";
 import {
   GitHubPrContextClient,
   GitHubPrContextError,
@@ -272,14 +273,15 @@ export class AnalysisJobProcessor {
             };
             incrementalReusedFindings = incrementalDiff.reusedFindings;
 
-            console.log(
-              `[incremental] 分析 ${incrementalDiff.changedFiles.length} 个变更文件，` +
-                `复用 ${incrementalDiff.reusedFindings.length} 个 findings（${incrementalDiff.unchangedFiles.length} 个文件未变更）`
-            );
+            logger.info("AnalysisJobProcessor", "Incremental analysis", {
+              changedCount: incrementalDiff.changedFiles.length,
+              reusedCount: incrementalDiff.reusedFindings.length,
+              unchangedCount: incrementalDiff.unchangedFiles.length
+            });
           }
         } catch (err) {
           // 增量分析失败时回退到全量分析
-          console.warn(`[incremental] 增量检测失败，回退到全量分析: ${err}`);
+          logger.warn("AnalysisJobProcessor", "Incremental detection failed, falling back to full analysis", { error: String(err) });
         }
       }
 
@@ -497,7 +499,7 @@ export class AnalysisJobProcessor {
         } catch (err) {
           // 评审评论失败不中断任务
           const message = err instanceof Error ? err.message : String(err);
-          console.warn(`Failed to publish inline review comments: ${message}`);
+          logger.warn("AnalysisJobProcessor", "Failed to publish inline review comments", { error: message });
         }
       }
     } catch (error) {

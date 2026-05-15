@@ -50,7 +50,11 @@ export function sessionSecret(): string {
   if (configured && configured.trim() !== "") {
     return configured;
   }
-  return process.env.NODE_ENV === "production" ? "" : "test_session_secret";
+  if (process.env.NODE_ENV === "production") {
+    console.warn("[ShipGuard] WARNING: SESSION_SECRET not set. Sessions will not work.");
+    return "";
+  }
+  return "test_session_secret";
 }
 
 function parsePayload(payload: string): ShipGuardSession | null {

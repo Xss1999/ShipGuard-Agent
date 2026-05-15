@@ -6,6 +6,6 @@ import { PolicyEvaluatorService } from "./policy-evaluator.service";
 @Module({
   controllers: [PolicyEngineController],
   providers: [PolicyEngineService, PolicyEvaluatorService],
-  exports: [PolicyEvaluatorService],
+  exports: [PolicyEngineService, PolicyEvaluatorService],
 })
 export class PolicyEngineModule {}

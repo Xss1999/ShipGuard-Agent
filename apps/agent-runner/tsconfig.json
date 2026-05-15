@@ -2,7 +2,12 @@
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
     "outDir": "dist",
-    "rootDir": "src"
+    "rootDir": "src",
+    "baseUrl": "../..",
+    "paths": {
+      "@shipguard/shared": ["packages/shared/dist/index.d.ts"],
+      "@shipguard/shared/*": ["packages/shared/dist/*"]
+    }
   },
   "include": ["src/**/*.ts"]
 }

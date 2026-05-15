@@ -4,7 +4,7 @@ import {
   Logger,
   Optional,
 } from "@nestjs/common";
-import { PlanSource } from "@shipguard/shared";
+import { LINEAR_PROVIDER, PlanSource } from "@shipguard/shared";
 import { stableId } from "../ids";
 import {
   SHIPGUARD_STORE,
@@ -46,7 +46,7 @@ export class LinearWebhookService {
     // 幂等：通过 deliveryId 去重
     const event = await this.store.createWebhookEventIfNew({
       id: stableId("wh", envelope.deliveryId),
-      provider: "linear" as any,
+      provider: LINEAR_PROVIDER,
       deliveryId: envelope.deliveryId,
       eventType: envelope.eventType,
       action: envelope.action ?? null,

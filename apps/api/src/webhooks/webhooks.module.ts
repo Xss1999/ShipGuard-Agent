@@ -18,11 +18,11 @@ import { ShipGuardCommandHandler } from "../commands/shipguard-command-handler";
     },
     {
       provide: "JIRA_WEBHOOK_SECRET",
-      useValue: process.env.JIRA_WEBHOOK_SECRET ?? "",
+      useValue: process.env.JIRA_WEBHOOK_SECRET,
     },
     {
       provide: "LINEAR_WEBHOOK_SECRET",
-      useValue: process.env.LINEAR_WEBHOOK_SECRET ?? "",
+      useValue: process.env.LINEAR_WEBHOOK_SECRET,
     },
   ],
 })

@@ -12,8 +12,14 @@ export class PrismaService
     if (!connectionString) {
       throw new Error("DATABASE_URL is required for PrismaService");
     }
+    // 配置连接池参数：单容器限制 5 个连接
+    const poolUrl = connectionString.includes("connection_limit")
+      ? connectionString
+      : (connectionString.includes("?")
+          ? `${connectionString}&connection_limit=5&pool_timeout=10`
+          : `${connectionString}?connection_limit=5&pool_timeout=10`);
     super({
-      adapter: new PrismaPg({ connectionString })
+      adapter: new PrismaPg({ connectionString: poolUrl })
     });
   }
 

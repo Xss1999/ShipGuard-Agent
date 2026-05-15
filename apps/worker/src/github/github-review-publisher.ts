@@ -1,4 +1,5 @@
 import { AnalysisFindingDto, RiskLevel } from "@shipguard/shared";
+import { logger } from "../structured-logger";
 
 // ---- Octokit dynamic import (same pattern as github-check-publisher.ts) ----
 
@@ -112,9 +113,7 @@ export class GitHubAppReviewPublisher implements GithubReviewPublisher {
     } catch (err) {
       // 非阻塞：评审评论发布失败只记录警告，不中断分析任务
       const message = err instanceof Error ? err.message : String(err);
-      console.warn(
-        `[ReviewPublisher] Failed to publish inline review comments for report ${input.reportId}: ${message}`
-      );
+      logger.warn("ReviewPublisher", "Failed to publish inline review comments", { reportId: input.reportId, error: message });
     }
   }
 

@@ -202,6 +202,7 @@ export function RulesClient({
                 value={name}
                 onChange={(e) => setName(e.target.value)}
                 required
+                maxLength={128}
               />
             </label>
             <label>
@@ -212,6 +213,7 @@ export function RulesClient({
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
                 required
+                maxLength={512}
               />
             </label>
             <label>
@@ -221,6 +223,7 @@ export function RulesClient({
                 value={content}
                 onChange={(e) => setContent(e.target.value)}
                 required
+                maxLength={2048}
               />
             </label>
             <div style={{ display: "flex", gap: 16, flexWrap: "wrap" }}>

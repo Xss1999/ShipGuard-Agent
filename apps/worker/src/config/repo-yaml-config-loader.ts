@@ -1,4 +1,5 @@
 import { ShipguardYamlSchema, ShipguardYamlConfig, mergeYamlWithSettings } from "@shipguard/shared";
+import { logger } from "../structured-logger";
 
 export interface RepoYamlConfigLoader {
   loadAndMerge(
@@ -23,13 +24,13 @@ export class DefaultRepoYamlConfigLoader implements RepoYamlConfigLoader {
       const result = ShipguardYamlSchema.safeParse(parsed);
 
       if (!result.success) {
-        console.warn("[ShipguardYaml] Validation failed:", result.error.issues);
+        logger.warn("ShipguardYaml", "Validation failed", { issues: result.error.issues });
         return { ...defaults, ...dbSettings };
       }
 
       return mergeYamlWithSettings(result.data, dbSettings, defaults);
     } catch (err) {
-      console.warn("[ShipguardYaml] Parse error, falling back to DB settings:", err);
+      logger.warn("ShipguardYaml", "Parse error, falling back to DB settings", { error: String(err) });
       return { ...defaults, ...dbSettings };
     }
   }

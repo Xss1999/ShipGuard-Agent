@@ -69,11 +69,18 @@ export class PolicyEvaluatorService {
   ): PolicyEvaluationSummary {
     const enabledPolicies = policies.filter((p) => p.enabled);
 
+    // 按策略优先级排序：先按严重性权重降序，同等严重性再按动作优先级降序
+    const sorted = [...enabledPolicies].sort((a, b) => {
+      const sevDiff = SEVERITY_WEIGHT[b.severity] - SEVERITY_WEIGHT[a.severity];
+      if (sevDiff !== 0) return sevDiff;
+      return ACTION_PRIORITY[b.action] - ACTION_PRIORITY[a.action];
+    });
+
     this.logger.debug(
-      `评估 ${enabledPolicies.length}/${policies.length} 条启用策略 (orgId=${orgId})`
+      `评估 ${sorted.length}/${policies.length} 条启用策略 (orgId=${orgId})`
     );
 
-    const results = enabledPolicies.map((policy) =>
+    const results = sorted.map((policy) =>
       this.evaluateSinglePolicy(policy, context)
     );
 
@@ -108,25 +115,45 @@ export class PolicyEvaluatorService {
     context: PolicyEvaluationContext
   ): PolicyEvaluationResult {
     const violations: PolicyViolation[] = [];
+    const skippedFields: string[] = [];
 
     for (const condition of policy.condition) {
-      const satisfied = this.evaluateCondition(condition, context);
+      const actual = this.resolveFieldValue(condition.field, context);
+
+      // 字段在上下文中不存在 → 数据不足，跳过评估（不视为违规）
+      if (actual === undefined) {
+        skippedFields.push(condition.field);
+        continue;
+      }
+
+      const satisfied = this.compare(condition.operator, actual, condition.value);
 
       if (!satisfied) {
         // 条件不满足 => 策略命中 => 记录违规
-        const fieldValue = this.resolveFieldValue(condition.field, context);
         violations.push({
           policyId: policy.id,
           policyName: policy.name,
           description: `条件不满足: ${condition.field} ${condition.operator} ${JSON.stringify(condition.value)}`,
           failedField: condition.field,
           expectedValue: condition.value,
-          actualValue: fieldValue,
+          actualValue: actual,
         });
       }
     }
 
     const passed = violations.length === 0;
+
+    let message: string;
+    if (passed && skippedFields.length > 0) {
+      const isAllSkipped = skippedFields.length === policy.condition.length;
+      message = isAllSkipped
+        ? `策略 "${policy.name}" 通过 — 所有条件数据不足，默认放行`
+        : `策略 "${policy.name}" 通过 — 部分字段数据不足，默认放行: ${skippedFields.join(", ")}`;
+    } else if (passed) {
+      message = `策略 "${policy.name}" 通过 — 所有条件满足`;
+    } else {
+      message = `策略 "${policy.name}" 命中 — ${violations.length} 个条件未满足，动作: ${policy.action}`;
+    }
 
     return {
       policyId: policy.id,
@@ -135,9 +162,7 @@ export class PolicyEvaluatorService {
       violations,
       severity: policy.severity,
       action: policy.action,
-      message: passed
-        ? `策略 "${policy.name}" 通过 — 所有条件满足`
-        : `策略 "${policy.name}" 命中 — ${violations.length} 个条件未满足，动作: ${policy.action}`,
+      message,
     };
   }
 
@@ -153,12 +178,12 @@ export class PolicyEvaluatorService {
     const actual = this.resolveFieldValue(condition.field, context);
     const expected = condition.value;
 
-    // 空值保护：如果 field 在上下文中不存在
+    // 空值保护：字段在上下文中不存在 → 数据不足，默认放行（不视为违规）
     if (actual === undefined) {
       this.logger.warn(
-        `字段 "${condition.field}" 在评估上下文中不存在，条件默认视为不满足`
+        `字段 "${condition.field}" 在评估上下文中不存在，数据不足 — 默认放行`
       );
-      return false;
+      return true;
     }
 
     return this.compare(condition.operator, actual, expected);

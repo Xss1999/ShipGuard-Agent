@@ -31,7 +31,10 @@ import type {
   PullRequestRecord,
   AnalysisReportRecord,
 } from "../persistence/shipguard-store.port";
-import type { RiskLevel } from "@shipguard/shared";
+import type { RiskLevel, AnalysisFindingDto } from "@shipguard/shared";
+import { PolicyEngineService } from "../policy-engine/policy-engine.service";
+import type { PolicyEvaluationContext } from "../policy-engine/policy-models";
+import type { PolicyEvaluationSummary } from "../policy-engine/policy-evaluator.service";
 
 @Injectable()
 export class AutoMergeEngineService {
@@ -39,7 +42,8 @@ export class AutoMergeEngineService {
 
   constructor(
     @Inject(SHIPGUARD_STORE) private readonly store: ShipGuardStore,
-    private readonly configService: AutoMergeConfigService
+    private readonly configService: AutoMergeConfigService,
+    private readonly policyEngine: PolicyEngineService
   ) {}
 
   // ========================================================================
@@ -70,12 +74,12 @@ export class AutoMergeEngineService {
     // 4. 依次执行各项检查
     checks.push(this.checkAutoMergeEnabled(config));
     checks.push(this.checkRiskLevel(pr, report, config));
-    checks.push(this.checkCiStatus(pr, report, config));
-    checks.push(this.checkFindings(pr, report, config));
-    checks.push(this.checkFilePaths(pr, report, config));
+    checks.push(await this.checkCiStatus(pr, report, config));
+    checks.push(await this.checkFindings(pr, report, config));
+    checks.push(await this.checkFilePaths(pr, report, config));
     checks.push(this.checkFileSize(pr, config));
-    checks.push(this.checkTests(pr, report, config));
-    checks.push(this.checkPolicyAllows(pr, report, config));
+    checks.push(await this.checkTests(pr, report, config));
+    checks.push(await this.checkPolicyAllows(pr, report, config));
 
     const allPassed = checks.every((c) => c.passed);
     const waitUntil = allPassed
@@ -158,73 +162,151 @@ export class AutoMergeEngineService {
   /**
    * 检查 CI 状态是否全部通过
    *
+   * 使用 GitHub Combined Status API 获取真实 CI 状态。
    * 若配置了 requiredCiChecks，则要求所有指定名称的检查均通过。
-   * 若未配置（空数组），则仅检查 PR 是否有最新分析报告且无 CI 相关 findings。
-   *
-   * TODO: 接入 GitHub Checks API 获取真实 CI 状态
-   * 当前通过分析报告中的 CI-related findings 间接判断
+   * 若未配置（空数组），则要求 combined state 为 "success"。
    */
-  checkCiStatus(
-    _pr: PullRequestRecord,
-    report: AnalysisReportRecord | null,
+  async checkCiStatus(
+    pr: PullRequestRecord,
+    _report: AnalysisReportRecord | null,
     config: AutoMergeConfigRecord
-  ): AutoMergeCheckResult {
-    if (!report) {
+  ): Promise<AutoMergeCheckResult> {
+    // 获取仓库信息以构建 GitHub API 路径
+    const repo = await this.store.getRepository(pr.repositoryId);
+    if (!repo) {
       return {
         checkName: "ci_status",
         passed: false,
-        details: "无可用分析报告，无法判断 CI 状态",
+        details: "无法获取仓库信息",
       };
     }
 
-    // 检查报告中是否有 CI 相关的 findings（基于文本匹配）
-    const ciRelatedFindings = (report.findings ?? []).filter((f) => {
-      const title = (f.title ?? "").toLowerCase();
-      const desc = (f.description ?? "").toLowerCase();
-      return (
-        title.includes("ci") ||
-        title.includes("check") ||
-        title.includes("build") ||
-        desc.includes("ci failed") ||
-        desc.includes("check failed") ||
-        desc.includes("build failed")
-      );
-    });
-
-    if (ciRelatedFindings.length > 0) {
+    const headSha = pr.headSha;
+    if (!headSha) {
       return {
         checkName: "ci_status",
         passed: false,
-        details: `存在 ${ciRelatedFindings.length} 个 CI 相关 findings`,
+        details: "PR 缺少 head SHA，无法查询 CI 状态",
       };
     }
 
-    // TODO: 若配置了 requiredCiChecks，需对接 GitHub Checks API 逐一核对
-    if (config.requiredCiChecks.length > 0) {
-      this.logger.warn(
-        `CI 检查名称校验尚未实现: ${config.requiredCiChecks.join(", ")} (TODO: 接入 GitHub Checks API)`
-      );
-    }
+    try {
+      const token = process.env.GITHUB_APP_TOKEN;
+      if (!token) {
+        return {
+          checkName: "ci_status",
+          passed: false,
+          details: "GITHUB_APP_TOKEN 未配置，无法查询 CI 状态",
+        };
+      }
 
-    return {
-      checkName: "ci_status",
-      passed: true,
-      details: "CI 检查通过（无 CI 相关 findings）",
-    };
+      // 调用 GitHub Combined Status API
+      const statusUrl = `https://api.github.com/repos/${repo.owner}/${repo.name}/commits/${headSha}/status`;
+      const response = await fetch(statusUrl, {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: "application/vnd.github.v3+json",
+        },
+      });
+
+      if (!response.ok) {
+        this.logger.warn(
+          `GitHub Status API 返回 ${response.status}: ${response.statusText}`
+        );
+        return {
+          checkName: "ci_status",
+          passed: false,
+          details: `GitHub API 错误 (${response.status})`,
+        };
+      }
+
+      const data = (await response.json()) as {
+        state: string;
+        statuses: Array<{ context: string; state: string }>;
+      };
+
+      // 若配置了 requiredCiChecks，逐一核对
+      if (config.requiredCiChecks.length > 0) {
+        const missing: string[] = [];
+        const failed: string[] = [];
+
+        for (const required of config.requiredCiChecks) {
+          const match = data.statuses.find(
+            (s) => s.context === required || s.context.endsWith(`/${required}`)
+          );
+          if (!match) {
+            missing.push(required);
+          } else if (match.state !== "success") {
+            failed.push(`${required}=${match.state}`);
+          }
+        }
+
+        if (missing.length > 0 || failed.length > 0) {
+          const reasons: string[] = [];
+          if (missing.length > 0) {
+            reasons.push(`缺少: ${missing.join(", ")}`);
+          }
+          if (failed.length > 0) {
+            reasons.push(`未通过: ${failed.join(", ")}`);
+          }
+          return {
+            checkName: "ci_status",
+            passed: false,
+            details: reasons.join("; "),
+          };
+        }
+
+        return {
+          checkName: "ci_status",
+          passed: true,
+          details: `所有 ${config.requiredCiChecks.length} 个必选 CI 检查均通过`,
+        };
+      }
+
+      // 未配置 requiredCiChecks，检查 overall state
+      if (data.state === "success") {
+        return {
+          checkName: "ci_status",
+          passed: true,
+          details: `CI 状态: success (共 ${data.statuses.length} 个检查)`,
+        };
+      }
+
+      if (data.state === "pending") {
+        return {
+          checkName: "ci_status",
+          passed: false,
+          details: `CI 尚未完成 (state=pending)`,
+        };
+      }
+
+      return {
+        checkName: "ci_status",
+        passed: false,
+        details: `CI 状态: ${data.state}`,
+      };
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      this.logger.error(`CI 状态查询异常: ${msg}`);
+      return {
+        checkName: "ci_status",
+        passed: false,
+        details: `CI 查询异常: ${msg.slice(0, 200)}`,
+      };
+    }
   }
 
   /**
    * 检查是否存在未解决的 findings
    *
-   * finding 状态通过 status 字段判断。
-   * TODO: report findings 中需包含 status 字段（open/resolved/dismissed）
-   * 当前所有 finding 视为 active
+   * 仅将 status="open" 的 finding 视为活跃项。
+   * critical/high 级别且未解决的 finding 视为阻断项。
    */
-  checkFindings(
+  async checkFindings(
     _pr: PullRequestRecord,
     report: AnalysisReportRecord | null,
     _config: AutoMergeConfigRecord
-  ): AutoMergeCheckResult {
+  ): Promise<AutoMergeCheckResult> {
     if (!report) {
       return {
         checkName: "findings",
@@ -233,11 +315,15 @@ export class AutoMergeEngineService {
       };
     }
 
-    const findings = report.findings ?? [];
+    const findings = (report.findings ?? []) as AnalysisFindingDto[];
 
-    // TODO: 按 status 字段过滤 active findings
-    // 当前将 security 和 critical 级别的 finding 视为阻断项
-    const blockingFindings = findings.filter((f) => {
+    // 仅统计 status="open" 的活跃 findings
+    const activeFindings = findings.filter(
+      (f) => !f.status || f.status === "open"
+    );
+
+    // critical/high 级别的活跃 finding 视为阻断项
+    const blockingFindings = activeFindings.filter((f) => {
       const severity = (f.severity ?? "").toLowerCase();
       return severity === "critical" || severity === "high";
     });
@@ -253,21 +339,70 @@ export class AutoMergeEngineService {
     return {
       checkName: "findings",
       passed: true,
-      details: findings.length > 0
-        ? `共 ${findings.length} 个 findings，无阻断项`
-        : "无 findings",
+      details: activeFindings.length > 0
+        ? `共 ${activeFindings.length} 个活跃 findings，无阻断项 (${findings.length - activeFindings.length} 个已关闭)`
+        : findings.length > 0
+          ? `共 ${findings.length} 个 findings 均已关闭`
+          : "无 findings",
     };
   }
 
   /**
    * 检查变更文件路径是否在排除列表中
    *
+   * 通过 GitHub PR Files API 获取完整变更文件列表。
    * 若变更中任何文件路径以 excludedPaths 中的任一前缀开头，则不通过。
-   *
-   * TODO: 从 GitHub PR API 获取完整变更文件列表
-   * 当前从报告 findings 中提取受影响文件路径
    */
-  checkFilePaths(
+  async checkFilePaths(
+    pr: PullRequestRecord,
+    _report: AnalysisReportRecord | null,
+    config: AutoMergeConfigRecord
+  ): Promise<AutoMergeCheckResult> {
+    if (config.excludedPaths.length === 0) {
+      return {
+        checkName: "file_paths",
+        passed: true,
+        details: "无排除路径配置",
+      };
+    }
+
+    // 从 GitHub PR Files API 获取变更文件列表
+    const changedFiles = await this.fetchPrChangedFiles(pr);
+    if (changedFiles === null) {
+      // API 调用失败时回退到 findings 推断
+      return this.checkFilePathsFromFindings(pr, null, config);
+    }
+
+    // 检查是否有文件路径与排除路径匹配
+    const violatedPaths: string[] = [];
+    for (const file of changedFiles) {
+      for (const excluded of config.excludedPaths) {
+        if (file.startsWith(excluded)) {
+          violatedPaths.push(file);
+          break;
+        }
+      }
+    }
+
+    if (violatedPaths.length > 0) {
+      return {
+        checkName: "file_paths",
+        passed: false,
+        details: `变更中包含被排除的路径: ${violatedPaths.slice(0, 5).join(", ")}${violatedPaths.length > 5 ? " ..." : ""}`,
+      };
+    }
+
+    return {
+      checkName: "file_paths",
+      passed: true,
+      details: `检查 ${changedFiles.length} 个文件路径，无匹配排除规则`,
+    };
+  }
+
+  /**
+   * 文件路径检查回退方案：从报告 findings 中提取受影响文件路径
+   */
+  private checkFilePathsFromFindings(
     _pr: PullRequestRecord,
     report: AnalysisReportRecord | null,
     config: AutoMergeConfigRecord
@@ -353,15 +488,14 @@ export class AutoMergeEngineService {
    * 检查 PR 是否包含测试文件
    *
    * 当 config.requireTests=true 时，要求 PR 必须包含新增的测试文件。
-   *
-   * TODO: 接入 GitHub PR Files API 检查是否有 *test* 或 *spec* 文件
-   * 当前通过报告中的 missingTests 字段间接判断
+   * 通过 GitHub PR Files API 获取文件列表，检查是否包含 *test* 或 *spec* 文件变更。
+   * 同时参考报告中的 missingTests 字段。
    */
-  checkTests(
-    _pr: PullRequestRecord,
+  async checkTests(
+    pr: PullRequestRecord,
     report: AnalysisReportRecord | null,
     config: AutoMergeConfigRecord
-  ): AutoMergeCheckResult {
+  ): Promise<AutoMergeCheckResult> {
     if (!config.requireTests) {
       return {
         checkName: "tests",
@@ -370,6 +504,40 @@ export class AutoMergeEngineService {
       };
     }
 
+    // 从 GitHub PR Files API 获取变更文件列表
+    const changedFiles = await this.fetchPrChangedFiles(pr);
+
+    if (changedFiles !== null) {
+      // 检查是否包含测试文件（匹配 *test*, *spec*, *.test.*, *.spec.* 等模式）
+      const testFilePattern = /(?:^|[\\/])(?:.*\.(?:test|spec)\.[^.]+$|.*(?:test|spec|__tests__)[\\/].*$)/i;
+      const hasTestFiles = changedFiles.some((f) => testFilePattern.test(f));
+
+      if (hasTestFiles) {
+        return {
+          checkName: "tests",
+          passed: true,
+          details: `包含测试文件变更 (共 ${changedFiles.length} 个变更文件)`,
+        };
+      }
+
+      // 同时参考 missingTests 报告
+      const missingTests = report?.missingTests ?? [];
+      if (missingTests.length > 0) {
+        return {
+          checkName: "tests",
+          passed: false,
+          details: `缺少 ${missingTests.length} 项测试覆盖，且未检测到测试文件变更`,
+        };
+      }
+
+      return {
+        checkName: "tests",
+        passed: false,
+        details: "未检测到测试文件变更（*test* 或 *spec* 文件）",
+      };
+    }
+
+    // API 调用失败，回退到报告判断
     if (!report) {
       return {
         checkName: "tests",
@@ -378,7 +546,6 @@ export class AutoMergeEngineService {
       };
     }
 
-    // 检查报告中是否有 missing tests 记录
     const missingTests = report.missingTests ?? [];
     if (missingTests.length > 0) {
       return {
@@ -388,32 +555,59 @@ export class AutoMergeEngineService {
       };
     }
 
-    // TODO: 接入 GitHub API 判断是否包含 *test*/*spec* 文件变更
     return {
       checkName: "tests",
       passed: true,
-      details: "测试覆盖率检查通过",
+      details: "测试覆盖率检查通过（基于报告推断）",
     };
   }
 
   /**
    * 检查策略引擎是否允许自动合入
    *
-   * TODO: 对接 PolicyEngineService 进行策略评估
-   * 在 evaluatePolicies(context) 返回 allPassed=true 时通过
+   * 调用 PolicyEngineService.evaluatePolicies(orgId, context) 进行策略评估。
+   * 若所有策略均通过（allPassed=true），则允许合入。
    */
-  checkPolicyAllows(
-    _pr: PullRequestRecord,
-    _report: AnalysisReportRecord | null,
+  async checkPolicyAllows(
+    pr: PullRequestRecord,
+    report: AnalysisReportRecord | null,
     _config: AutoMergeConfigRecord
-  ): AutoMergeCheckResult {
-    // TODO: 调用 this.policyEngine.evaluatePolicies(orgId, context)
-    // 当前默认通过
-    return {
-      checkName: "policy_allows",
-      passed: true,
-      details: "策略引擎检查通过（TODO: 接入 PolicyEngineService）",
-    };
+  ): Promise<AutoMergeCheckResult> {
+    try {
+      const context = await this.buildPolicyEvaluationContext(pr, report);
+      const summary: PolicyEvaluationSummary = await this.policyEngine.evaluatePolicies(
+        pr.organizationId,
+        context
+      );
+
+      if (summary.allPassed) {
+        return {
+          checkName: "policy_allows",
+          passed: true,
+          details: `策略引擎检查通过 (${summary.passedCount} 条策略全部通过)`,
+        };
+      }
+
+      const failedList = summary.results
+        .filter((r) => !r.passed)
+        .map((r) => r.policyName)
+        .join(", ");
+
+      return {
+        checkName: "policy_allows",
+        passed: false,
+        details: `${summary.failedCount} 条策略未通过: ${failedList}`,
+      };
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      this.logger.error(`策略引擎评估异常: ${msg}`);
+      // 策略评估失败时，为安全起见不通过
+      return {
+        checkName: "policy_allows",
+        passed: false,
+        details: `策略引擎评估异常: ${msg.slice(0, 200)}`,
+      };
+    }
   }
 
   // ========================================================================
@@ -655,30 +849,128 @@ export class AutoMergeEngineService {
    * 描述 CI 状态摘要（供评估结果展示）
    */
   private describeCiStatus(
-    _pr: PullRequestRecord,
-    report: AnalysisReportRecord | null
+    pr: PullRequestRecord,
+    _report: AnalysisReportRecord | null
   ): string {
-    if (!report) {
-      return "unknown (无分析报告)";
+    if (pr.headSha) {
+      return `head_sha=${pr.headSha.slice(0, 7)} (由 ci_status 检查项评估)`;
+    }
+    return "unknown (缺少 head SHA)";
+  }
+
+  /**
+   * 从 GitHub PR Files API 获取变更文件列表
+   *
+   * @returns 文件路径数组，失败时返回 null
+   */
+  private async fetchPrChangedFiles(
+    pr: PullRequestRecord
+  ): Promise<string[] | null> {
+    try {
+      const repo = await this.store.getRepository(pr.repositoryId);
+      if (!repo) return null;
+
+      const token = process.env.GITHUB_APP_TOKEN;
+      if (!token) return null;
+
+      const url = `https://api.github.com/repos/${repo.owner}/${repo.name}/pulls/${pr.providerPrId}/files?per_page=100`;
+      const response = await fetch(url, {
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: "application/vnd.github.v3+json",
+        },
+      });
+
+      if (!response.ok) {
+        this.logger.warn(
+          `GitHub PR Files API 返回 ${response.status}: ${response.statusText}`
+        );
+        return null;
+      }
+
+      const files = (await response.json()) as Array<{ filename: string }>;
+      return files.map((f) => f.filename);
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : String(error);
+      this.logger.warn(`获取 PR 变更文件列表失败: ${msg}`);
+      return null;
+    }
+  }
+
+  /**
+   * 构建策略评估上下文（PolicyEvaluationContext）
+   *
+   * 从 PR、报告和仓库数据中提取必要的上下文信息。
+   */
+  private async buildPolicyEvaluationContext(
+    pr: PullRequestRecord,
+    report: AnalysisReportRecord | null
+  ): Promise<PolicyEvaluationContext> {
+    const repo = await this.store.getRepository(pr.repositoryId);
+
+    // 活跃 findings（status="open"）
+    const allFindings = (report?.findings ?? []) as AnalysisFindingDto[];
+    const openFindings = allFindings.filter(
+      (f) => !f.status || f.status === "open"
+    );
+
+    // 按严重性分组计数
+    const bySeverity = { critical: 0, high: 0, medium: 0, low: 0 };
+    for (const f of openFindings) {
+      const sev = (f.severity ?? "").toLowerCase();
+      if (sev in bySeverity) {
+        bySeverity[sev as keyof typeof bySeverity]++;
+      }
     }
 
-    const ciFindings = (report.findings ?? []).filter((f) => {
-      const title = (f.title ?? "").toLowerCase();
-      const desc = (f.description ?? "").toLowerCase();
-      return (
-        title.includes("ci") ||
-        title.includes("check") ||
-        title.includes("build") ||
-        desc.includes("ci failed") ||
-        desc.includes("check failed") ||
-        desc.includes("build failed")
-      );
-    });
+    // 提取受影响的文件路径（去重）
+    const affectedFiles = [
+      ...new Set(
+        openFindings
+          .map((f) => f.file_path)
+          .filter((p): p is string => !!p)
+          .flatMap((p) => p.split(",").map((s) => s.trim()).filter(Boolean))
+      ),
+    ];
 
-    if (ciFindings.length > 0) {
-      return `has_issues (${ciFindings.length} 个 CI 相关 findings)`;
-    }
-
-    return "passed (无 CI 相关 findings)";
+    return {
+      organizationId: pr.organizationId,
+      repositoryId: pr.repositoryId,
+      pr: {
+        title: pr.title,
+        description: pr.description,
+        headBranch: pr.headBranch,
+        baseBranch: pr.baseBranch,
+        authorLogin: pr.authorLogin,
+        changedFilesCount: pr.changedFilesCount ?? 0,
+        additions: pr.additions ?? 0,
+        deletions: pr.deletions ?? 0,
+        changedFiles: [],
+        approvedReviewersCount: 0,
+        autoMergeEnabled: true,
+      },
+      repo: {
+        fullName: repo?.fullName ?? "",
+        defaultBranch: repo?.defaultBranch ?? "main",
+        primaryLanguage: repo?.primaryLanguage,
+      },
+      findings: {
+        totalCount: openFindings.length,
+        bySeverity,
+        hasSecurityFindings: openFindings.some(
+          (f) => f.category === "security"
+        ),
+        maxSecuritySeverity: null,
+        affectedFiles,
+      },
+      ciResults: {
+        totalChecks: 0,
+        passedChecks: 0,
+        failedChecks: 0,
+        dryRunMigrationPassed: false,
+        hasCanaryCheck: false,
+        hasEngineeringPlanApproval: false,
+      },
+    };
   }
 }

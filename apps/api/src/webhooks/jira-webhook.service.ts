@@ -26,6 +26,8 @@ export class JiraWebhookService {
   ): Promise<void> {
     // 从 issue key 提取 project key（例如 "PROJ-123" -> "PROJ"）
     const projectKey = issueKey.split("-")[0] ?? issueKey;
+    // 注意: orgId 由 project key 推导，不同 Jira 实例使用相同 project key 会导致 orgId 碰撞
+    // 这是当前阶段的简化设计，后续需接入真实组织映射
     const orgId = organizationId || stableId("org", projectKey);
     const repoId = stableId("repo", `${projectKey}_jira`);
 

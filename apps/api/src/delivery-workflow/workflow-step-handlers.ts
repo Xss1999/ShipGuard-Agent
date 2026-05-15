@@ -116,28 +116,47 @@ function failure(
   return { success: false, evidence, confidence: 0, auditLog, error };
 }
 
-/** 从 store 获取 LLM 配置（第一个启用的配置） */
+/** 从 store 获取 LLM 配置（第一个启用的配置），支持环境变量回退 */
 async function getLLMConfig(
   orgId: string,
   store: StepHandlerServices["store"]
 ): Promise<{ providerName: string; apiEndpoint: string; apiKey: string; modelName: string } | null> {
-  if (!store) return null;
-  try {
-    const configs = await store.getLLMProviderConfigs(orgId);
-    const enabled = configs.find((c) => c.enabled);
-    if (!enabled) return null;
-    // 解密 apiKey（base64 编码）
-    const apiKey = Buffer.from(enabled.apiKey, "base64").toString("utf-8");
-    return {
-      providerName: enabled.providerName,
-      apiEndpoint: enabled.baseUrl,
-      apiKey,
-      modelName: enabled.modelName,
-    };
-  } catch (err) {
-    moduleLogger.warn(`LLM 配置解密失败`, err);
-    return null;
+  // 优先从 store 获取组织配置
+  if (store) {
+    try {
+      const configs = await store.getLLMProviderConfigs(orgId);
+      const enabled = configs.find((c) => c.enabled);
+      if (enabled) {
+        // 解密 apiKey（base64 编码）
+        const apiKey = Buffer.from(enabled.apiKey, "base64").toString("utf-8");
+        return {
+          providerName: enabled.providerName,
+          apiEndpoint: enabled.baseUrl,
+          apiKey,
+          modelName: enabled.modelName,
+        };
+      }
+    } catch (err) {
+      moduleLogger.warn(`LLM 配置获取失败，尝试环境变量回退`, err);
+    }
   }
+
+  // 回退：使用 DEEPSEEK 环境变量配置（组织未配置或 store 不可用时）
+  const envApiKey = process.env.DEEPSEEK_API_KEY;
+  const envBaseUrl = process.env.DEEPSEEK_BASE_URL;
+  const envModel = process.env.DEEPSEEK_MODEL;
+
+  if (envApiKey && envBaseUrl) {
+    moduleLogger.log(`组织 ${orgId} 未配置 LLM，使用环境变量 DEEPSEEK 作为回退`);
+    return {
+      providerName: "DeepSeek",
+      apiEndpoint: envBaseUrl,
+      apiKey: envApiKey,
+      modelName: envModel || "deepseek-v4-flash",
+    };
+  }
+
+  return null;
 }
 
 /** 调用 LLM API（OpenAI 兼容格式） */
@@ -184,6 +203,57 @@ function parseRepoFullName(fullName: string): { owner: string; repo: string } | 
     return { owner: parts[0], repo: parts.slice(1).join("/") };
   }
   return null;
+}
+
+/** 通过 GitHub API 获取指定 ref 的 Check Runs 状态 */
+async function fetchGitHubCheckRuns(
+  githubToken: string,
+  owner: string,
+  repo: string,
+  ref: string,
+  logger: Logger
+): Promise<Array<{ name: string; passed: boolean; detail: string }> | null> {
+  try {
+    const response = await fetch(
+      `https://api.github.com/repos/${owner}/${repo}/commits/${encodeURIComponent(ref)}/check-runs`,
+      {
+        headers: {
+          Authorization: `Bearer ${githubToken}`,
+          Accept: "application/vnd.github.v3+json",
+          "User-Agent": "ShipGuard-Agent",
+        },
+      }
+    );
+    if (!response.ok) {
+      logger.warn(`GitHub Check Runs API 返回 ${response.status}`);
+      return null;
+    }
+    const data = (await response.json()) as {
+      total_count: number;
+      check_runs: Array<{
+        id: number;
+        name: string;
+        status: string;
+        conclusion: string | null;
+        html_url: string;
+      }>;
+    };
+
+    if (!data.check_runs || data.check_runs.length === 0) {
+      return [];
+    }
+
+    return data.check_runs.map((run) => ({
+      name: run.name,
+      passed: run.conclusion === "success" || run.conclusion === "neutral" || run.conclusion === "skipped",
+      detail: run.status === "completed"
+        ? `结论: ${run.conclusion ?? "无"}`
+        : `状态: ${run.status}`,
+    }));
+  } catch (err) {
+    logger.warn(`GitHub Check Runs API 调用异常: ${err instanceof Error ? err.message : String(err)}`);
+    return null;
+  }
 }
 
 // ============================================================================
@@ -547,10 +617,10 @@ export async function handleAgentImplement(
 }
 
 /**
- * 步骤 5：测试生成 —— 派发 Agent 测试生成任务
+ * 步骤 5：测试生成 —— 派发 Agent 测试生成任务到 Worker 队列
  *
  * F07: 调用 Agent Task Queue 派发测试生成任务
- * 降级方案：返回模拟测试结果
+ * 若队列不可用或 repoId 缺失，返回 clear skipped 状态（不阻塞工作流）
  */
 export async function handleTestGenerate(
   context: StepHandlerContext,
@@ -561,7 +631,7 @@ export async function handleTestGenerate(
 
   logger.log(`自动生成测试: ${context.workflow.id}`);
 
-  let taskId = `test_task_${Date.now()}`;
+  const taskId = `test_task_${Date.now()}`;
 
   // 尝试通过 Agent Task Queue 派发真实任务
   if (services.agentTaskQueue && context.repoId) {
@@ -576,45 +646,42 @@ export async function handleTestGenerate(
         head_sha: null,
       });
       audit.push(logEntry("test_task_enqueued", { taskId }));
+      return success(
+        {
+          taskId,
+          status: "dispatched",
+          message: "测试生成任务已派发至 Worker 队列，异步执行中",
+        },
+        70,
+        audit
+      );
     } catch (err) {
-      logger.warn(`Agent Task Queue 入队失败: ${err instanceof Error ? err.message : String(err)}，降级为 mock`);
-      audit.push(logEntry("test_task_enqueue_failed", {
-        reason: err instanceof Error ? err.message : String(err),
-      }));
+      const errMsg = err instanceof Error ? err.message : String(err);
+      logger.warn(`Agent Task Queue 入队失败: ${errMsg}`);
+      audit.push(logEntry("test_task_enqueue_failed", { reason: errMsg }));
+      return failure(
+        `测试生成任务派发失败: ${errMsg}`,
+        { taskId, status: "dispatch_failed" },
+        audit
+      );
     }
   }
 
-  // 降级 mock 结果
-  const testResult = {
-    totalTests: 0,
-    passedTests: 0,
-    failedTests: 0,
-    coverage: 0,
-    framework: "jest",
-    testCode: "",
-    taskId,
-  };
+  // 无可用队列或 repoId 缺失，跳过步骤（不阻塞工作流）
+  const skipReason = !services.agentTaskQueue
+    ? "Agent Task Queue 不可用（未配置消息队列），无法派发测试生成任务"
+    : "repoId 缺失，无法确定目标仓库";
 
-  audit.push(logEntry("tests_generated", {
-    total: testResult.totalTests,
-    passed: testResult.passedTests,
-    coverage: testResult.coverage,
-  }));
-
-  if (testResult.failedTests > 0) {
-    audit.push(logEntry("test_failures_detected", {
-      failedCount: testResult.failedTests,
-    }));
-    return failure(
-      `${testResult.failedTests} 个测试失败`,
-      { testResult },
-      audit
-    );
-  }
+  logger.warn(`跳过测试生成: ${skipReason}`);
+  audit.push(logEntry("test_generate_skipped", { reason: skipReason }));
 
   return success(
-    { testResult },
-    testResult.coverage > 0 ? 85 : 60,
+    {
+      taskId,
+      status: "skipped",
+      reason: skipReason,
+    },
+    0,
     audit
   );
 }
@@ -997,42 +1064,83 @@ export async function handleReleaseGuard(
         audit
       );
     } catch (err) {
-      logger.warn(`ReleaseGateService 调用失败: ${err instanceof Error ? err.message : String(err)}，降级为 mock`);
+      logger.warn(`ReleaseGateService 调用失败: ${err instanceof Error ? err.message : String(err)}，尝试 GitHub Check Runs`);
       audit.push(logEntry("release_gate_service_failed", {
         reason: err instanceof Error ? err.message : String(err),
       }));
     }
   }
 
-  // 降级方案：模拟守卫检查
-  const guardChecks = [
-    { name: "CI 通过", passed: true, detail: "所有 CI 检查已通过" },
-    { name: "代码覆盖率", passed: true, detail: "覆盖率 85%（阈值 80%）" },
-    { name: "安全扫描", passed: true, detail: "无高危漏洞" },
-    { name: "依赖检查", passed: true, detail: "无过期关键依赖" },
-  ];
+  // 降级方案：通过 GitHub Check Runs API 获取真实 CI 状态
+  const githubToken = services.githubToken;
 
-  const allPassed = guardChecks.every((g) => g.passed);
+  if (githubToken && context.repoId && services.store) {
+    try {
+      const repo = await services.store.getRepository(context.repoId);
+      if (repo) {
+        const parsed = parseRepoFullName(repo.fullName);
+        if (parsed) {
+          logger.log(`通过 GitHub API 获取 ${parsed.owner}/${parsed.repo} 的 Check Runs`);
+          const checkRuns = await fetchGitHubCheckRuns(
+            githubToken,
+            parsed.owner,
+            parsed.repo,
+            repo.defaultBranch || "main",
+            logger
+          );
 
-  for (const gc of guardChecks) {
-    audit.push(logEntry(gc.passed ? "guard_passed" : "guard_failed", {
-      guardName: gc.name,
-      detail: gc.detail,
-    }));
+          if (checkRuns !== null) {
+            const guardChecks = checkRuns.length > 0
+              ? checkRuns
+              : [{ name: "CI 检查", passed: true, detail: "目标分支无 Check Runs 记录" }];
+
+            const allPassed = guardChecks.every((g) => g.passed);
+
+            for (const gc of guardChecks) {
+              audit.push(logEntry(gc.passed ? "guard_passed" : "guard_failed", {
+                guardName: gc.name,
+                detail: gc.detail,
+              }));
+            }
+
+            if (!allPassed) {
+              const failedGuards = guardChecks.filter((g) => !g.passed);
+              return failure(
+                `发布守卫未通过: ${failedGuards.map((g) => g.name).join(", ")}`,
+                { guardChecks, source: "github_check_runs" },
+                audit
+              );
+            }
+
+            return success(
+              { guardChecks, allPassed: true, source: "github_check_runs" },
+              85,
+              audit
+            );
+          }
+        }
+      }
+    } catch (err) {
+      logger.warn(`GitHub Check Runs 获取失败: ${err instanceof Error ? err.message : String(err)}`);
+      audit.push(logEntry("github_check_runs_failed", {
+        reason: err instanceof Error ? err.message : String(err),
+      }));
+    }
   }
 
-  if (!allPassed) {
-    const failedGuards = guardChecks.filter((g) => !g.passed);
-    return failure(
-      `发布守卫未通过: ${failedGuards.map((g) => g.name).join(", ")}`,
-      { guardChecks },
-      audit
-    );
-  }
+  // 无 GitHub Token 或无法获取仓库信息，跳过发布守卫检查
+  const skipReason = !githubToken
+    ? "GitHub Token 不可用，无法查询 CI 状态"
+    : !context.repoId || !services.store
+      ? "仓库信息不可用，无法查询 Check Runs"
+      : "GitHub Check Runs API 查询失败，跳过发布守卫";
+
+  logger.warn(`跳过发布守卫: ${skipReason}`);
+  audit.push(logEntry("release_guard_skipped", { reason: skipReason }));
 
   return success(
-    { guardChecks, allPassed: true },
-    !services.releaseGateService ? 70 : 90,
+    { guardChecks: [], skipped: true, reason: skipReason },
+    0,
     audit
   );
 }

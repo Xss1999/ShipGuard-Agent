@@ -6,6 +6,7 @@ import {
   GitHubCompareCommitsResult,
   toGitHubPrContextError
 } from "./github-pr-context-client";
+import { logger } from "../structured-logger";
 import { parseCodeowners } from "./codeowners-parser";
 
 type OctokitApp = {
@@ -191,7 +192,7 @@ export class GitHubAppPrContextClient implements GitHubPrContextClient {
       return typeof response.data === "string" ? response.data : null;
     } catch (err: any) {
       if (err?.status === 404) return null;
-      console.warn(`Failed to fetch .shipguard.yaml: ${err?.message}`);
+      logger.warn("GitHubAppPrContextClient", "Failed to fetch .shipguard.yaml", { error: err?.message ?? String(err) });
       return null;
     }
   }

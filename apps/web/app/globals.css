@@ -1056,3 +1056,34 @@ dd {
   }
 }
 
+/* ── Skeleton loading animation ── */
+@keyframes skeletonPulse {
+  0%, 100% { opacity: 0.4; }
+  50% { opacity: 1; }
+}
+
+.skeleton {
+  background: var(--line);
+  border-radius: 4px;
+  animation: skeletonPulse 1.5s ease-in-out infinite;
+}
+
+.skeletonText {
+  border-radius: 3px;
+}
+
+.skeletonTitle {
+  border-radius: 4px;
+}
+
+.skeletonBar {
+  border-radius: 3px;
+  height: 12px;
+}
+
+.skeletonNav {
+  width: 360px;
+  height: 36px;
+  border-radius: 6px;
+}
+
