@@ -15,7 +15,7 @@
     "@prisma/client": "7.8.0",
     "@shipguard/shared": "workspace:*",
     "bullmq": "5.66.0",
-    "ioredis": "5.8.2",
+    "ioredis": "5.10.1",
     "pg": "8.20.0"
   },
   "devDependencies": {
