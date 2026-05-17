@@ -168,10 +168,27 @@ export class AutoMergeEngineService {
    */
   async checkCiStatus(
     pr: PullRequestRecord,
-    _report: AnalysisReportRecord | null,
+    report: AnalysisReportRecord | null,
     config: AutoMergeConfigRecord
   ): Promise<AutoMergeCheckResult> {
     // 获取仓库信息以构建 GitHub API 路径
+    const ciFindings = ((report?.findings ?? []) as AnalysisFindingDto[]).filter((finding) => {
+      const haystack = [
+        finding.category,
+        finding.title,
+        finding.description,
+        finding.evidence,
+      ].filter(Boolean).join(" ");
+      return /\b(ci|build|pipeline|workflow)\b/i.test(haystack);
+    });
+    if (ciFindings.length > 0) {
+      return {
+        checkName: "ci_status",
+        passed: false,
+        details: `CI 相关 findings: ${ciFindings.length}`,
+      };
+    }
+
     const repo = await this.store.getRepository(pr.repositoryId);
     if (!repo) {
       return {
@@ -370,7 +387,7 @@ export class AutoMergeEngineService {
     const changedFiles = await this.fetchPrChangedFiles(pr);
     if (changedFiles === null) {
       // API 调用失败时回退到 findings 推断
-      return this.checkFilePathsFromFindings(pr, null, config);
+      return this.checkFilePathsFromFindings(pr, _report, config);
     }
 
     // 检查是否有文件路径与排除路径匹配
@@ -787,8 +804,15 @@ export class AutoMergeEngineService {
     reason: string
   ): Promise<AutoMergeLogRecord | null> {
     // 查找该 PR 的进行中合入日志
-    const activeLog = await this.findActiveAutoMergeLog(prId);
+    const logs = await this.store.listAutoMergeLogs(prId);
+    const activeLog =
+      logs.find((l) => !isTerminalAutoMergeStatus(l.status as AutoMergeStatus)) ??
+      null;
     if (!activeLog) {
+      const latestLog = logs[0];
+      if (latestLog?.status === "merged") {
+        throw new Error(`Cannot cancel auto-merge with status "${latestLog.status}"`);
+      }
       return null;
     }
 

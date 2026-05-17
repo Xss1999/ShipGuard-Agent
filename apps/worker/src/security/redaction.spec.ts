@@ -2,21 +2,30 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import { redactSecrets, redactRecord, redactJsonStringify } from "./redaction";
 
+const githubToken = "ghp_" + "abc123def456ghi789jkl012mno345pqr678stu";
+const apiKey = "sk-" + "1234567890abcdef1234567890abcdef";
+const nestedApiKey = "sk-" + "abcdef1234567890abcdef1234567890";
+const privateKeyBlock = [
+  "-----BEGIN " + "PRIVATE KEY-----",
+  "MIIEvQIBADANBgkqhkiG9w0BAQEFAASC",
+  "-----END " + "PRIVATE KEY-----"
+].join("\n");
+
 describe("redactSecrets", () => {
   it("redacts GitHub tokens", () => {
-    const result = redactSecrets("token=GITHUB_TOKEN_PLACEHOLDER");
+    const result = redactSecrets(`token=${githubToken}`);
     assert.ok(result.includes("[REDACTED: GITHUB TOKEN]"));
     assert.ok(!result.includes("ghp_abc123"));
   });
 
   it("redacts private key PEM blocks", () => {
-    const result = redactSecrets(`PRIVATE_KEY_PLACEHOLDER`);
+    const result = redactSecrets(privateKeyBlock);
     assert.ok(result.includes("[REDACTED: PRIVATE KEY]"));
     assert.ok(!result.includes("MIIEvQ"));
   });
 
   it("redacts OpenAI-style API keys", () => {
-    const result = redactSecrets("Authorization: Bearer OPENAI_API_KEY_PLACEHOLDER");
+    const result = redactSecrets(`Authorization: Bearer ${apiKey}`);
     assert.ok(result.includes("[REDACTED: API KEY]"));
     assert.ok(!result.includes("sk-1234"));
   });
@@ -77,7 +86,7 @@ describe("redactRecord", () => {
   it("recursively redacts strings in nested objects", () => {
     const input = {
       config: {
-        api_key: "OPENAI_API_KEY_PLACEHOLDER",
+        api_key: nestedApiKey,
         url: "https://api.example.com"
       },
       safe: "normal value"
@@ -103,7 +112,7 @@ describe("redactRecord", () => {
   });
 
   it("redacts arrays of strings directly", () => {
-    const result = redactRecord({ secrets: ["GITHUB_TOKEN_PLACEHOLDER", "safe"] });
+    const result = redactRecord({ secrets: [githubToken, "safe"] });
     const secrets = result.secrets as string[];
     assert.ok(secrets[0].includes("[REDACTED: GITHUB TOKEN]"));
     assert.equal(secrets[1], "safe");
@@ -112,7 +121,7 @@ describe("redactRecord", () => {
 
 describe("redactJsonStringify", () => {
   it("stringifies and redacts", () => {
-    const result = redactJsonStringify({ token: "GITHUB_TOKEN_PLACEHOLDER" });
+    const result = redactJsonStringify({ token: githubToken });
     assert.ok(result.includes("[REDACTED: GITHUB TOKEN]"));
     assert.ok(!result.includes("ghp_abc123"));
   });

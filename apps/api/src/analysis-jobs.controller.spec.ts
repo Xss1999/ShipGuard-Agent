@@ -6,8 +6,10 @@ import { Request } from "express";
 import { AnalysisJobsController } from "./analysis-jobs.controller";
 import { InMemoryShipGuardStore } from "./testing/in-memory-shipguard-store";
 import { InMemoryAnalysisQueue } from "./testing/in-memory-analysis-queue";
+import { InMemoryAgentTaskQueue } from "./testing/in-memory-agent-task-queue";
 import { SHIPGUARD_STORE } from "./persistence/shipguard-store.port";
 import { ANALYSIS_QUEUE } from "./queues/analysis-queue.port";
+import { AGENT_TASK_QUEUE } from "./queues/agent-task-queue.port";
 import { REQUIRE_PERMISSION_KEY } from "./authz/rbac.guard";
 import { EVIDENCE_PACK_VERSION } from "@shipguard/shared";
 
@@ -28,6 +30,7 @@ describe("AnalysisJobsController", () => {
       providers: [
         { provide: SHIPGUARD_STORE, useValue: store },
         { provide: ANALYSIS_QUEUE, useValue: queue },
+        { provide: AGENT_TASK_QUEUE, useValue: new InMemoryAgentTaskQueue() },
       ],
     }).compile();
     controller = module.get<AnalysisJobsController>(AnalysisJobsController);

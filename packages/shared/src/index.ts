@@ -282,6 +282,9 @@ export function normalizeRepositorySettings(
   value: unknown
 ): RepositorySettingsDto {
   const record = asRecord(value);
+  if (record.publish_pr_comment === true) {
+    throw new Error("publish_pr_comment is not supported");
+  }
 
   return {
     auto_analyze_pr: booleanValue(

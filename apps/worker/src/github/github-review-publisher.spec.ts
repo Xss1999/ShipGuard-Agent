@@ -8,6 +8,12 @@ import {
 } from "./github-review-publisher";
 import { AnalysisFindingDto } from "@shipguard/shared";
 
+const testPrivateKey = [
+  "-----BEGIN " + "RSA PRIVATE KEY-----",
+  "test",
+  "-----END " + "RSA PRIVATE KEY-----"
+].join("\n");
+
 // ---------------------------------------------------------------------------
 // 辅助函数：构造 mock AnalysisFindingDto（用于审查评论发布测试）
 // ---------------------------------------------------------------------------
@@ -166,7 +172,7 @@ describe("GitHubAppReviewPublisher.publish", () => {
     withEnv("GITHUB_APP_ID", "12345", () => {
       withEnv(
         "GITHUB_PRIVATE_KEY",
-        "PRIVATE_KEY_PLACEHOLDER",
+        testPrivateKey,
         () => {
           const publisher = new GitHubAppReviewPublisher();
           // 嵌套 describe 中 it 的回调可能返回 Promise，需要处理

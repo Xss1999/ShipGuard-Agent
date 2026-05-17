@@ -17,10 +17,10 @@ describe("IntelligenceService", () => {
     // listAnalysisReports 在内存存储中始终返回空数组，
     // 需要覆盖它来正确查询 reports 数组
     (store as any).listAnalysisReports = async (
-      _orgId: string,
+      orgId: string,
       options: { repositoryId?: string; from?: Date; to?: Date; cursor?: string; limit?: number }
     ): Promise<{ items: AnalysisReportRecord[]; next_cursor: string | null; has_more: boolean }> => {
-      let filtered = [...store.reports];
+      let filtered = store.reports.filter((r) => r.organizationId === orgId);
       if (options.repositoryId) {
         filtered = filtered.filter((r) => r.repositoryId === options.repositoryId);
       }
@@ -64,7 +64,9 @@ describe("IntelligenceService", () => {
       riskLevel,
       recommendation: "safe_to_merge",
       findings: findings.map((f) => ({
-        ...f,
+        severity: f.severity,
+        file_path: f.filePath,
+        isIncident: f.isIncident,
         title: f.title ?? f.filePath ?? "Untitled",
       })) as any,
       missingTests: [],
@@ -74,7 +76,7 @@ describe("IntelligenceService", () => {
       rawOutputs: {},
       validationErrors: [],
       uncertaintyNotes: [],
-      generatedAt: new Date(),
+      generatedAt: new Date(Date.now() - 1000),
     });
   }
 
@@ -187,7 +189,7 @@ describe("IntelligenceService", () => {
         rawOutputs: {},
         validationErrors: [],
         uncertaintyNotes: [],
-        generatedAt: new Date(),
+        generatedAt: new Date(Date.now() - 1000),
       });
 
       const result = await service.getRiskHeatmap("org_1", timeRange);
@@ -249,7 +251,7 @@ describe("IntelligenceService", () => {
         rawOutputs: {},
         validationErrors: [],
         uncertaintyNotes: [],
-        generatedAt: new Date(),
+        generatedAt: new Date(Date.now() - 1000),
       });
 
       // Human-only report (无 modelInfo)
@@ -275,7 +277,7 @@ describe("IntelligenceService", () => {
         rawOutputs: {},
         validationErrors: [],
         uncertaintyNotes: [],
-        generatedAt: new Date(),
+        generatedAt: new Date(Date.now() - 1000),
       });
 
       const result = await service.getAICodeImpact("org_1", timeRange);
@@ -287,9 +289,9 @@ describe("IntelligenceService", () => {
       assert.equal(result.aiAvgFindingDensity, 1);
       // Human: 2 findings / 1 = 2.0
       assert.equal(result.humanAvgFindingDensity, 2);
-      // AI merge time defaults
-      assert.equal(result.aiAvgMergeTimeHours, 6);
-      assert.equal(result.humanAvgMergeTimeHours, 12);
+      // No PR merge timestamps are available in this fixture.
+      assert.equal(result.aiAvgMergeTimeHours, 0);
+      assert.equal(result.humanAvgMergeTimeHours, 0);
     });
   });
 
@@ -336,7 +338,7 @@ describe("IntelligenceService", () => {
         rawOutputs: {},
         validationErrors: [],
         uncertaintyNotes: [],
-        generatedAt: new Date(),
+        generatedAt: new Date(Date.now() - 1000),
       } as any);
 
       const result = await service.getReviewPressure("org_1", timeRange);
@@ -373,7 +375,7 @@ describe("IntelligenceService", () => {
           rawOutputs: {},
           validationErrors: [],
           uncertaintyNotes: [],
-          generatedAt: new Date(),
+          generatedAt: new Date(Date.now() - 1000),
         } as any);
       }
 
@@ -485,7 +487,7 @@ describe("IntelligenceService", () => {
           rawOutputs: {},
           validationErrors: [],
           uncertaintyNotes: [],
-          generatedAt: new Date(),
+          generatedAt: new Date(Date.now() - 1000),
         } as any);
       }
 
@@ -509,7 +511,7 @@ describe("IntelligenceService", () => {
           rawOutputs: {},
           validationErrors: [],
           uncertaintyNotes: [],
-          generatedAt: new Date(),
+          generatedAt: new Date(Date.now() - 1000),
         } as any);
       }
 

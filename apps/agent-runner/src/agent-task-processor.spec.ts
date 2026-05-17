@@ -16,6 +16,9 @@ import {
 import { AgentRegistry } from "./agent-registry";
 import type { AgentAdapter } from "./agent-registry";
 
+const awsAccessKey = "AKIA" + "IOSFODNN7EXAMPLE";
+const rsaPrivateKeyHeader = "-----BEGIN " + "RSA PRIVATE KEY-----";
+
 /** 将 FakeOpenCodeAdapter 包装为 AgentRegistry */
 function wrapInRegistry(adapter: FakeOpenCodeAdapter): AgentRegistry {
   const named: AgentAdapter = { name: "opencode", run: adapter.run.bind(adapter) };
@@ -105,7 +108,7 @@ describe("AgentTaskProcessor", () => {
       assert.equal(store.sandboxRuns[0]?.status, "passed");
       assert.deepEqual(
         store.sandboxRuns[0]?.verificationSteps.map((step) => step.name),
-        ["git_diff_check", "git_apply_check"]
+        ["git_diff_check", "git_apply_check", "pnpm_test"]
       );
     } finally {
       await rm(root, { recursive: true, force: true });
@@ -267,7 +270,7 @@ describe("buildSanitizedChildEnv security hardening", () => {
     try {
       process.env.DATABASE_URL = "postgresql://evil";
       process.env.REDIS_URL = "redis://evil";
-      process.env.GITHUB_PRIVATE_KEY = "PRIVATE_KEY_HEADER_PLACEHOLDER";
+      process.env.GITHUB_PRIVATE_KEY = rsaPrivateKeyHeader;
       process.env.SHIPGUARD_INTERNAL_API_TOKEN = "secret-token";
       process.env.AWS_SECRET_ACCESS_KEY = "aws-secret";
       process.env.GITHUB_TOKEN = "ghp_evil";
@@ -416,11 +419,11 @@ describe("patch verification security hardening", () => {
         await mkdir(join(cwd, "config"), { recursive: true });
         await writeFile(
           join(cwd, "config", "aws.json"),
-          '{"access_key": "AWS_ACCESS_KEY_ID_PLACEHOLDER"}\n'
+          `{"access_key": "${awsAccessKey}"}\n`
         );
         return {
           exitCode: 0,
-          stdout: "AWS key AWS_ACCESS_KEY_ID_PLACEHOLDER found",
+          stdout: `AWS key ${awsAccessKey} found`,
           stderr: "",
           durationMs: 10
         };
@@ -449,7 +452,7 @@ describe("patch verification security hardening", () => {
         true
       );
       // action log 中不应包含 AWS key 明文
-      assert.equal(store.actionLogs[0]?.stdout?.includes("AWS_ACCESS_KEY_ID_PLACEHOLDER"), false);
+      assert.equal(store.actionLogs[0]?.stdout?.includes(awsAccessKey), false);
     } finally {
       await rm(root, { recursive: true, force: true });
     }

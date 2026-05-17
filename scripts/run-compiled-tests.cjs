@@ -3,6 +3,8 @@ const Module = require("node:module");
 const path = require("node:path");
 
 const root = path.join(process.cwd(), ".test-dist");
+process.env.NODE_ENV ??= "test";
+process.env.SHIPGUARD_QUEUE_DRIVER ??= "memory";
 process.env.NODE_PATH = [
   path.join(process.cwd(), "node_modules"),
   path.join(process.cwd(), "apps", "api", "node_modules"),

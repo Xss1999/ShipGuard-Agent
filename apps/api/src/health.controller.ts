@@ -6,6 +6,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { apiOk } from "./common/api-response";
 import { PrismaService } from "./persistence/prisma/prisma.service";
+import { shouldUseInMemoryQueues } from "./queues/queue-driver";
 import { redisOptionsFromUrl } from "./queues/redis-options";
 
 /** 应用启动时间，用于计算 uptime */
@@ -56,19 +57,24 @@ export class HealthController {
     // Redis 连通性 + 队列深度
     let redisStatus = "ok";
     let queues = { analysis: -1, plan_analysis: -1, agent_task: -1 };
-    try {
-      const redisUrl = process.env.REDIS_URL ?? "redis://127.0.0.1:6379/0";
-      const connection = redisOptionsFromUrl(redisUrl);
+    if (shouldUseInMemoryQueues()) {
+      redisStatus = "disabled";
+      queues = { analysis: 0, plan_analysis: 0, agent_task: 0 };
+    } else {
+      try {
+        const redisUrl = process.env.REDIS_URL ?? "redis://127.0.0.1:6379/0";
+        const connection = redisOptionsFromUrl(redisUrl);
 
-      const [analysisQ, planQ, agentQ] = await Promise.all([
-        this.getQueueWaitingCount(ANALYSIS_QUEUE_NAME, connection),
-        this.getQueueWaitingCount(PLAN_ANALYSIS_QUEUE_NAME, connection),
-        this.getQueueWaitingCount(AGENT_TASK_QUEUE_NAME, connection)
-      ]);
+        const [analysisQ, planQ, agentQ] = await Promise.all([
+          this.getQueueWaitingCount(ANALYSIS_QUEUE_NAME, connection),
+          this.getQueueWaitingCount(PLAN_ANALYSIS_QUEUE_NAME, connection),
+          this.getQueueWaitingCount(AGENT_TASK_QUEUE_NAME, connection)
+        ]);
 
-      queues = { analysis: analysisQ, plan_analysis: planQ, agent_task: agentQ };
-    } catch {
-      redisStatus = "error";
+        queues = { analysis: analysisQ, plan_analysis: planQ, agent_task: agentQ };
+      } catch {
+        redisStatus = "error";
+      }
     }
 
     const uptimeSeconds = Math.floor((Date.now() - STARTED_AT) / 1000);
@@ -93,7 +99,8 @@ export class HealthController {
       timestamp: new Date().toISOString()
     };
 
-    const overallStatus = dbStatus === "ok" && redisStatus === "ok" ? "ok" : "degraded";
+    const redisHealthy = redisStatus === "ok" || redisStatus === "disabled";
+    const overallStatus = dbStatus === "ok" && redisHealthy ? "ok" : "degraded";
 
     return apiOk(
       { status: overallStatus, ...result },

@@ -15,6 +15,7 @@ export function validateEnvironment(nodeEnv: string): void {
     "GITHUB_WEBHOOK_SECRET",
     "GITHUB_APP_ID",
     "GITHUB_PRIVATE_KEY",
+    "SHIPGUARD_API_CORS_ORIGINS",
   ];
 
   // Always required (all environments)

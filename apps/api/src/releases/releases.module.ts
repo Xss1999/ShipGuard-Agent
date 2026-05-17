@@ -20,10 +20,11 @@ import { getConfiguredInternalApiToken, SHIPGUARD_INTERNAL_API_TOKEN } from "../
     GitHubPrService,
     {
       provide: SHIPGUARD_INTERNAL_API_TOKEN,
-      useValue: getConfiguredInternalApiToken(
-        process.env.NODE_ENV,
-        process.env.SHIPGUARD_INTERNAL_API_TOKEN,
-      ),
+      useFactory: () =>
+        getConfiguredInternalApiToken(
+          process.env.NODE_ENV,
+          process.env.SHIPGUARD_INTERNAL_API_TOKEN,
+        ),
     },
   ],
   exports: [ReleaseGateService, GitHubPrService],

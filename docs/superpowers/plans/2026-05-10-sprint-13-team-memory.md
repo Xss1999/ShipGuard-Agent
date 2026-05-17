@@ -1310,7 +1310,7 @@ describe("Finding Feedback API", () => {
 
 - [ ] **Step 3: 运行全部测试验证**
 
-Run: `$env:PATH = "C:\Users\<user>\AppData\Roaming\npm;" + $env:PATH; $env:DATABASE_URL = "postgresql://dummy:dummy@localhost:5432/dummy"; pnpm --filter api test`
+Run: `$env:PATH = "$env:APPDATA\npm;" + $env:PATH; $env:DATABASE_URL = "postgresql://dummy:dummy@localhost:5432/dummy"; pnpm --filter api test`
 Expected: 全部 PASS（原有 179 + 新增 ~11 = ~190 pass）
 
 ---
@@ -1322,7 +1322,7 @@ Expected: 全部 PASS（原有 179 + 新增 ~11 = ~190 pass）
 
 - [ ] **Step 1: 运行 lint**
 
-Run: `$env:PATH = "C:\Users\<user>\AppData\Roaming\npm;" + $env:PATH; pnpm run lint`
+Run: `$env:PATH = "$env:APPDATA\npm;" + $env:PATH; pnpm run lint`
 Expected: PASS
 
 - [ ] **Step 2: 运行 typecheck**

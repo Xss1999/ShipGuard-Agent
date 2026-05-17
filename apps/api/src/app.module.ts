@@ -79,10 +79,11 @@ import { HttpMetricsInterceptor } from "./common/http-metrics.interceptor";
     { provide: RATE_LIMIT_CONFIGS, useFactory: createRateLimitConfigs },
     {
       provide: SHIPGUARD_INTERNAL_API_TOKEN,
-      useValue: getConfiguredInternalApiToken(
-        process.env.NODE_ENV,
-        process.env.SHIPGUARD_INTERNAL_API_TOKEN,
-      ),
+      useFactory: () =>
+        getConfiguredInternalApiToken(
+          process.env.NODE_ENV,
+          process.env.SHIPGUARD_INTERNAL_API_TOKEN,
+        ),
     },
     { provide: APP_GUARD, useClass: RateLimitGuard },
     { provide: APP_GUARD, useClass: InternalApiGuard },

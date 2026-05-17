@@ -92,7 +92,7 @@ describe("ReleaseAnalysisService", () => {
 
       assert.equal(release.versionTag, "v1.0.1");
       assert.equal(release.releaseType, "standard");
-      assert.equal(release.includedPrIds, undefined);
+      assert.deepStrictEqual(release.includedPrIds, []);
       assert.equal(release.createdBy, null);
     });
   });

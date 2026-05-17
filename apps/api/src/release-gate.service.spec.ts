@@ -56,14 +56,16 @@ describe("ReleaseGateService", () => {
       );
     });
 
-    it("returns allowed=true with no_report when no report exists", async () => {
+    it("fails closed with no_report when approval is missing", async () => {
       seedRelease();
       const result = await service.checkGateStatus("rel_001");
 
       assert.equal(result.release_id, "rel_001");
-      assert.equal(result.allowed, true);
+      assert.equal(result.allowed, false);
       assert.equal(result.recommendation, "no_report");
       assert.equal(result.blockers.length, 0);
+      assert.equal(result.required_approvals.length, 1);
+      assert.equal(result.required_approvals[0].satisfied, false);
       assert.ok(result.checked_at);
     });
 
@@ -117,7 +119,7 @@ describe("ReleaseGateService", () => {
       assert.equal(result.recommendation, "needs_fix_before_release");
     });
 
-    it("returns allowed=true for release_with_caution recommendation", async () => {
+    it("fails closed for release_with_caution when approval is missing", async () => {
       seedRelease();
       store.releaseReports.push({
         id: "rr_003",
@@ -138,11 +140,12 @@ describe("ReleaseGateService", () => {
       } as any);
 
       const result = await service.checkGateStatus("rel_001");
-      assert.equal(result.allowed, true);
+      assert.equal(result.allowed, false);
       assert.equal(result.recommendation, "release_with_caution");
+      assert.equal(result.required_approvals[0].satisfied, false);
     });
 
-    it("returns allowed=true for ready_to_release recommendation", async () => {
+    it("fails closed for ready_to_release when approval is missing", async () => {
       seedRelease();
       store.releaseReports.push({
         id: "rr_004",
@@ -163,8 +166,9 @@ describe("ReleaseGateService", () => {
       } as any);
 
       const result = await service.checkGateStatus("rel_001");
-      assert.equal(result.allowed, true);
+      assert.equal(result.allowed, false);
       assert.equal(result.recommendation, "ready_to_release");
+      assert.equal(result.required_approvals[0].satisfied, false);
     });
 
     it("extracts critical blockers from includedPrs and blocks release", async () => {
@@ -306,8 +310,9 @@ describe("ReleaseGateService", () => {
       } as any);
 
       const result = await service.checkGateStatus("rel_001");
-      assert.equal(result.allowed, true);
+      assert.equal(result.allowed, false);
       assert.equal(result.blockers.length, 0);
+      assert.equal(result.required_approvals[0].satisfied, false);
     });
 
     it("returns allowed=false when required approvals are not satisfied", async () => {

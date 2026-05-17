@@ -12,8 +12,8 @@ describe("internal API token guard helpers", () => {
     assert.equal(isValidInternalApiToken("wrong", "shipguard_secret"), false);
   });
 
-  it("uses a test token outside production and fails closed in production without configuration", () => {
-    assert.equal(getConfiguredInternalApiToken("development", undefined), "test_internal_token");
+  it("fails closed without configuration and returns configured tokens", () => {
+    assert.equal(getConfiguredInternalApiToken("development", undefined), "");
     assert.equal(getConfiguredInternalApiToken("production", undefined), "");
     assert.equal(getConfiguredInternalApiToken("production", "configured"), "configured");
   });

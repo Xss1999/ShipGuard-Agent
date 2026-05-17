@@ -3,6 +3,7 @@ import { Request, Response } from "express";
 import { ANALYSIS_QUEUE_NAME, PLAN_ANALYSIS_QUEUE_NAME, AGENT_TASK_QUEUE_NAME } from "@shipguard/shared";
 import { Queue } from "bullmq";
 import { PrismaService } from "./persistence/prisma/prisma.service";
+import { shouldUseInMemoryQueues } from "./queues/queue-driver";
 import { redisOptionsFromUrl } from "./queues/redis-options";
 import { ObservabilityService } from "./observability/observability.service";
 import { MetricsStore } from "./observability/metrics-store";
@@ -82,17 +83,24 @@ export class MetricsController {
     let planQueueDepth = -1;
     let agentQueueDepth = -1;
 
-    try {
-      const redisUrl = process.env.REDIS_URL ?? "redis://127.0.0.1:6379/0";
-      const connection = redisOptionsFromUrl(redisUrl);
-
-      [analysisQueueDepth, planQueueDepth, agentQueueDepth] = await Promise.all([
-        this.getQueueWaitingCount(ANALYSIS_QUEUE_NAME, connection),
-        this.getQueueWaitingCount(PLAN_ANALYSIS_QUEUE_NAME, connection),
-        this.getQueueWaitingCount(AGENT_TASK_QUEUE_NAME, connection)
-      ]);
-    } catch {
+    if (shouldUseInMemoryQueues()) {
       redisConnected = 0;
+      analysisQueueDepth = 0;
+      planQueueDepth = 0;
+      agentQueueDepth = 0;
+    } else {
+      try {
+        const redisUrl = process.env.REDIS_URL ?? "redis://127.0.0.1:6379/0";
+        const connection = redisOptionsFromUrl(redisUrl);
+
+        [analysisQueueDepth, planQueueDepth, agentQueueDepth] = await Promise.all([
+          this.getQueueWaitingCount(ANALYSIS_QUEUE_NAME, connection),
+          this.getQueueWaitingCount(PLAN_ANALYSIS_QUEUE_NAME, connection),
+          this.getQueueWaitingCount(AGENT_TASK_QUEUE_NAME, connection)
+        ]);
+      } catch {
+        redisConnected = 0;
+      }
     }
 
     lines.push(`# HELP shipguard_redis_connected Redis connectivity (1=ok, 0=error)`);

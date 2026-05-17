@@ -5,6 +5,8 @@ import { Request } from "express";
 import { HealthController } from "./health.controller";
 import { PrismaService } from "./persistence/prisma/prisma.service";
 
+process.env.SHIPGUARD_QUEUE_DRIVER = "memory";
+
 function mockRequest(headers?: Record<string, string>): Request {
   return { headers: { ...headers } } as Request;
 }

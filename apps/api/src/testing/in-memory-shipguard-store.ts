@@ -399,8 +399,22 @@ export class InMemoryShipGuardStore implements ShipGuardStore {
     return repository;
   }
 
-  async updateFindingStatus(): Promise<import("../persistence/shipguard-store.port").AnalysisReportRecord | null> {
-    throw new Error("Not implemented");
+  async updateFindingStatus(
+    reportId: string,
+    findingIndex: number,
+    status: import("@shipguard/shared").FindingStatus
+  ): Promise<AnalysisReportRecord | null> {
+    const report = this.reports.find((candidate) => candidate.id === reportId);
+    if (!report) {
+      return null;
+    }
+    const findings = [...((report.findings ?? []) as unknown as Array<Record<string, unknown>>)];
+    if (!findings[findingIndex]) {
+      return null;
+    }
+    findings[findingIndex] = { ...findings[findingIndex], status };
+    report.findings = findings as unknown as AnalysisReportRecord["findings"];
+    return report;
   }
 
   async listPullRequestsByRepository(
@@ -1014,10 +1028,96 @@ export class InMemoryShipGuardStore implements ShipGuardStore {
   }
 
   async listAnalysisReports(
-    _organizationId: string,
-    _options: any
+    organizationId: string,
+    options: {
+      riskLevel?: string;
+      repositoryId?: string;
+      recommendation?: string;
+      findingSeverity?: string;
+      from?: Date;
+      to?: Date;
+      search?: string;
+      sort?: "newest" | "risk";
+      cursor?: string;
+      limit?: number;
+    }
   ): Promise<{ items: any[]; next_cursor: string | null; has_more: boolean }> {
-    return { items: [], next_cursor: null, has_more: false };
+    const limit = Math.min(Math.max(options.limit ?? 20, 1), 100);
+    const riskOrder: Record<string, number> = {
+      critical: 0,
+      high: 1,
+      medium: 2,
+      low: 3
+    };
+
+    let items = this.reports.filter((report) => report.organizationId === organizationId);
+    if (options.riskLevel) {
+      items = items.filter((report) => report.riskLevel === options.riskLevel);
+    }
+    if (options.repositoryId) {
+      items = items.filter((report) => report.repositoryId === options.repositoryId);
+    }
+    if (options.recommendation) {
+      items = items.filter((report) => report.recommendation === options.recommendation);
+    }
+    if (options.findingSeverity) {
+      items = items.filter((report) =>
+        (report.findings ?? []).some((finding: any) => finding?.severity === options.findingSeverity)
+      );
+    }
+    if (options.from) {
+      items = items.filter((report) => report.generatedAt >= options.from!);
+    }
+    if (options.to) {
+      items = items.filter((report) => report.generatedAt <= options.to!);
+    }
+    if (options.search?.trim()) {
+      const needle = options.search.trim().toLowerCase();
+      items = items.filter((report) => {
+        const pr = this.pullRequests.find((candidate) => candidate.id === report.pullRequestId);
+        return (
+          report.summary.toLowerCase().includes(needle) ||
+          pr?.title.toLowerCase().includes(needle)
+        );
+      });
+    }
+    if (options.cursor) {
+      const cursorDate = new Date(options.cursor);
+      if (Number.isFinite(cursorDate.getTime())) {
+        items = items.filter((report) => report.generatedAt < cursorDate);
+      }
+    }
+
+    items.sort((a, b) => {
+      if (options.sort === "risk") {
+        return (riskOrder[a.riskLevel] ?? 99) - (riskOrder[b.riskLevel] ?? 99);
+      }
+      return b.generatedAt.getTime() - a.generatedAt.getTime();
+    });
+
+    const has_more = items.length > limit;
+    const sliced = has_more ? items.slice(0, limit) : items;
+    const enriched = sliced.map((report) => {
+      const pr = this.pullRequests.find((candidate) => candidate.id === report.pullRequestId);
+      const repo = this.repositories.find((candidate) => candidate.id === report.repositoryId);
+      return {
+        ...report,
+        pullRequestNumber: pr?.number ?? null,
+        pullRequestTitle: pr?.title ?? null,
+        pullRequestAuthor: pr?.authorLogin ?? null,
+        pullRequestState: pr?.state ?? null,
+        repositoryFullName: repo?.fullName ?? null,
+        findingCount: (report.findings ?? []).length,
+        hasFeedback: this.feedback.some((entry) => entry.report_id === report.id)
+      };
+    });
+
+    const lastItem = sliced[sliced.length - 1];
+    return {
+      items: enriched,
+      next_cursor: has_more && lastItem ? lastItem.generatedAt.toISOString() : null,
+      has_more
+    };
   }
 
   private transitionAgentTask(

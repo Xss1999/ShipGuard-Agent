@@ -6,6 +6,15 @@ import {
   type SandboxPolicy
 } from "./sandbox-policy";
 
+const classicGitHubToken = "ghp_" + "abc123def456";
+const fineGrainedGitHubToken = "github_pat_" + "abc123";
+const openAiApiKey = "sk-" + "abcdefghijklmnop";
+const awsAccessKey = "AKIA" + "IOSFODNN7EXAMPLE";
+const rsaPrivateKeyHeader = "-----BEGIN " + "RSA PRIVATE KEY-----";
+const ecPrivateKeyHeader = "-----BEGIN " + "EC PRIVATE KEY-----";
+const apiKeyAssignment = "api_key=" + "sk_live_abc123";
+const githubTokenAssignment = "token=" + "ghp_secret123";
+
 describe("getDefaultSandboxPolicy", () => {
   it("returns a complete policy with all required fields", () => {
     const policy = getDefaultSandboxPolicy();
@@ -53,22 +62,22 @@ describe("getDefaultSandboxPolicy", () => {
     const matchesSecret = (text: string) =>
       policy.secretPatterns.some((p) => p.test(text));
 
-    assert.equal(matchesSecret("GITHUB_TOKEN_PLACEHOLDER"), true, "GitHub PAT should be detected");
+    assert.equal(matchesSecret(classicGitHubToken), true, "GitHub PAT should be detected");
     // fine-grained PAT uses github_pat_ prefix which is not in gh[pousr]_ pattern
-    assert.equal(matchesSecret("GITHUB_TOKEN_PLACEHOLDER"), false, "fine-grained PAT is not covered by current pattern");
-    assert.equal(matchesSecret("OPENAI_API_KEY_PLACEHOLDER"), true, "OpenAI API key should be detected");
-    assert.equal(matchesSecret("AWS_ACCESS_KEY_ID_PLACEHOLDER"), true, "AWS access key should be detected");
+    assert.equal(matchesSecret(fineGrainedGitHubToken), false, "fine-grained PAT is not covered by current pattern");
+    assert.equal(matchesSecret(openAiApiKey), true, "OpenAI API key should be detected");
+    assert.equal(matchesSecret(awsAccessKey), true, "AWS access key should be detected");
     assert.equal(matchesSecret("postgres://user:pass@host/db"), true, "Postgres URL should be detected");
     assert.equal(matchesSecret("postgresql://localhost/mydb"), true, "PostgreSQL URL variant");
     assert.equal(matchesSecret("mysql://root:secret@localhost/db"), true, "MySQL URL should be detected");
     assert.equal(matchesSecret("mongodb://localhost:27017/db"), true, "MongoDB URL should be detected");
     assert.equal(matchesSecret("mongodb+srv://cluster.mongodb.net/db"), true, "MongoDB SRV URL");
     assert.equal(matchesSecret("redis://localhost:6379"), true, "Redis URL should be detected");
-    assert.equal(matchesSecret("api_key=sk_live_abc123"), true, "api_key pattern");
-    assert.equal(matchesSecret("token=ghp_secret123"), true, "token= pattern");
+    assert.equal(matchesSecret(apiKeyAssignment), true, "api_key pattern");
+    assert.equal(matchesSecret(githubTokenAssignment), true, "token= pattern");
     assert.equal(matchesSecret("password=supersecret"), true, "password= pattern");
-    assert.equal(matchesSecret("PRIVATE_KEY_HEADER_PLACEHOLDER"), true, "PEM private key header");
-    assert.equal(matchesSecret("PRIVATE_KEY_HEADER_PLACEHOLDER"), true, "EC private key header");
+    assert.equal(matchesSecret(rsaPrivateKeyHeader), true, "PEM private key header");
+    assert.equal(matchesSecret(ecPrivateKeyHeader), true, "EC private key header");
     // JWT token
     assert.equal(
       matchesSecret("eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dozjgNryP4J3jVmNHl0w5N_XgL0n3I9PlFUP0THsR8U"),

@@ -67,7 +67,7 @@ describe("AnalysisJobProcessor", () => {
     assert.equal(store.githubCheckRuns.length, 1);
     assert.equal(store.githubCheckRuns[0]?.analysisReportId, store.reports[0]?.id);
     assert.equal(store.githubCheckRuns[0]?.checkRunId, 1234);
-    assert.equal(store.githubCheckRuns[0]?.detailsUrl, "https://shipguard.local/reports/" + store.reports[0]?.id);
+    assert.equal(store.githubCheckRuns[0]?.detailsUrl, "http://localhost:3002/reports/" + store.reports[0]?.id);
   });
 
   it("adds template rule matches to the evidence pack and raises recommendation floor", async () => {

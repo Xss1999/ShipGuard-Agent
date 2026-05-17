@@ -221,10 +221,11 @@ export class LlmAnalysisEngine {
       context.codeowners
     );
 
-    const chunkResults: ChunkAnalysisResult[] = [];
-    let budgetExceeded = false;
+    try {
+      const chunkResults: ChunkAnalysisResult[] = [];
+      let budgetExceeded = false;
 
-    for (const chunk of diffChunks) {
+      for (const chunk of diffChunks) {
       // 检查 token 预算
       if (costTracker?.isOverBudget()) {
         budgetExceeded = true;
@@ -315,20 +316,23 @@ export class LlmAnalysisEngine {
       uncertainty_notes: uncertaintyNotes,
     };
 
-    return composeAnalysisReport({
-      analysisJob: bundle.analysisJob,
-      evidencePack: chunkedEvidencePack,
-      summaryOutput: merged.summaryOutput,
-      riskOutput: merged.riskOutput,
-      missingTestsOutput: merged.missingTestsOutput,
-      promptVersions: PROMPT_VERSIONS,
-      modelInfo: {
-        ...(this.gateway.modelInfo?.() ?? {}),
-        ...buildModelInfo(costTracker)
-      },
-      rawOutputs: merged.rawOutputs,
-      tokenUsage: costTracker?.getSummary()
-    });
+      return composeAnalysisReport({
+        analysisJob: bundle.analysisJob,
+        evidencePack: chunkedEvidencePack,
+        summaryOutput: merged.summaryOutput,
+        riskOutput: merged.riskOutput,
+        missingTestsOutput: merged.missingTestsOutput,
+        promptVersions: PROMPT_VERSIONS,
+        modelInfo: {
+          ...(this.gateway.modelInfo?.() ?? {}),
+          ...buildModelInfo(costTracker)
+        },
+        rawOutputs: merged.rawOutputs,
+        tokenUsage: costTracker?.getSummary()
+      });
+    } catch (error) {
+      throw toLlmAnalysisError(error);
+    }
   }
 }
 

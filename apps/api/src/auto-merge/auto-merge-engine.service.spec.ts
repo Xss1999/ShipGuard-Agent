@@ -7,6 +7,18 @@ import { InMemoryShipGuardStore } from "../testing/in-memory-shipguard-store";
 import { SHIPGUARD_STORE } from "../persistence/shipguard-store.port";
 import { EVIDENCE_PACK_VERSION } from "@shipguard/shared";
 import type { AutoMergeConfigRecord } from "./auto-merge-models";
+import { PolicyEngineService } from "../policy-engine/policy-engine.service";
+
+const mockPolicyEngine = {
+  async evaluatePolicies() {
+    return {
+      allPassed: true,
+      passedCount: 0,
+      failedCount: 0,
+      results: [],
+    };
+  },
+};
 
 describe("AutoMergeEngineService", () => {
   let service: AutoMergeEngineService;
@@ -15,8 +27,35 @@ describe("AutoMergeEngineService", () => {
 
   // 保存原始的 globalThis.fetch 以备恢复
   const originalFetch = globalThis.fetch;
+  const originalGithubAppToken = process.env.GITHUB_APP_TOKEN;
 
   beforeEach(async () => {
+    process.env.GITHUB_APP_TOKEN = "test-github-token";
+    globalThis.fetch = async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.includes("/status")) {
+        return {
+          ok: true,
+          json: async () => ({ state: "success", statuses: [] }),
+        } as Response;
+      }
+      if (url.includes("/files")) {
+        return {
+          ok: true,
+          json: async () => [
+            { filename: "src/app.ts" },
+            { filename: "config/production.yaml" },
+            { filename: "db/migrations/2024.sql" },
+          ],
+        } as Response;
+      }
+      return {
+        ok: true,
+        json: async () => ({}),
+        text: async () => "",
+      } as Response;
+    };
+
     store = new InMemoryShipGuardStore();
 
     const module: TestingModule = await Test.createTestingModule({
@@ -24,6 +63,7 @@ describe("AutoMergeEngineService", () => {
         AutoMergeEngineService,
         AutoMergeConfigService,
         { provide: SHIPGUARD_STORE, useValue: store },
+        { provide: PolicyEngineService, useValue: mockPolicyEngine },
       ],
     }).compile();
 
@@ -61,6 +101,11 @@ describe("AutoMergeEngineService", () => {
 
   afterEach(() => {
     globalThis.fetch = originalFetch;
+    if (originalGithubAppToken === undefined) {
+      delete process.env.GITHUB_APP_TOKEN;
+    } else {
+      process.env.GITHUB_APP_TOKEN = originalGithubAppToken;
+    }
   });
 
   /** 为仓库创建一个启用的自动合入配置 */
@@ -327,6 +372,7 @@ describe("AutoMergeEngineService", () => {
     it("returns passed=true when config.enabled=true", () => {
       const result = service.checkAutoMergeEnabled({
         id: "cfg_1",
+        orgId: "org_1",
         repoId: "repo_1",
         enabled: true,
         minRiskLevel: "low",
@@ -346,6 +392,7 @@ describe("AutoMergeEngineService", () => {
     it("returns passed=false when config.enabled=false", () => {
       const result = service.checkAutoMergeEnabled({
         id: "cfg_2",
+        orgId: "org_1",
         repoId: "repo_1",
         enabled: false,
         minRiskLevel: "low",
@@ -396,6 +443,7 @@ describe("AutoMergeEngineService", () => {
     it("calculates waitUntil as now + waitHours", () => {
       const config: AutoMergeConfigRecord = {
         id: "cfg_1",
+        orgId: "org_1",
         repoId: "repo_1",
         enabled: true,
         minRiskLevel: "low",
@@ -451,7 +499,8 @@ describe("AutoMergeEngineService", () => {
     });
 
     it("rejects when GITHUB_APP_TOKEN is not set", async () => {
-      await enableAutoMerge("repo_1", { waitHours: 0, minRiskLevel: "low" });
+      delete process.env.GITHUB_APP_TOKEN;
+      await enableAutoMerge("repo_1", { waitHours: 0.5, minRiskLevel: "low" });
       seedReport("pr_1", "low", []);
 
       await assert.rejects(
@@ -531,7 +580,7 @@ describe("AutoMergeEngineService", () => {
 
       await assert.rejects(
         () => service.cancelAutoMerge("pr_1", "Too late"),
-        /无法取消状态为/
+        /Cannot cancel auto-merge/
       );
     });
   });

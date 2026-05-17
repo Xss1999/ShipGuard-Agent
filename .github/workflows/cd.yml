@@ -1,5 +1,8 @@
 name: CD
 
+permissions:
+  contents: read
+
 on:
   push:
     branches: [main]
@@ -35,7 +38,7 @@ jobs:
           DEPLOY_HOST: ${{ secrets.DEPLOY_SERVER_HOST }}
           DEPLOY_USER: ${{ secrets.DEPLOY_SERVER_USER || 'root' }}
         run: |
-          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no ${DEPLOY_USER}@${DEPLOY_HOST} << 'DEPLOY_SCRIPT'
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o UserKnownHostsFile=~/.ssh/known_hosts ${DEPLOY_USER}@${DEPLOY_HOST} << 'DEPLOY_SCRIPT'
           set -e
           echo "=== ShipGuard CD Start ==="
           cd /opt/shipguard
@@ -70,7 +73,7 @@ jobs:
           DEPLOY_USER: ${{ secrets.DEPLOY_SERVER_USER || 'root' }}
         run: |
           sleep 15
-          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=no ${DEPLOY_USER}@${DEPLOY_HOST} << 'SMOKE_TEST'
+          ssh -i ~/.ssh/deploy_key -o StrictHostKeyChecking=yes -o UserKnownHostsFile=~/.ssh/known_hosts ${DEPLOY_USER}@${DEPLOY_HOST} << 'SMOKE_TEST'
           set -e
           echo "--- API Health ---"
           curl -sf http://localhost:3001/healthz | python3 -m json.tool

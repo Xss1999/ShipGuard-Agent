@@ -81,10 +81,8 @@ describe("DefaultRepoYamlConfigLoader.loadAndMerge", () => {
 
       const result = loader.loadAndMerge(yamlContent, dbSettings, defaults);
 
-      // null 值 → mergeYamlWithSettings 检测到 value !== undefined 为 true
-      // null !== undefined → 设置 merged.auto_analyze_pr = null
-      // 这是预期行为——显式 null 依然会覆盖
-      assert.strictEqual(result.auto_analyze_pr, null);
+      // null is invalid for typed YAML config, so parsing falls back to DB/default settings.
+      assert.strictEqual(result.auto_analyze_pr, true);
     });
 
     it("无效 JSON 字符串：退回 defaults + dbSettings", () => {

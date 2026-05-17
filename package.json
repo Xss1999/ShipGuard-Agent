@@ -42,5 +42,13 @@
     "supertest": "7.2.2",
     "typescript": "5.9.3",
     "typescript-eslint": "8.49.0"
+  },
+  "pnpm": {
+    "overrides": {
+      "@hono/node-server": ">=1.19.13",
+      "fast-uri": ">=3.1.2",
+      "hono": ">=4.12.18",
+      "postcss": ">=8.5.10"
+    }
   }
 }

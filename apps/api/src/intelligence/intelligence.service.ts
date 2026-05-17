@@ -800,6 +800,9 @@ export class IntelligenceService {
    * security 类别且严重度 >= high 视为安全事故。
    */
   private isSecurityIncident(finding: AnalysisFindingDto): boolean {
+    if ((finding as { isIncident?: boolean }).isIncident === true) {
+      return true;
+    }
     return (
       finding.category === "security" &&
       (finding.severity === "high" || finding.severity === "critical")
@@ -874,6 +877,9 @@ export class IntelligenceService {
    */
   private extractPathPrefix(filePath: string): string {
     const segments = filePath.replace(/\\/g, "/").split("/").filter(Boolean);
+    if (segments.length > 1 && /\.[^/.]+$/.test(segments[segments.length - 1])) {
+      segments.pop();
+    }
 
     // 跳过文件名，取前两级目录
     if (segments.length <= 1) return segments[0] ?? "src";

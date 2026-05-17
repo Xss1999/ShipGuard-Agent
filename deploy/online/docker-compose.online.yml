@@ -278,7 +278,7 @@ services:
   # 监控服务 — Prometheus + Grafana
   # ========================================
   shipguard_prometheus:
-    image: ${SHIPGUARD_PROMETHEUS_IMAGE:-prom/prometheus:latest}
+    image: ${SHIPGUARD_PROMETHEUS_IMAGE:?SHIPGUARD_PROMETHEUS_IMAGE must be set to a pinned image tag}
     container_name: shipguard_prometheus
     volumes:
       - ../monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
@@ -306,7 +306,7 @@ services:
     restart: unless-stopped
 
   shipguard_grafana:
-    image: ${SHIPGUARD_GRAFANA_IMAGE:-grafana/grafana:latest}
+    image: ${SHIPGUARD_GRAFANA_IMAGE:?SHIPGUARD_GRAFANA_IMAGE must be set to a pinned image tag}
     container_name: shipguard_grafana
     environment:
       GF_SECURITY_ADMIN_USER: ${GRAFANA_ADMIN_USER:-admin}

@@ -26,11 +26,39 @@ import {
 import { SlidingWindowRateLimiter } from "./common/sliding-window-rate-limiter";
 
 const INTERNAL_TOKEN = "test_internal_token";
+const INTERNAL_USER_ID = "user_internal_owner";
 
 function sign(rawBody: string): string {
   return `sha256=${createHmac("sha256", "test_webhook_secret")
     .update(Buffer.from(rawBody))
     .digest("hex")}`;
+}
+
+function grantInternalOwner(store: InMemoryShipGuardStore, orgId = "org_acme"): void {
+  if (!store.users.some((user) => user.id === INTERNAL_USER_ID)) {
+    store.users.push({
+      id: INTERNAL_USER_ID,
+      email: "internal-owner@example.test",
+      name: "Internal Owner",
+      avatarUrl: null,
+      provider: "github",
+      providerUserId: "internal-owner"
+    });
+  }
+  if (!store.organizationMembers.some((member) => member.organizationId === orgId && member.userId === INTERNAL_USER_ID)) {
+    const now = new Date();
+    store.organizationMembers.push({
+      id: `member_${orgId}_${INTERNAL_USER_ID}`,
+      organizationId: orgId,
+      userId: INTERNAL_USER_ID,
+      role: "owner",
+      userEmail: "internal-owner@example.test",
+      userName: "Internal Owner",
+      userAvatarUrl: null,
+      createdAt: now,
+      updatedAt: now
+    });
+  }
 }
 
 describe("ShipGuard Sprint 1 API", () => {
@@ -42,6 +70,7 @@ describe("ShipGuard Sprint 1 API", () => {
   beforeEach(async () => {
     process.env.SHIPGUARD_INTERNAL_API_TOKEN = INTERNAL_TOKEN;
     store = new InMemoryShipGuardStore();
+    grantInternalOwner(store);
     queue = new InMemoryAnalysisQueue();
     agentTaskQueue = new InMemoryAgentTaskQueue();
     const permissionChecker: GithubRepoPermissionChecker = {
@@ -139,6 +168,7 @@ describe("ShipGuard Sprint 1 API", () => {
     const orgs = await request(app.getHttpServer())
       .get("/api/v1/organizations")
       .set("X-ShipGuard-Internal-Token", INTERNAL_TOKEN)
+      .set("X-ShipGuard-User-Id", INTERNAL_USER_ID)
       .expect(200);
 
     assert.equal(orgs.body.data[0].name, "acme");
@@ -147,6 +177,7 @@ describe("ShipGuard Sprint 1 API", () => {
     await request(app.getHttpServer())
       .get(`/api/v1/orgs/${orgs.body.data[0].id}/repositories`)
       .set("X-ShipGuard-Internal-Token", INTERNAL_TOKEN)
+      .set("X-ShipGuard-User-Id", INTERNAL_USER_ID)
       .expect(200)
       .expect(({ body }) => {
         assert.equal(body.data.items.length, 1);
@@ -223,6 +254,7 @@ describe("ShipGuard Sprint 1 API", () => {
     await request(app.getHttpServer())
       .get(`/api/v1/repositories/${store.repositories[0]?.id}/pull-requests`)
       .set("X-ShipGuard-Internal-Token", INTERNAL_TOKEN)
+      .set("X-ShipGuard-User-Id", INTERNAL_USER_ID)
       .expect(200)
       .expect(({ body }) => {
         assert.equal(body.data.items.length, 1);
@@ -235,6 +267,7 @@ describe("ShipGuard Sprint 1 API", () => {
     await request(app.getHttpServer())
       .get(`/api/v1/pull-requests/${store.pullRequests[0]?.id}`)
       .set("X-ShipGuard-Internal-Token", INTERNAL_TOKEN)
+      .set("X-ShipGuard-User-Id", INTERNAL_USER_ID)
       .expect(200)
       .expect(({ body }) => {
         assert.equal(body.data.id, store.pullRequests[0]?.id);
@@ -254,6 +287,7 @@ describe("ShipGuard Sprint 1 API", () => {
     await request(app.getHttpServer())
       .post(`/api/v1/pull-requests/${store.pullRequests[0]?.id}/analysis-jobs`)
       .set("X-ShipGuard-Internal-Token", INTERNAL_TOKEN)
+      .set("X-ShipGuard-User-Id", INTERNAL_USER_ID)
       .send({ reason: "manual_rerun", mode: "full" })
       .expect(201)
       .expect(({ body }) => {
@@ -271,6 +305,7 @@ describe("ShipGuard Sprint 1 API", () => {
     await request(app.getHttpServer())
       .post(`/api/v1/pull-requests/${store.pullRequests[0]?.id}/analysis-jobs`)
       .set("X-ShipGuard-Internal-Token", INTERNAL_TOKEN)
+      .set("X-ShipGuard-User-Id", INTERNAL_USER_ID)
       .send({ reason: "manual_rerun", mode: "full" })
       .expect(201)
       .expect(({ body }) => {
@@ -282,6 +317,7 @@ describe("ShipGuard Sprint 1 API", () => {
     await request(app.getHttpServer())
       .get(`/api/v1/analysis-jobs/${manualJobId}`)
       .set("X-ShipGuard-Internal-Token", INTERNAL_TOKEN)
+      .set("X-ShipGuard-User-Id", INTERNAL_USER_ID)
       .expect(200)
       .expect(({ body }) => {
         assert.equal(body.data.id, manualJobId);
@@ -384,6 +420,7 @@ describe("ShipGuard Sprint 1 API", () => {
     await request(app.getHttpServer())
       .get("/api/v1/analysis-jobs/job_7_head456/report")
       .set("X-ShipGuard-Internal-Token", INTERNAL_TOKEN)
+      .set("X-ShipGuard-User-Id", INTERNAL_USER_ID)
       .expect(200)
       .expect(({ body }) => {
         assert.equal(body.data.id, "report_job_7_head456");
@@ -395,6 +432,7 @@ describe("ShipGuard Sprint 1 API", () => {
     await request(app.getHttpServer())
       .get("/api/v1/reports/report_job_7_head456")
       .set("X-ShipGuard-Internal-Token", INTERNAL_TOKEN)
+      .set("X-ShipGuard-User-Id", INTERNAL_USER_ID)
       .expect(200)
       .expect(({ body }) => {
         assert.equal(body.data.id, "report_job_7_head456");
@@ -404,6 +442,7 @@ describe("ShipGuard Sprint 1 API", () => {
     await request(app.getHttpServer())
       .get("/api/v1/pull-requests/pr_7/latest-report")
       .set("X-ShipGuard-Internal-Token", INTERNAL_TOKEN)
+      .set("X-ShipGuard-User-Id", INTERNAL_USER_ID)
       .expect(200)
       .expect(({ body }) => {
         assert.equal(body.data.id, "report_job_7_head456");
@@ -413,6 +452,7 @@ describe("ShipGuard Sprint 1 API", () => {
     await request(app.getHttpServer())
       .get("/api/v1/reports/report_job_7_head456/github-check")
       .set("X-ShipGuard-Internal-Token", INTERNAL_TOKEN)
+      .set("X-ShipGuard-User-Id", INTERNAL_USER_ID)
       .expect(200)
       .expect(({ body }) => {
         assert.equal(body.data.analysis_report_id, "report_job_7_head456");
@@ -427,6 +467,7 @@ describe("ShipGuard Sprint 1 API", () => {
     await request(app.getHttpServer())
       .post("/api/v1/reports/report_job_7_head456/feedback")
       .set("X-ShipGuard-Internal-Token", INTERNAL_TOKEN)
+      .set("X-ShipGuard-User-Id", INTERNAL_USER_ID)
       .send({
         github_login: "alice",
         rating: "partially_useful",
@@ -443,6 +484,7 @@ describe("ShipGuard Sprint 1 API", () => {
     await request(app.getHttpServer())
       .post("/api/v1/authz/report-access")
       .set("X-ShipGuard-Internal-Token", INTERNAL_TOKEN)
+      .set("X-ShipGuard-User-Id", INTERNAL_USER_ID)
       .send({
         report_id: "report_job_7_head456",
         github_login: "alice"
@@ -457,6 +499,7 @@ describe("ShipGuard Sprint 1 API", () => {
     await request(app.getHttpServer())
       .post("/api/v1/authz/report-access")
       .set("X-ShipGuard-Internal-Token", INTERNAL_TOKEN)
+      .set("X-ShipGuard-User-Id", INTERNAL_USER_ID)
       .send({
         report_id: "report_job_7_head456",
         github_login: "mallory"
@@ -478,17 +521,19 @@ describe("ShipGuard Sprint 1 API", () => {
     await request(app.getHttpServer())
       .get("/api/v1/analysis-jobs/missing/report")
       .set("X-ShipGuard-Internal-Token", INTERNAL_TOKEN)
-      .expect(404)
+      .set("X-ShipGuard-User-Id", INTERNAL_USER_ID)
+      .expect(403)
       .expect(({ body }) => {
-        assert.equal(body.error.code, "not_found");
+        assert.equal(body.error.code, "forbidden");
       });
 
     await request(app.getHttpServer())
       .get("/api/v1/reports/missing")
       .set("X-ShipGuard-Internal-Token", INTERNAL_TOKEN)
-      .expect(404)
+      .set("X-ShipGuard-User-Id", INTERNAL_USER_ID)
+      .expect(403)
       .expect(({ body }) => {
-        assert.equal(body.error.code, "not_found");
+        assert.equal(body.error.code, "forbidden");
       });
   });
 
@@ -518,6 +563,7 @@ describe("ShipGuard Sprint 1 API", () => {
     await request(app.getHttpServer())
       .get("/api/v1/repositories/repo_1001/settings")
       .set("X-ShipGuard-Internal-Token", INTERNAL_TOKEN)
+      .set("X-ShipGuard-User-Id", INTERNAL_USER_ID)
       .expect(200)
       .expect(({ body }) => {
         assert.equal(body.data.auto_analyze_pr, true);
@@ -532,6 +578,7 @@ describe("ShipGuard Sprint 1 API", () => {
     await request(app.getHttpServer())
       .patch("/api/v1/repositories/repo_1001/settings")
       .set("X-ShipGuard-Internal-Token", INTERNAL_TOKEN)
+      .set("X-ShipGuard-User-Id", INTERNAL_USER_ID)
       .send({ publish_pr_comment: true })
       .expect(400)
       .expect(({ body }) => {
@@ -541,6 +588,7 @@ describe("ShipGuard Sprint 1 API", () => {
     await request(app.getHttpServer())
       .patch("/api/v1/repositories/repo_1001/settings")
       .set("X-ShipGuard-Internal-Token", INTERNAL_TOKEN)
+      .set("X-ShipGuard-User-Id", INTERNAL_USER_ID)
       .send({
         enabled_template_rules: {
           migration_rollback_required: false
@@ -567,6 +615,7 @@ describe("ShipGuard Sprint 1 API", () => {
     await request(app.getHttpServer())
       .get("/api/v1/repositories/repo_1001/rules")
       .set("X-ShipGuard-Internal-Token", INTERNAL_TOKEN)
+      .set("X-ShipGuard-User-Id", INTERNAL_USER_ID)
       .expect(200)
       .expect(({ body }) => {
         const migrationRule = body.data.find(
@@ -667,6 +716,7 @@ describe("ShipGuard Sprint 1 API", () => {
     await request(app.getHttpServer())
       .get("/api/v1/ops/alpha-metrics")
       .set("X-ShipGuard-Internal-Token", INTERNAL_TOKEN)
+      .set("X-ShipGuard-User-Id", INTERNAL_USER_ID)
       .expect(200)
       .expect(({ body }) => {
         assert.equal(body.data.window_hours, 24);
@@ -828,6 +878,7 @@ describe("ShipGuard Sprint 1 API", () => {
     await request(app.getHttpServer())
       .get("/api/v1/ops/pilot-prs?window_hours=invalid")
       .set("X-ShipGuard-Internal-Token", INTERNAL_TOKEN)
+      .set("X-ShipGuard-User-Id", INTERNAL_USER_ID)
       .expect(200)
       .expect(({ body }) => {
         assert.equal(body.data.window_hours, 168);
@@ -847,6 +898,7 @@ describe("ShipGuard Sprint 1 API", () => {
     await request(app.getHttpServer())
       .get("/api/v1/ops/pilot-feedback?window_hours=168")
       .set("X-ShipGuard-Internal-Token", INTERNAL_TOKEN)
+      .set("X-ShipGuard-User-Id", INTERNAL_USER_ID)
       .expect(200)
       .expect(({ body }) => {
         assert.equal(body.data.total_reports, 1);
@@ -863,6 +915,7 @@ describe("ShipGuard Sprint 1 API", () => {
     await request(app.getHttpServer())
       .get("/api/v1/ops/pilot-summary?window_hours=168")
       .set("X-ShipGuard-Internal-Token", INTERNAL_TOKEN)
+      .set("X-ShipGuard-User-Id", INTERNAL_USER_ID)
       .expect(200)
       .expect(({ body }) => {
         assert.equal(body.data.prs.total, 2);
@@ -970,6 +1023,7 @@ describe("ShipGuard Sprint 1 API", () => {
     const created = await request(app.getHttpServer())
       .post("/api/v1/agent-tasks")
       .set("X-ShipGuard-Internal-Token", INTERNAL_TOKEN)
+      .set("X-ShipGuard-User-Id", INTERNAL_USER_ID)
       .send({
         report_id: "report_7",
         task_type: "add_test",
@@ -990,6 +1044,7 @@ describe("ShipGuard Sprint 1 API", () => {
     await request(app.getHttpServer())
       .post("/api/v1/agent-tasks")
       .set("X-ShipGuard-Internal-Token", INTERNAL_TOKEN)
+      .set("X-ShipGuard-User-Id", INTERNAL_USER_ID)
       .send({
         report_id: "report_7",
         task_type: "add_test",
@@ -1005,6 +1060,7 @@ describe("ShipGuard Sprint 1 API", () => {
     await request(app.getHttpServer())
       .get(`/api/v1/reports/report_7/agent-tasks`)
       .set("X-ShipGuard-Internal-Token", INTERNAL_TOKEN)
+      .set("X-ShipGuard-User-Id", INTERNAL_USER_ID)
       .expect(200)
       .expect(({ body }) => {
         assert.equal(body.data.items.length, 1);
@@ -1016,6 +1072,7 @@ describe("ShipGuard Sprint 1 API", () => {
     await request(app.getHttpServer())
       .post(`/api/v1/agent-tasks/${created.body.data.id}/approve`)
       .set("X-ShipGuard-Internal-Token", INTERNAL_TOKEN)
+      .set("X-ShipGuard-User-Id", INTERNAL_USER_ID)
       .expect(201)
       .expect(({ body }) => {
         assert.equal(body.data.status, "approved");
@@ -1025,6 +1082,7 @@ describe("ShipGuard Sprint 1 API", () => {
     await request(app.getHttpServer())
       .post(`/api/v1/agent-tasks/${created.body.data.id}/reject`)
       .set("X-ShipGuard-Internal-Token", INTERNAL_TOKEN)
+      .set("X-ShipGuard-User-Id", INTERNAL_USER_ID)
       .expect(400)
       .expect(({ body }) => {
         assert.equal(body.error.code, "validation_error");
