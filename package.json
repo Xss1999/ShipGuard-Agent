@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "license": "MIT",
-  "description": "AI-Powered GitHub PR Trust Review System — automated security analysis, DeepSeek-backed code review, and GitHub Checks integration",
+  "description": "AI-Powered GitHub PR Trust Review System - automated security analysis, DeepSeek-backed code review, and GitHub Checks integration",
   "keywords": ["github", "pr-review", "code-review", "security", "deepseek", "ai", "automated-review", "shipguard"],
   "repository": {
     "type": "git",
