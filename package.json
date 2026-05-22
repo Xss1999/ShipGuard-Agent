@@ -41,7 +41,7 @@
     "prisma": "7.8.0",
     "supertest": "7.2.2",
     "typescript": "5.9.3",
-    "typescript-eslint": "8.49.0"
+    "typescript-eslint": "8.59.4"
   },
   "pnpm": {
     "overrides": {
