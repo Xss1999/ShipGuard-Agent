@@ -10,7 +10,7 @@
     "test": "pnpm -w test"
   },
   "dependencies": {
-    "@nestjs/common": "11.1.19",
+    "@nestjs/common": "11.1.27",
     "@nestjs/core": "11.1.19",
     "@nestjs/platform-express": "11.1.19",
     "@nestjs/schedule": "^6.1.3",
