@@ -19,7 +19,7 @@
     "@shipguard/shared": "workspace:*",
     "@types/body-parser": "1.19.6",
     "body-parser": "2.2.1",
-    "bullmq": "5.66.0",
+    "bullmq": "5.79.0",
     "express": "5.2.1",
     "ioredis": "5.8.2",
     "pg": "8.20.0",
