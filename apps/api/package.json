@@ -28,7 +28,7 @@
     "zod": "4.4.2"
   },
   "devDependencies": {
-    "@nestjs/testing": "11.1.19",
+    "@nestjs/testing": "11.1.27",
     "@types/express": "5.0.6",
     "@types/pg": "8.20.0"
   }
